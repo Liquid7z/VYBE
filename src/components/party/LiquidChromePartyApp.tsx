@@ -1,0 +1,734 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { BrandMark } from "@/components/chrome/BrandMark";
+import { ChristmasFX, ShaadiFX } from "@/components/chrome/FestiveOverlays";
+import { LiquidChromeCanvas } from "@/components/chrome/LiquidChromeCanvas";
+import { NowPlaying } from "@/components/player/NowPlaying";
+import {
+  fetchCatalog,
+  fetchCutFixes,
+  fetchMore,
+  fetchSet,
+  fetchSongsByIds,
+  freeSetsUsed,
+  markFreeSetUsed,
+  REPLAY_STORAGE_KEY,
+  savePendingSet,
+  saveSet,
+  signIn,
+  useMe,
+} from "@/lib/client/api";
+import { PlayerEngine, type EngineEvent, type EngineState } from "@/lib/client/player-engine";
+import {
+  captureSource,
+  isIOS,
+  keepAwake,
+  logJump,
+  logSkip,
+  reportEvent,
+  reportIosVote,
+  warnBeforeUnload,
+} from "@/lib/client/telemetry";
+import { expandLanguages, expandSubtypes, LANGUAGES, occasionOf, xmasOf } from "@/lib/domain/catalog-meta";
+import type { CrowdSize, OccasionId, PartyAnswers, SavedSongEntry, SetBuildResponse, SongCue, TimeVibe, XmasKindId } from "@/lib/domain/types";
+import { FreeLimitPaywall, WelcomeOnboarding } from "./OnboardingAndPaywall";
+import { PartyWizard } from "./PartyWizard";
+import { SetReview } from "./SetReview";
+import { SetSummary } from "./SetSummary";
+
+const PLAYED_MILESTONES = new Set([1, 3, 5, 10, 20, 30, 50, 75, 100]);
+const TAGLINES = [
+  "Liquid metal drops straight into the hook.",
+  "Every song starts at the peak.",
+  "Plug in. Sculpt the room. Crossfade.",
+  "No dead air. Zero intro lag.",
+  "Autonomous AI aux, engineered in chrome.",
+];
+
+function SplashView({ children }: { children?: React.ReactNode }) {
+  const [line, setLine] = useState<string | null>(null);
+  useEffect(() => {
+    setLine(TAGLINES[Math.floor(Math.random() * TAGLINES.length)]);
+  }, []);
+
+  return (
+    <main className="flex min-h-dvh flex-col items-center justify-center px-6 text-center">
+      <div className="mb-5 flex items-center gap-3">
+        <BrandMark className="h-11 w-11 shadow-[0_0_40px_rgba(56,189,248,0.28)] rounded-xl" />
+      </div>
+      <h1 className="mercury-title font-display text-[clamp(44px,6.8vw,86px)] font-bold leading-none tracking-[-0.04em]">
+        LIQUID CHROME
+      </h1>
+      <p className="mt-3 font-mono text-xs uppercase tracking-[0.28em] text-sky-300/80 md:text-sm">
+        Autonomous Dual-Deck Audio Console
+      </p>
+      {!children && (
+        <>
+          <div className="mt-8 h-px w-48 overflow-hidden rounded-full bg-white/10">
+            <div className="h-full w-1/2 animate-pulse rounded-full bg-gradient-to-r from-transparent via-sky-300 to-transparent" />
+          </div>
+          <p
+            className={`mt-5 min-h-[1.2em] text-sm font-medium text-slate-300/85 md:text-base ${
+              line ? "" : "invisible"
+            }`}
+          >
+            {line ?? "."}
+          </p>
+          <p className="mt-10 max-w-xl text-xs text-slate-500">
+            Real music discovery · Dual-deck crossfading ·{" "}
+            <Link href="/songs" className="text-slate-400 underline decoration-white/20 hover:text-white">
+              Song lists
+            </Link>{" "}
+            ·{" "}
+            <Link href="/playlists" className="text-slate-400 underline decoration-white/20 hover:text-white">
+              Smart Playlists
+            </Link>
+          </p>
+        </>
+      )}
+      {children && <div className="mt-10">{children}</div>}
+    </main>
+  );
+}
+
+export function LiquidChromePartyApp() {
+  const playerHostRef = useRef<HTMLDivElement | null>(null);
+  const engineRef = useRef<PlayerEngine | null>(null);
+
+  const [engineEpoch, setEngineEpoch] = useState(0);
+  const [engineReady, setEngineReady] = useState(false);
+  const [playersMounted, setPlayersMounted] = useState(false);
+  const [ytError, setYtError] = useState<string | null>(null);
+  const [engineState, setEngineState] = useState<EngineState | null>(null);
+  const [engineEvents, setEngineEvents] = useState<(EngineEvent & { n: number })[]>([]);
+  const eventSeqRef = useRef(0);
+
+  const [stage, setStage] = useState<"funnel" | "building" | "review" | "playing" | "summary" | "welcome">("funnel");
+  const [shaadi, setShaadi] = useState<{ on: boolean; occasion: OccasionId | null }>({
+    on: false,
+    occasion: null,
+  });
+  const [christmas, setChristmas] = useState<{ on: boolean; kind: XmasKindId | null }>({
+    on: false,
+    kind: null,
+  });
+
+  const [catalog, setCatalog] = useState<{ counts: Record<string, number>; unsure: number } | null>(null);
+  const [catalogErr, setCatalogErr] = useState<string | null>(null);
+
+  const [funnelErr, setFunnelErr] = useState<string | null>(null);
+  const [answers, setAnswers] = useState<PartyAnswers | null>(null);
+  const [buildResult, setBuildResult] = useState<(SetBuildResponse & { fillersSet: Set<string> }) | null>(null);
+
+  const moreCursorRef = useRef<string | null>(null);
+  const moreBackoffRef = useRef(0);
+  const fetchingMoreRef = useRef(false);
+  const cleanupPlaybackRef = useRef<(() => void)[]>([]);
+  const playedLogRef = useRef<SavedSongEntry[]>([]);
+  const partyStartedAtRef = useRef(0);
+
+  const [summarySongs, setSummarySongs] = useState<SavedSongEntry[]>([]);
+  const [saveState, setSaveState] = useState<"saving" | "saved" | "failed" | null>(null);
+  const [setName, setSetName] = useState("");
+  const [savedPendingOnSignIn, setSavedPendingOnSignIn] = useState(false);
+
+  const iosVariantRef = useRef<{ variant: number; askAt: number; asked?: boolean } | null>(null);
+  const [iosAskSongNo, setIosAskSongNo] = useState<number | null>(null);
+
+  const me = useMe();
+  const finishPartyRef = useRef<() => void>(() => {});
+  const [splashDone, setSplashDone] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => setSplashDone(true), 1200);
+    return () => clearTimeout(t);
+  }, []);
+
+  useEffect(captureSource, []);
+
+  // Load initial catalog counts
+  useEffect(() => {
+    let cancelled = false;
+    const load = (attempt: number) => {
+      fetchCatalog()
+        .then((res) => {
+          if (!cancelled) setCatalog(res);
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          if (attempt < 3) setTimeout(() => load(attempt + 1), 1200 * attempt);
+          else setCatalogErr(err instanceof Error ? err.message : "Catalog error");
+        });
+    };
+    load(1);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Mount dual YouTube players
+  useEffect(() => {
+    const host = playerHostRef.current;
+    if (!host) return;
+    let mode: "fade" | "single" = "fade";
+    if (isIOS()) {
+      mode = "single";
+      iosVariantRef.current = { variant: 4, askAt: 4 };
+    }
+    const engine = new PlayerEngine(host, {
+      handoff: mode,
+      crossfadeMs: me.settings?.crossfade_ms ?? 1500,
+      styleHost: false,
+      onDeckChange: setEngineState,
+      onLog: (msg) => console.log("[LIQUID CHROME]", msg),
+      onEvent: (ev) => {
+        const n = ++eventSeqRef.current;
+        setEngineEvents((prev) => [...prev.slice(-19), { ...ev, n }]);
+        if (ev.type === "live") {
+          playedLogRef.current.push({
+            song_id: ev.cue.song_id,
+            title: ev.cue.title,
+            artist: ev.cue.artist,
+            r: ev.cue.r,
+          });
+          const count = playedLogRef.current.length;
+          if (PLAYED_MILESTONES.has(count)) {
+            reportEvent({
+              type: "played",
+              song_id: ev.cue.song_id,
+              video_id: ev.cue.youtube_ids[0] ?? null,
+              at_sec: count,
+              to_sec: (Date.now() - partyStartedAtRef.current) / 1000,
+            });
+          }
+          if (iosVariantRef.current && count === iosVariantRef.current.askAt && !iosVariantRef.current.asked) {
+            iosVariantRef.current.asked = true;
+            setTimeout(() => setIosAskSongNo(count), 4000);
+          }
+        } else if (ev.type === "skip") {
+          const item = [...playedLogRef.current].reverse().find((x) => x.song_id === ev.cue.song_id);
+          if (item) item.skipped = true;
+          logSkip(ev.cue.song_id, ev.at);
+          reportEvent({
+            type: "skip",
+            song_id: ev.cue.song_id,
+            video_id: ev.cue.youtube_ids[0] ?? null,
+            at_sec: ev.at,
+          });
+        } else if (ev.type === "seek") {
+          logJump(ev.cue.song_id, ev.from, ev.to);
+          reportEvent({
+            type: "seek",
+            song_id: ev.cue.song_id,
+            video_id: ev.cue.youtube_ids[0] ?? null,
+            from_sec: ev.from,
+            to_sec: ev.to,
+            lang: ev.cue.language,
+          });
+        } else if (ev.type === "playfull") {
+          reportEvent({
+            type: "playfull",
+            song_id: ev.cue.song_id,
+            video_id: ev.cue.youtube_ids[0] ?? null,
+            at_sec: ev.at,
+          });
+        } else if (ev.type === "unavailable") {
+          reportEvent({
+            type: "unavailable",
+            song_id: ev.cue.song_id,
+            video_id: `x:${ev.reasons.join(",")}`.slice(0, 20),
+            at_sec: ev.waited,
+            to_sec: (Date.now() - partyStartedAtRef.current) / 1000,
+          });
+        } else if (ev.type === "finished") {
+          finishPartyRef.current();
+        }
+      },
+    });
+    engineRef.current = engine;
+    setEngineReady(false);
+
+    let unmounted = false;
+    engine.init().then(
+      () => {
+        if (!unmounted) {
+          setEngineReady(true);
+          setPlayersMounted(true);
+        }
+      },
+      (err) => {
+        if (!unmounted) setYtError(err instanceof Error ? err.message : "YouTube unavailable");
+      },
+    );
+
+    return () => {
+      unmounted = true;
+      engine.destroy();
+      engineRef.current = null;
+    };
+  }, [engineEpoch, me.settings?.crossfade_ms]);
+
+  // 3-minute cut-fix sync
+  useEffect(() => {
+    const applied = new Map<string, string>();
+    const timer = setInterval(async () => {
+      const eng = engineRef.current;
+      if (!eng) return;
+      try {
+        const fixes = await fetchCutFixes(eng.heldSongIds());
+        for (const [id, fix] of Object.entries(fixes)) {
+          const sig = `${fix.entry_sec}|${fix.exit_sec}|${fix.play_full}`;
+          if (applied.get(id) !== sig) {
+            applied.set(id, sig);
+            eng.applyCut(id, fix.entry_sec, fix.exit_sec, fix.play_full);
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }, 180000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const clearLocks = useCallback(() => {
+    cleanupPlaybackRef.current.forEach((fn) => fn());
+    cleanupPlaybackRef.current = [];
+  }, []);
+  useEffect(() => clearLocks, [clearLocks]);
+
+  // Auto-refill upcoming queue
+  useEffect(() => {
+    if (stage !== "playing") return;
+    const timer = setInterval(() => {
+      const eng = engineRef.current;
+      const cursor = moreCursorRef.current;
+      if (!eng || !cursor || fetchingMoreRef.current || Date.now() < moreBackoffRef.current) return;
+      if (eng.upcoming().length >= 10) return;
+
+      fetchingMoreRef.current = true;
+      fetchMore(cursor)
+        .then((res) => {
+          if (moreCursorRef.current === cursor) {
+            moreCursorRef.current = res.more;
+            engineRef.current?.append(res.cues);
+          }
+        })
+        .catch(() => {
+          moreBackoffRef.current = Date.now() + 20000;
+        })
+        .finally(() => {
+          fetchingMoreRef.current = false;
+        });
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [stage]);
+
+  const [funnelKey, setFunnelKey] = useState(0);
+
+  const resetHome = useCallback(() => {
+    if (stage === "playing") {
+      clearLocks();
+      setEngineState(null);
+      setEngineEvents([]);
+      setEngineEpoch((e) => e + 1);
+    }
+    setAnswers(null);
+    setBuildResult(null);
+    setShaadi({ on: false, occasion: null });
+    setChristmas({ on: false, kind: null });
+    setFunnelKey((k) => k + 1);
+    setStage("funnel");
+  }, [stage, clearLocks]);
+
+  const endPartyToSummary = useCallback(() => {
+    const played = playedLogRef.current.slice();
+    if (!played.length) {
+      resetHome();
+      return;
+    }
+    clearLocks();
+    setEngineState(null);
+    setEngineEvents([]);
+    setEngineEpoch((e) => e + 1);
+    setSummarySongs(played);
+    setSaveState(null);
+    setSetName("");
+    setStage("summary");
+  }, [clearLocks, resetHome]);
+
+  finishPartyRef.current = endPartyToSummary;
+
+  const startParty = useCallback(
+    (cues: SongCue[]) => {
+      const eng = engineRef.current;
+      if (!eng || !engineReady) return;
+      playedLogRef.current = [];
+      partyStartedAtRef.current = Date.now();
+      if (!me.user) markFreeSetUsed();
+      eng.start(cues);
+      moreCursorRef.current = buildResult?.more ?? null;
+      moreBackoffRef.current = 0;
+      setStage("playing");
+      cleanupPlaybackRef.current.push(keepAwake(), warnBeforeUnload());
+
+      if (answers) {
+        reportEvent({
+          type: "start",
+          song_id: `${answers.languages.join("+")}|${answers.time}|${answers.crowd}`.slice(0, 160),
+          at_sec: cues.length,
+        });
+      }
+    },
+    [engineReady, me.user, buildResult?.more, answers],
+  );
+
+  const handleRetune = async (next: PartyAnswers) => {
+    const played = new Set(playedLogRef.current.map((s) => s.song_id));
+    const res = await fetchSet(next, [...played], moreCursorRef.current);
+    res.cues = res.cues.filter((c) => !played.has(c.song_id));
+    engineRef.current?.requeue(res.cues);
+    moreCursorRef.current = res.more;
+    moreBackoffRef.current = 0;
+    setAnswers(next);
+    return res.cues[0]?.title ?? null;
+  };
+
+  // Handle post-signin redirect (?signedin=1 / ?welcome=1)
+  const handledAuthRef = useRef(false);
+  useEffect(() => {
+    if (!me.loaded || handledAuthRef.current) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("welcome") || params.has("signedin") || params.has("signin")) {
+      handledAuthRef.current = true;
+      window.history.replaceState(null, "", "/");
+      if (me.user) {
+        void savePendingSet().then(setSavedPendingOnSignIn);
+        if (params.has("welcome") || !me.user.use_case) {
+          setStage("welcome");
+        }
+      }
+    }
+  }, [me.loaded, me.user]);
+
+  // Handle deep-link ?set=...&lang=...&kind=... or ?playlist=slug or ?ai=sessionId
+  useEffect(() => {
+    if (!playersMounted || !me.loaded) return;
+    const params = new URLSearchParams(window.location.search);
+
+    const playlistSlug = params.get("playlist");
+    if (playlistSlug) {
+      window.history.replaceState(null, "", "/");
+      setStage("building");
+      fetch(`/api/playlists?slug=${encodeURIComponent(playlistSlug)}`)
+        .then((r) => r.json())
+        .then((data: { playlist?: { title: string; rules?: { languages?: string[]; subtypes?: string[]; time?: TimeVibe; crowd?: CrowdSize } }; cues?: SongCue[] }) => {
+          if (!data.cues?.length) return setStage("funnel");
+          const rules = data.playlist?.rules;
+          const a: PartyAnswers = {
+            languages: rules?.languages ?? ["hindi", "punjabi", "english"],
+            subtypes: rules?.subtypes ?? [],
+            time: rules?.time ?? "peak",
+            crowd: rules?.crowd ?? "medium",
+          };
+          setAnswers(a);
+          setBuildResult({
+            cues: data.cues,
+            fillers: [],
+            fillersSet: new Set(),
+            note: `${data.playlist?.title ?? playlistSlug} · smart playlist ready`,
+            more: null,
+          });
+          setStage("review");
+        })
+        .catch(() => setStage("funnel"));
+      return;
+    }
+
+    const setTitle = params.get("set");
+    if (setTitle) {
+      window.history.replaceState(null, "", "/");
+      const langs = expandLanguages((params.get("lang") ?? "").split(",")).filter((id) =>
+        LANGUAGES.some((l) => l.id === id),
+      );
+      if (!langs.length) return;
+      const subs = expandSubtypes((params.get("kind") ?? "").split(",")).filter((s) =>
+        langs.includes(s.split(":")[0]),
+      );
+      const a: PartyAnswers = { languages: langs, subtypes: subs, time: "peak", crowd: "medium" };
+      setAnswers(a);
+      setStage("building");
+      fetchSet(a)
+        .then((res) => {
+          setBuildResult({ ...res, note: `${setTitle.slice(0, 60)}, ready to play. Tap APPROVE & PLAY` });
+          setStage("review");
+        })
+        .catch(() => setStage("funnel"));
+    }
+  }, [playersMounted, me.loaded]);
+
+  // Handle saved-set / AI session replay via localStorage
+  useEffect(() => {
+    if (!playersMounted) return;
+    let raw: { songs?: string[]; cues?: SongCue[]; answers?: PartyAnswers; note?: string; arc_summary?: string } | null = null;
+    try {
+      raw = JSON.parse(localStorage.getItem(REPLAY_STORAGE_KEY) ?? "null");
+      localStorage.removeItem(REPLAY_STORAGE_KEY);
+    } catch {
+      raw = null;
+    }
+    if (!raw) return;
+
+    if (raw.cues?.length) {
+      setAnswers(
+        raw.answers ?? { languages: ["hindi"], subtypes: [], time: "peak", crowd: "medium" },
+      );
+      setBuildResult({
+        cues: raw.cues,
+        fillers: [],
+        fillersSet: new Set(),
+        note: raw.note ?? "Ready to play",
+        arc_summary: raw.arc_summary ?? null,
+        more: null,
+      });
+      setStage("review");
+      return;
+    }
+
+    if (raw.songs?.length) {
+      setStage("building");
+      fetchSongsByIds(raw.songs.slice(0, 300))
+        .then((cues) => {
+          if (!cues.length) return setStage("funnel");
+          setAnswers(
+            raw!.answers ?? { languages: [], subtypes: [], time: "peak", crowd: "medium" },
+          );
+          setBuildResult({
+            cues,
+            fillers: [],
+            fillersSet: new Set(),
+            note: raw!.note ?? "Your saved set",
+            more: null,
+          });
+          setStage("review");
+        })
+        .catch(() => setStage("funnel"));
+    }
+  }, [playersMounted]);
+
+  const activeShaadi = stage === "funnel" ? shaadi : { on: Boolean(answers?.occasion), occasion: answers?.occasion ?? null };
+  const activeXmas = stage === "funnel" ? christmas : { on: Boolean(answers?.christmas), kind: xmasOf(answers?.christmas)?.id ?? null };
+
+  const liveEnergy =
+    stage === "playing" && engineState?.live
+      ? engineState.decks[engineState.live].cue?.energy ?? 7
+      : 5;
+
+  const activeAccentHex = activeShaadi.on
+    ? occasionOf(activeShaadi.occasion)?.accent ?? "#ffb703"
+    : activeXmas.on
+      ? xmasOf(activeXmas.kind)?.accent ?? "#ffd25e"
+      : "#38bdf8";
+
+  const freeLimit = me.settings?.free_sets_limit ?? 3;
+  const hitPaywall =
+    stage === "funnel" &&
+    me.loaded &&
+    me.enabled &&
+    !me.user &&
+    me.settings?.guest_mode_enabled === false &&
+    freeSetsUsed() >= freeLimit;
+
+  let body: React.ReactNode;
+  if (ytError) {
+    body = (
+      <SplashView>
+        <p className="text-2xl text-white/80">Couldn&apos;t initialize YouTube playback.</p>
+        <p className="mt-2 text-lg text-white/50">{ytError}</p>
+        <button
+          onClick={() => window.location.reload()}
+          className="chrome-cta-primary mt-8 h-16 rounded-3xl px-10 font-display text-3xl"
+        >
+          TRY AGAIN
+        </button>
+      </SplashView>
+    );
+  } else if (!playersMounted || !splashDone) {
+    body = <SplashView />;
+  } else if (catalogErr) {
+    body = (
+      <SplashView>
+        <p className="text-2xl text-white/80">Couldn&apos;t load music catalog.</p>
+        <button
+          onClick={() => window.location.reload()}
+          className="chrome-cta-primary mt-8 h-16 rounded-3xl px-10 font-display text-3xl"
+        >
+          TRY AGAIN
+        </button>
+      </SplashView>
+    );
+  } else if (!catalog) {
+    body = <SplashView />;
+  } else if (hitPaywall) {
+    body = <FreeLimitPaywall />;
+  } else if (stage === "funnel") {
+    body = (
+      <PartyWizard
+        key={`funnel-${funnelKey}`}
+        counts={catalog.counts}
+        error={funnelErr}
+        me={me}
+        onHome={resetHome}
+        onShaadi={(on, occ) => setShaadi({ on, occasion: occ })}
+        onChristmas={(on, kind) => setChristmas({ on, kind })}
+        onAiGenerated={({ answers: aiAnswers, cues, arc_summary }) => {
+          setAnswers(aiAnswers);
+          setBuildResult({
+            cues,
+            fillers: [],
+            fillersSet: new Set(),
+            note: "Synthesized by LIQUID CHROME AI Architect",
+            arc_summary,
+            more: null,
+          });
+          setStage("review");
+        }}
+        onDone={(picked) => {
+          setAnswers(picked);
+          setFunnelErr(null);
+          setStage("building");
+          fetchSet(picked)
+            .then((res) => {
+              setBuildResult(res);
+              setStage("review");
+            })
+            .catch(() => {
+              setFunnelErr("Couldn't build that set right now. Try again.");
+              setStage("funnel");
+            });
+        }}
+      />
+    );
+  } else if (stage === "building") {
+    body = <SplashView />;
+  } else if (stage === "review" && buildResult && answers) {
+    body = (
+      <SetReview
+        key={JSON.stringify(answers)}
+        result={buildResult}
+        ready={engineReady}
+        onApprove={startParty}
+        onBack={() => setStage("funnel")}
+        onHome={resetHome}
+      />
+    );
+  } else if (stage === "playing" && engineRef.current && engineState) {
+    body = (
+      <NowPlaying
+        engine={engineRef.current}
+        state={engineState}
+        events={engineEvents}
+        onNewSet={endPartyToSummary}
+        onExit={endPartyToSummary}
+        answers={answers}
+        counts={catalog.counts}
+        onRetune={handleRetune}
+        playedIds={() => playedLogRef.current.map((s) => s.song_id)}
+      />
+    );
+  } else if (stage === "summary") {
+    body = (
+      <SetSummary
+        songs={summarySongs}
+        signInEnabled={me.enabled}
+        signedIn={Boolean(me.user)}
+        saved={saveState}
+        name={setName}
+        onName={setSetName}
+        onNewSet={resetHome}
+        tune={{ waiting: catalog.unsure, dj: me.user?.use_case === "dj" }}
+        onSave={() => {
+          if (!me.user) {
+            signIn({ name: setName, answers, songs: summarySongs });
+            return;
+          }
+          setSaveState("saving");
+          saveSet({
+            name: setName,
+            answers: answers ?? { languages: ["hindi"], subtypes: [], time: "peak", crowd: "medium" },
+            songs: summarySongs,
+          }).then((id) => setSaveState(id ? "saved" : "failed"));
+        }}
+      />
+    );
+  } else if (stage === "welcome") {
+    body = (
+      <WelcomeOnboarding
+        name={me.user?.name ?? null}
+        setSaved={savedPendingOnSignIn}
+        onDone={() => {
+          void me.refresh();
+          resetHome();
+        }}
+      />
+    );
+  } else {
+    body = <SplashView />;
+  }
+
+  return (
+    <div className="chrome-root">
+      <LiquidChromeCanvas
+        energy={liveEnergy}
+        crossfading={Boolean(engineState?.crossfading)}
+        paused={Boolean(engineState?.paused && stage === "playing")}
+        accentHex={activeAccentHex}
+        subtle={stage !== "funnel"}
+      />
+      <ShaadiFX on={activeShaadi.on} occasion={activeShaadi.occasion} calm={stage === "playing"} />
+      <ChristmasFX on={activeXmas.on} kind={activeXmas.kind} calm={stage === "playing"} />
+
+      {body}
+
+      {iosAskSongNo !== null && stage === "playing" && iosVariantRef.current && (
+        <div
+          role="dialog"
+          aria-label="Quick question"
+          className="chrome-panel fixed inset-x-[4vw] top-[16vh] z-40 mx-auto max-w-md rounded-2xl border-2 border-[var(--color-lime)] px-4 py-3"
+        >
+          <p className="font-display text-lg uppercase tracking-wide text-white">
+            Did this song start quieter than the last one?
+          </p>
+          <div className="mt-3 flex gap-2">
+            <button
+              onClick={() => {
+                reportIosVote(iosVariantRef.current!.variant, "quiet", iosAskSongNo);
+                setIosAskSongNo(null);
+              }}
+              className="flex-1 rounded-full border border-white/30 px-3 py-2 font-display uppercase"
+            >
+              Yes, quieter
+            </button>
+            <button
+              onClick={() => {
+                reportIosVote(iosVariantRef.current!.variant, "same", iosAskSongNo);
+                setIosAskSongNo(null);
+              }}
+              className="flex-1 rounded-full border border-white/30 px-3 py-2 font-display uppercase"
+            >
+              No, same
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div
+        ref={playerHostRef}
+        aria-hidden="true"
+        className="lc-players"
+        data-visible={stage === "playing" ? "true" : "false"}
+      />
+    </div>
+  );
+}

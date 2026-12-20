@@ -1,0 +1,233 @@
+"use client";
+
+import { INSTANT_LEARN_LANGUAGES } from "@/lib/domain/catalog-meta";
+
+export const FROM_PARAM = "lc_from";
+export const SHOW_PLAYER_TILE = true;
+
+export function detectInApp(ua?: string): { app: string; os: "android" | "ios" | "other" } | null {
+  const nav = ua ?? (typeof navigator === "undefined" ? "" : navigator.userAgent);
+  const app = /Instagram/i.test(nav)
+    ? "instagram"
+    : /FBAN|FBAV|FB_IAB|FBIOS/i.test(nav)
+      ? "facebook"
+      : /Snapchat/i.test(nav)
+        ? "snapchat"
+        : /LinkedInApp/i.test(nav)
+          ? "linkedin"
+          : null;
+  if (!app) return null;
+  return {
+    app,
+    os: /Android/i.test(nav) ? "android" : /iPhone|iPad|iPod/i.test(nav) ? "ios" : "other",
+  };
+}
+
+export function isIOS(): boolean {
+  try {
+    const ua = navigator.userAgent;
+    return /iPhone|iPad|iPod/.test(ua) || (ua.includes("Macintosh") && navigator.maxTouchPoints > 1);
+  } catch {
+    return false;
+  }
+}
+
+export function sessionId(): string {
+  try {
+    let s = localStorage.getItem("lc.session");
+    if (!s) {
+      s = Math.random().toString(36).slice(2) + Date.now().toString(36);
+      localStorage.setItem("lc.session", s);
+    }
+    return s;
+  } catch {
+    return "anon";
+  }
+}
+
+export function trafficSource(): string | null {
+  try {
+    const raw = JSON.parse(localStorage.getItem("lc.src") ?? "null") as {
+      src: string;
+      at: number;
+    } | null;
+    return raw && Date.now() - raw.at <= 2592000000 ? raw.src : null;
+  } catch {
+    return null;
+  }
+}
+
+export function captureSource(): void {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const utm = [params.get("utm_source"), params.get("utm_campaign"), params.get("utm_content")]
+      .filter(Boolean)
+      .join("/")
+      .slice(0, 80);
+    const from =
+      params.get(FROM_PARAM)?.replace(/[^\w]/g, "").slice(0, 20) || detectInApp()?.app || null;
+    const s = params.get("s")?.replace(/[^\w.-]/g, "").slice(0, 40) || null;
+    const src = utm || ([from, s].filter(Boolean).join("/") || null);
+    if (src) {
+      localStorage.setItem("lc.src", JSON.stringify({ src, at: Date.now() }));
+    }
+  } catch {
+    // ignore
+  }
+}
+
+let savedPass: string | null = null;
+export function savePass(pass: string): void {
+  savedPass = pass;
+  try {
+    localStorage.setItem("lc.pass", pass);
+  } catch {
+    // ignore
+  }
+}
+
+interface QueuedEvent {
+  type: string;
+  song_id?: string | null;
+  video_id?: string | null;
+  at_sec?: number | null;
+  from_sec?: number | null;
+  to_sec?: number | null;
+  lang?: string | null;
+  t: number;
+}
+
+const eventQueue: QueuedEvent[] = [];
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
+let listenersBound = false;
+const IMMEDIATE_TYPES = new Set(["start", "tune", "tune-end", "inapp-start"]);
+
+function flushEvents(): void {
+  if (flushTimer) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+  if (eventQueue.length === 0) return;
+  const now = Date.now();
+  const payload = eventQueue.splice(0, eventQueue.length).map(({ t, ...rest }) => ({
+    ...rest,
+    ago_sec: Math.max(0, Math.round((now - t) / 1000)),
+  }));
+  let pass = savedPass;
+  if (!pass) {
+    try {
+      pass = localStorage.getItem("lc.pass");
+    } catch {
+      pass = null;
+    }
+  }
+  try {
+    fetch("/api/events", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        events: payload,
+        session: sessionId(),
+        src: trafficSource(),
+        pass,
+      }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    // ignore
+  }
+}
+
+export function reportEvent(ev: Omit<QueuedEvent, "t">): void {
+  try {
+    eventQueue.push({ ...ev, t: Date.now() });
+    if (!listenersBound) {
+      listenersBound = true;
+      window.addEventListener("pagehide", flushEvents);
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) flushEvents();
+      });
+    }
+    const instant = ev.type === "seek" && Boolean(ev.lang && INSTANT_LEARN_LANGUAGES.has(ev.lang));
+    if (IMMEDIATE_TYPES.has(ev.type) || instant || eventQueue.length >= 25) {
+      flushEvents();
+      return;
+    }
+    if (!flushTimer) flushTimer = setTimeout(flushEvents, 15000);
+  } catch {
+    // ignore
+  }
+}
+
+export function logJump(songId: string, fromSec: number, toSec: number): void {
+  try {
+    const arr = JSON.parse(localStorage.getItem("lc.jumps") ?? "[]") as unknown[];
+    arr.push({
+      song_id: songId,
+      from_sec: Math.round(fromSec),
+      to_sec: Math.round(toSec),
+      ts: new Date().toISOString(),
+    });
+    localStorage.setItem("lc.jumps", JSON.stringify(arr.slice(-200)));
+  } catch {
+    // ignore
+  }
+}
+
+export function logSkip(songId: string, atSec: number): void {
+  try {
+    const arr = JSON.parse(localStorage.getItem("lc.skips") ?? "[]") as unknown[];
+    arr.push({
+      song_id: songId,
+      at_sec: Math.round(atSec * 10) / 10,
+      ts: new Date().toISOString(),
+    });
+    localStorage.setItem("lc.skips", JSON.stringify(arr.slice(-200)));
+  } catch {
+    // ignore
+  }
+}
+
+export function reportIosVote(variant: number, answer: string, songNo: number): void {
+  try {
+    fetch("/api/vote", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ session: sessionId(), variant, answer, song_no: songNo }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    // ignore
+  }
+}
+
+export function keepAwake(): () => void {
+  let lock: WakeLockSentinel | null = null;
+  let released = false;
+  const acquire = async () => {
+    if (!released && document.visibilityState === "visible" && "wakeLock" in navigator) {
+      try {
+        lock = await navigator.wakeLock.request("screen");
+      } catch {
+        // ignore
+      }
+    }
+  };
+  const onVis = () => void acquire();
+  void acquire();
+  document.addEventListener("visibilitychange", onVis);
+  return () => {
+    released = true;
+    document.removeEventListener("visibilitychange", onVis);
+    lock?.release().catch(() => {});
+  };
+}
+
+export function warnBeforeUnload(): () => void {
+  const handler = (e: BeforeUnloadEvent) => {
+    e.preventDefault();
+    e.returnValue = "";
+  };
+  window.addEventListener("beforeunload", handler);
+  return () => window.removeEventListener("beforeunload", handler);
+}
