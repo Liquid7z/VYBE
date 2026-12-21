@@ -216,10 +216,10 @@ export async function getDb(): Promise<DatabaseRepository> {
         cachedRepo = sbRepo;
         return cachedRepo;
       }
-      console.warn("[LIQUID CHROME] Supabase returned 0 songs after seeding; falling back to seeded memory store.");
+      console.warn("[VYBE] Supabase returned 0 songs after seeding; falling back to seeded memory store.");
     } catch (err) {
       console.warn(
-        "[LIQUID CHROME] Supabase unavailable; falling back to local/memory repository:",
+        "[VYBE] Supabase unavailable; falling back to local/memory repository:",
         err instanceof Error ? err.message : err,
       );
     }
@@ -231,7 +231,7 @@ export async function getDb(): Promise<DatabaseRepository> {
     return cachedRepo;
   } catch (err) {
     console.warn(
-      "[LIQUID CHROME] SQLite unavailable on this runtime (using Vercel-safe seeded memory store):",
+      "[VYBE] SQLite unavailable on this runtime (using Vercel-safe seeded memory store):",
       err instanceof Error ? err.message : err,
     );
     const { MemoryRepository } = await import("./memory-adapter");

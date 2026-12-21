@@ -89,7 +89,7 @@ export default function SmartPlaylistsPage() {
           <Link href="/" className="flex items-center gap-2.5">
             <BrandMark className="h-7 w-7 rounded-full" />
             <span className="mercury-title font-display text-sm font-bold tracking-[0.04em] sm:text-base">
-              LIQUID CHROME
+              VYBE
             </span>
           </Link>
           <div className="flex items-center gap-1.5 text-xs font-medium text-[#a19e99]">

@@ -274,12 +274,12 @@ export function PartyWizard({
       <header className="studio-nav mx-auto flex h-14 w-full max-w-4xl items-center justify-between gap-3 rounded-full px-3 sm:px-4">
         <button
           onClick={onHome}
-          aria-label="LIQUID CHROME home"
+          aria-label="VYBE home"
           className="flex shrink-0 items-center gap-2.5 pl-1 transition hover:opacity-90"
         >
           <BrandMark className="h-7 w-7 shrink-0 rounded-full" />
           <span className="mercury-title font-display text-sm font-bold tracking-[0.04em] sm:text-base">
-            LIQUID CHROME
+            VYBE
           </span>
         </button>
 

@@ -6,7 +6,7 @@ export const SEED_SMART_PLAYLISTS: Omit<SmartPlaylist, "song_count">[] = [
   {
     id: "pl-chrome-warehouse",
     slug: "chrome-warehouse",
-    title: "Liquid Chrome Warehouse",
+    title: "VYBE Warehouse",
     subtitle: "High-voltage drops, synth metal & late-night dancefloor cuts",
     description:
       "AI-clustered peak-hour anthems across EDM, Desi Hip-Hop, and relentless Bollywood basslines. Tuned straight into the drop.",

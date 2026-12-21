@@ -57,7 +57,7 @@ export default function AuthPage() {
       <LiquidChromeCanvas energy={5} accentHex="#c4b5fd" subtle />
       <main className="relative z-10 mx-auto flex min-h-dvh max-w-md flex-col justify-center px-6 py-12">
         <Link href="/" className="mercury-title font-display text-2xl font-bold tracking-wide">
-          LIQUID CHROME
+          VYBE
         </Link>
         <h1 className="mt-6 font-display text-4xl font-bold leading-tight text-[#f5f0e8]">
           Sign in to the decks

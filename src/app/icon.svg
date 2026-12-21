@@ -1,14 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>
-    <linearGradient id="lc" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#f8fafc" />
-      <stop offset="45%" stop-color="#94a3b8" />
-      <stop offset="75%" stop-color="#00f0ff" />
-      <stop offset="100%" stop-color="#0b1120" />
+    <linearGradient id="vybe" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#faf7f2" />
+      <stop offset="52%" stop-color="#d4d0c8" />
+      <stop offset="100%" stop-color="#c4b5fd" />
     </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="14" fill="#040407" />
-  <circle cx="32" cy="32" r="22" fill="url(#lc)" />
-  <circle cx="25" cy="24" r="6" fill="#ffffff" opacity="0.7" />
-  <path d="M26 24v16l15-8z" fill="#040407" />
+  <rect width="64" height="64" rx="32" fill="#0a0a0c" />
+  <circle cx="32" cy="32" r="24" fill="#131317" stroke="url(#vybe)" stroke-width="3" />
+  <circle cx="32" cy="32" r="10" fill="url(#vybe)" />
+  <circle cx="28" cy="28" r="3" fill="#0a0a0c" fill-opacity="0.45" />
 </svg>

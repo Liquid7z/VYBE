@@ -22,9 +22,9 @@ const jetbrains = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "LIQUID CHROME · Autonomous Audio Atelier",
+  title: "VYBE · Autonomous Audio Atelier",
   description:
-    "Tell LIQUID CHROME the room and it plays the set: Bollywood, Punjabi, EDM, Hip-Hop & global party tracks that drop straight into the hook and crossfade seamlessly.",
+    "Tell VYBE the room and it plays the set: Bollywood, Punjabi, EDM, Hip-Hop & global party tracks that drop straight into the hook and crossfade seamlessly.",
 };
 
 export default function RootLayout({

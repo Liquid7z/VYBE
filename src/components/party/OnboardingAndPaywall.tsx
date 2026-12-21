@@ -40,12 +40,12 @@ export function WelcomeOnboarding({
   if (djScreen) {
     return (
       <main className="mx-auto flex min-h-dvh max-w-6xl flex-col px-6 py-10 md:px-10">
-        <div className="mercury-title font-display text-3xl tracking-wide">LIQUID CHROME</div>
+        <div className="mercury-title font-display text-3xl tracking-wide">VYBE</div>
         <h1 className="mt-[4vh] font-display text-[44px] uppercase leading-[0.9] md:text-[clamp(48px,5.5vw,84px)]">
           Nice. A DJ in the house.
         </h1>
         <p className="mt-5 max-w-2xl text-xl text-white/70">
-          LIQUID CHROME drops every track at its hook, and a DJ&apos;s ear makes the consensus smarter.
+          VYBE drops every track at its hook, and a DJ&apos;s ear makes the consensus smarter.
           After your set, tune tracks or inspect analytics anytime.
         </p>
         <button
@@ -61,7 +61,7 @@ export function WelcomeOnboarding({
   const first = name?.split(" ")[0];
   return (
     <main className="mx-auto flex min-h-dvh max-w-6xl flex-col px-6 py-10 md:px-10">
-      <div className="mercury-title font-display text-3xl tracking-wide">LIQUID CHROME</div>
+      <div className="mercury-title font-display text-3xl tracking-wide">VYBE</div>
       {setSaved && (
         <p className="mt-6 font-display text-2xl tracking-wide text-[var(--color-lime)]">
           ✓ SET SAVED TO MY SETS
@@ -70,7 +70,7 @@ export function WelcomeOnboarding({
       <h1 className="mt-[4vh] font-display text-[44px] uppercase leading-[0.9] md:text-[clamp(48px,5.5vw,84px)]">
         {first ? `Welcome, ${first}.` : "Welcome."}
         <br />
-        What&apos;s LIQUID CHROME for?
+        What&apos;s VYBE for?
       </h1>
       <div className="mt-8 grid gap-4 md:grid-cols-2">
         {USE_CASES.map((u) => (
@@ -99,7 +99,7 @@ export function WelcomeOnboarding({
 export function FreeLimitPaywall() {
   return (
     <main className="mx-auto flex min-h-dvh max-w-6xl flex-col px-6 pb-16 pt-10 md:px-10">
-      <div className="mercury-title font-display text-3xl tracking-wide">LIQUID CHROME</div>
+      <div className="mercury-title font-display text-3xl tracking-wide">VYBE</div>
       <div className="flex flex-1 flex-col justify-center">
         <h1 className="mercury-title font-display text-[52px] uppercase leading-[0.9] md:text-[clamp(64px,8vw,120px)]">
           Keep the

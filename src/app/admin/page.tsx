@@ -570,7 +570,7 @@ export default function AdminDashboardPage() {
           <Link href="/" className="flex items-center gap-2.5">
             <BrandMark className="h-8 w-8 rounded-full" />
             <span className="mercury-title font-display text-xl font-bold tracking-wide">
-              LIQUID CHROME
+              VYBE
             </span>
           </Link>
           <h1 className="mt-6 font-display text-4xl font-bold leading-tight text-[#f5f0e8]">
@@ -635,7 +635,7 @@ export default function AdminDashboardPage() {
             <Link href="/" className="flex items-center gap-2.5">
               <BrandMark className="h-7 w-7 rounded-full" />
               <span className="mercury-title font-display text-sm font-bold tracking-[0.04em] sm:text-base">
-                LIQUID CHROME
+                VYBE
               </span>
             </Link>
             <span className="rounded-full border border-[#c4b5fd]/35 bg-[#c4b5fd]/12 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[#ede9fe]">

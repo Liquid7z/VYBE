@@ -264,7 +264,7 @@ export function NowPlaying({
         ? transient.text
         : `Paused at ${fmtTime(pos?.seconds ?? 0)} · Space or tap to resume`;
     }
-    if (state.finished) return "That's the set. Spin up another liquid chrome session anytime.";
+    if (state.finished) return "That's the set. Spin up another VYBE session anytime.";
     if (transient && transient.until > Date.now()) return transient.text;
     if (!liveCue) {
       const loadingCue = liveDeck?.cue;
@@ -312,7 +312,7 @@ export function NowPlaying({
         <div className="flex shrink-0 items-center gap-2.5">
           <BrandMark className="h-7 w-7 rounded-full" />
           <span className="mercury-title font-display text-sm font-bold tracking-[0.06em] sm:text-base">
-            LIQUID CHROME
+            VYBE
           </span>
         </div>
 

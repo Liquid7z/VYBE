@@ -125,12 +125,12 @@ export function SetReview({ result, ready, onApprove, onBack, onHome }: SetRevie
       <header className="studio-nav mx-auto flex h-14 w-full max-w-5xl items-center justify-between gap-4 rounded-full px-4">
         <button
           onClick={onHome}
-          aria-label="LIQUID CHROME home"
+          aria-label="VYBE home"
           className="flex items-center gap-2.5"
         >
           <BrandMark className="h-7 w-7 rounded-full" />
           <span className="mercury-title font-display text-sm font-bold tracking-[0.04em] sm:text-base">
-            LIQUID CHROME
+            VYBE
           </span>
         </button>
 

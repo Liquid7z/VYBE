@@ -7,13 +7,13 @@ export default function PrivacyPage() {
       <LiquidChromeCanvas energy={3} subtle />
       <main className="mx-auto max-w-3xl px-6 py-12 text-slate-300">
         <Link href="/" className="mercury-title font-display text-3xl tracking-wide">
-          LIQUID CHROME
+          VYBE
         </Link>
         <h1 className="mt-6 font-display text-5xl uppercase text-white">Privacy</h1>
         <p className="mt-2 text-sm text-slate-400">Last updated December 2026</p>
         <div className="mt-6 space-y-4 text-lg leading-relaxed">
           <p>
-            LIQUID CHROME plays music at parties through YouTube&apos;s embedded player and live
+            VYBE plays music at parties through YouTube&apos;s embedded player and live
             discovery streams. You can build and play guest party sets without creating an account.
           </p>
           <p>

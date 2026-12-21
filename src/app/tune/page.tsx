@@ -231,7 +231,7 @@ export default function TuneHooksPage() {
       <main className="relative z-10 mx-auto flex min-h-dvh max-w-6xl flex-col px-6 pb-12 pt-6 md:px-10">
         <header className="studio-nav mx-auto mb-7 flex h-14 w-full max-w-4xl items-center justify-between rounded-full px-5">
           <Link href="/" className="mercury-title font-display text-sm font-bold tracking-[0.04em] sm:text-base">
-            LIQUID CHROME
+            VYBE
           </Link>
           <span className="font-mono text-[11px] uppercase tracking-wider text-[#c4b5fd]">
             {voteCount > 0 ? `TUNED ${voteCount}` : `${waitingCount} SONGS WAITING`}

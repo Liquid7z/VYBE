@@ -94,7 +94,7 @@ export default function SetsPage() {
       <main className="relative z-10 mx-auto flex min-h-dvh max-w-6xl flex-col px-6 py-10 md:px-10">
         <div className="flex items-center justify-between font-display text-3xl tracking-wide">
           <Link href="/" className="mercury-title">
-            LIQUID CHROME
+            VYBE
           </Link>
           <Link href="/" className="text-2xl text-slate-300 hover:text-white md:text-3xl">
             ← PLAY

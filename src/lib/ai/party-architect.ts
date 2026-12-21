@@ -15,7 +15,7 @@ export interface AiPartyGenerationResult {
     keywords: string[];
     dj_strategy: string;
   };
-  provider: "gemini" | "openai" | "liquid-chrome-architect";
+  provider: "gemini" | "openai" | "vybe-architect";
 }
 
 function parseNaturalLanguagePrompt(prompt: string, allSongs: SongCue[]): {
@@ -138,7 +138,7 @@ async function tryExternalAiPlanner(
     e: s.energy,
   }));
 
-  const sysPrompt = `You are LIQUID CHROME AI DJ. Given a party prompt and a JSON song catalog, return ONLY valid JSON: {"arc_summary":"short 1-sentence summary","selected_ids":["id1",...20 ids],"notes":{"id1":"short DJ cue note"}}.`;
+  const sysPrompt = `You are VYBE AI DJ. Given a party prompt and a JSON song catalog, return ONLY valid JSON: {"arc_summary":"short 1-sentence summary","selected_ids":["id1",...20 ids],"notes":{"id1":"short DJ cue note"}}.`;
 
   if (process.env.GEMINI_API_KEY) {
     try {
@@ -249,7 +249,7 @@ export async function generateAiParty(
   const built = buildPartySet(allSongs, answers, []);
   let cues = built.cues.slice(0, 24);
   let arcSummary = arcDescription;
-  let provider: AiPartyGenerationResult["provider"] = "liquid-chrome-architect";
+  let provider: AiPartyGenerationResult["provider"] = "vybe-architect";
 
   // Check if external LLM API is enabled
   const external = await tryExternalAiPlanner(prompt, allSongs);

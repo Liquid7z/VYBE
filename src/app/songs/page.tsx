@@ -38,7 +38,7 @@ export default async function SongsDirectoryPage() {
       <main className="relative z-10 mx-auto max-w-5xl px-6 pb-20 pt-10 md:px-10">
         <header className="flex items-center justify-between font-display text-3xl tracking-wide">
           <Link href="/" className="mercury-title">
-            LIQUID CHROME
+            VYBE
           </Link>
           <Link href="/playlists" className="text-xl text-cyan-300 hover:text-white">
             SMART PLAYLISTS →

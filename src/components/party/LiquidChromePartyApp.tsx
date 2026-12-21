@@ -61,7 +61,7 @@ function SplashView({ children }: { children?: React.ReactNode }) {
         <BrandMark className="h-12 w-12 rounded-full shadow-[0_0_44px_rgba(196,181,253,0.28)]" />
       </div>
       <h1 className="mercury-title font-display text-[clamp(44px,6.8vw,86px)] font-bold leading-none tracking-[-0.04em]">
-        LIQUID CHROME
+        VYBE
       </h1>
       <p className="mt-3 font-mono text-xs uppercase tracking-[0.28em] text-[#c4b5fd]/85 md:text-sm">
         Autonomous Audio-Only DJ Console
@@ -188,7 +188,7 @@ export function LiquidChromePartyApp() {
       crossfadeMs: me.settings?.crossfade_ms ?? 1500,
       styleHost: false,
       onDeckChange: setEngineState,
-      onLog: (msg) => console.log("[LIQUID CHROME]", msg),
+      onLog: (msg) => console.log("[VYBE]", msg),
       onEvent: (ev) => {
         const n = ++eventSeqRef.current;
         setEngineEvents((prev) => [...prev.slice(-19), { ...ev, n }]);
@@ -596,7 +596,7 @@ export function LiquidChromePartyApp() {
             cues,
             fillers: [],
             fillersSet: new Set(),
-            note: "Synthesized by LIQUID CHROME AI Architect",
+            note: "Synthesized by VYBE AI Architect",
             arc_summary,
             more: null,
           });

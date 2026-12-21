@@ -151,7 +151,7 @@ export function SetSummary({
         <div className="flex items-center gap-2.5">
           <BrandMark className="h-7 w-7 rounded-full" />
           <span className="mercury-title font-display text-sm font-bold tracking-[0.04em] sm:text-base">
-            LIQUID CHROME
+            VYBE
           </span>
         </div>
         <span className="rounded-full bg-[#c4b5fd]/15 px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-[#ede9fe]">

@@ -56,7 +56,7 @@ export default async function SongListDetailPage({
       <main className="mx-auto max-w-5xl px-6 pb-20 pt-10 md:px-10">
         <header className="flex items-center justify-between font-display text-3xl tracking-wide">
           <Link href="/" className="mercury-title">
-            LIQUID CHROME
+            VYBE
           </Link>
           <Link href="/songs" className="text-xl text-slate-300 hover:text-white">
             ALL LISTS
