@@ -253,11 +253,14 @@ export async function savePendingSet(): Promise<boolean> {
   return false;
 }
 
-export function signIn(pendingSet?: {
-  name?: string;
-  answers: PartyAnswers | null;
-  songs: SavedSongEntry[];
-}): void {
+export function signIn(
+  pendingSet?: {
+    name?: string;
+    answers: PartyAnswers | null;
+    songs: SavedSongEntry[];
+  },
+  nextPath?: string,
+): void {
   try {
     if (pendingSet && pendingSet.answers) {
       localStorage.setItem(PENDING_SET_KEY, JSON.stringify(pendingSet));
@@ -265,7 +268,11 @@ export function signIn(pendingSet?: {
   } catch {
     // ignore
   }
-  window.location.href = "/api/auth/google";
+  const dest =
+    nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//")
+      ? `/auth?next=${encodeURIComponent(nextPath)}`
+      : "/auth";
+  window.location.href = dest;
 }
 
 export async function signOut(): Promise<void> {

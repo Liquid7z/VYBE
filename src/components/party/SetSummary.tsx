@@ -122,7 +122,6 @@ export function SetSummary({
           disabled={saved === "saving"}
           className="chrome-cta-primary flex h-11 items-center justify-center gap-2 rounded-xl px-5 font-display text-xs font-semibold uppercase tracking-wider disabled:opacity-60"
         >
-          {!signedIn && <GoogleG className="h-4 w-4" />}
           {saved === "saving"
             ? "SAVING…"
             : saved === "failed"

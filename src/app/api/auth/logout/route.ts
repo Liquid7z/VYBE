@@ -1,8 +1,15 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { SESSION_COOKIE_NAME } from "@/lib/auth/session";
-import { createSupabaseServerClient, isSupabaseConfigured } from "@/lib/supabase/server";
+import {
+  createSupabaseServerClient,
+  isSecureRequest,
+  isSupabaseConfigured,
+} from "@/lib/supabase/server";
 
-export async function POST() {
+export const dynamic = "force-dynamic";
+
+export async function POST(req: NextRequest) {
+  const isHttps = isSecureRequest(req);
   if (isSupabaseConfigured()) {
     const sb = await createSupabaseServerClient();
     if (sb) {
@@ -13,6 +20,7 @@ export async function POST() {
   res.cookies.set(SESSION_COOKIE_NAME, "", {
     httpOnly: true,
     sameSite: "lax",
+    secure: isHttps,
     path: "/",
     maxAge: 0,
   });

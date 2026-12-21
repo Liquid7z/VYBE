@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useState } from "react";
 import { signIn } from "@/lib/client/api";
 import { trafficSource } from "@/lib/client/telemetry";
-import { GoogleG } from "./SetSummary";
 
 const USE_CASES = [
   { id: "house-party", label: "House parties", hint: "Friends, family, my place" },
@@ -112,10 +111,9 @@ export function FreeLimitPaywall() {
         </p>
         <button
           onClick={() => signIn()}
-          className="chrome-cta-primary mt-10 flex h-20 w-full items-center justify-center gap-4 rounded-[24px] font-display text-3xl tracking-wide transition active:scale-[0.98] md:h-24 md:w-auto md:self-start md:px-12 md:text-4xl"
+          className="chrome-cta-primary mt-10 flex h-16 w-full items-center justify-center rounded-full font-display text-lg font-bold uppercase tracking-wide transition active:scale-[0.98] md:w-auto md:self-start md:px-10"
         >
-          <GoogleG />
-          CONTINUE WITH GOOGLE
+          SIGN IN TO CONTINUE →
         </button>
         <p className="mt-4 text-base text-white/45">
           Instant access.{" "}

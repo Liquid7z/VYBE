@@ -1,104 +1,196 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createSessionCookieValue, SESSION_COOKIE_NAME } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/repository";
-import { createSupabaseServerClient, isSupabaseConfigured } from "@/lib/supabase/server";
+import {
+  createSupabaseServerClient,
+  isSecureRequest,
+  isSupabaseConfigured,
+} from "@/lib/supabase/server";
+
+export const dynamic = "force-dynamic";
 
 const loginSchema = z.object({
-  mode: z.enum(["guest-google", "password", "register"]).default("password"),
-  email: z.string().email().optional(),
-  password: z.string().optional(),
+  mode: z.enum(["password", "register"]).default("password"),
+  email: z.string().email(),
+  password: z.string().min(4, "Password must be at least 4 characters"),
   name: z.string().max(80).optional(),
+  next: z.string().optional(),
 });
+
+function safeCompare(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
+function sanitizeNext(raw: string | undefined, fallback: string): string {
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return fallback;
+  return raw;
+}
+
+function attachSessionCookie(
+  res: NextResponse,
+  profile: { id: string; email: string; role: "user" | "admin" },
+  isHttps: boolean,
+) {
+  res.cookies.set(SESSION_COOKIE_NAME, createSessionCookieValue(profile), {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: isHttps,
+    path: "/",
+    maxAge: 30 * 24 * 60 * 60,
+  });
+  return res;
+}
 
 export async function POST(req: NextRequest) {
   try {
     const raw = await req.json();
     const parsed = loginSchema.safeParse(raw);
     if (!parsed.success) {
-      return NextResponse.json({ error: "Invalid credentials payload" }, { status: 400 });
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "Invalid email or password" },
+        { status: 400 },
+      );
     }
 
     const db = await getDb();
-    const { mode, email, password, name } = parsed.data;
-    const adminEmail = (process.env.ADMIN_EMAIL || "admin@liquidchrome.party").toLowerCase();
-    const adminPass = process.env.ADMIN_PASSWORD || "liquid-chrome-admin";
+    const isHttps = isSecureRequest(req);
+    const { mode, password, name, next } = parsed.data;
+    const normEmail = parsed.data.email.toLowerCase().trim();
 
-    if (mode === "guest-google") {
-      const guestEmail = (email || "host@liquidchrome.party").toLowerCase();
-      const existing = await db.getProfileByEmail(guestEmail);
-      if (existing && existing.is_active === false) {
-        return NextResponse.json(
-          { error: "This account has been suspended. Contact an administrator." },
-          { status: 403 },
-        );
-      }
-      const profile = await db.upsertProfile({
-        id: existing?.id ?? `usr_${randomBytes(6).toString("hex")}`,
-        email: guestEmail,
-        name: name?.trim() || existing?.name || "Chrome Host",
-        role: guestEmail === adminEmail ? "admin" : existing?.role ?? "user",
-      });
-      await db.touchProfileSeen(profile.id).catch(() => {});
-      const res = NextResponse.json({ ok: true, user: profile, redirect: "/?signedin=1&welcome=1" });
-      res.cookies.set(SESSION_COOKIE_NAME, createSessionCookieValue(profile), {
-        httpOnly: true,
-        sameSite: "lax",
-        path: "/",
-        maxAge: 30 * 24 * 60 * 60,
-      });
-      return res;
-    }
+    const adminEmail = (process.env.ADMIN_EMAIL || "admin@liquidchrome.party")
+      .trim()
+      .toLowerCase();
+    const configuredAdminPass = (process.env.ADMIN_PASSWORD || "").trim();
+    const effectiveAdminPass =
+      configuredAdminPass || (process.env.NODE_ENV !== "production" ? "liquid-chrome-admin" : "");
+    const isAdminEmail = normEmail === adminEmail;
 
-    if (!email) {
-      return NextResponse.json({ error: "Email is required" }, { status: 400 });
-    }
-
-    const normEmail = email.toLowerCase().trim();
-
-    // Check Supabase Auth if configured and not using local admin bootstrap
+    // 1. Primary path: Supabase Auth Email/Password when Supabase is configured
     if (isSupabaseConfigured()) {
       const sb = await createSupabaseServerClient();
-      if (sb && password) {
-        const authRes =
-          mode === "register"
-            ? await sb.auth.signUp({
-                email: normEmail,
-                password,
-                options: { data: { full_name: name || normEmail.split("@")[0] } },
-              })
-            : await sb.auth.signInWithPassword({ email: normEmail, password });
-
-        if (authRes.error) {
-          return NextResponse.json({ error: authRes.error.message }, { status: 401 });
-        }
-        if (authRes.data.user) {
-          const profile = await db.upsertProfile({
-            id: authRes.data.user.id,
+      if (sb) {
+        if (mode === "register") {
+          if (isAdminEmail) {
+            return NextResponse.json(
+              { error: "This email is reserved. Please sign in instead." },
+              { status: 403 },
+            );
+          }
+          const { data, error } = await sb.auth.signUp({
             email: normEmail,
-            name: name || normEmail.split("@")[0],
-            role: normEmail === adminEmail ? "admin" : "user",
+            password,
+            options: { data: { full_name: name?.trim() || normEmail.split("@")[0] } },
           });
-          const res = NextResponse.json({ ok: true, user: profile, redirect: "/?signedin=1" });
-          res.cookies.set(SESSION_COOKIE_NAME, createSessionCookieValue(profile), {
-            httpOnly: true,
-            sameSite: "lax",
-            path: "/",
-            maxAge: 30 * 24 * 60 * 60,
+          if (error) {
+            return NextResponse.json({ error: error.message }, { status: 400 });
+          }
+          if (!data.user) {
+            return NextResponse.json({ error: "Registration could not be completed." }, { status: 400 });
+          }
+          if (!data.session) {
+            // Email confirmation enabled in Supabase Auth
+            return NextResponse.json({
+              ok: true,
+              needsEmailConfirm: true,
+              message: "Check your email to confirm your account, then sign in.",
+            });
+          }
+          const profile = await db.upsertProfile({
+            id: data.user.id,
+            email: normEmail,
+            name: name?.trim() || normEmail.split("@")[0],
+            role: "user",
           });
-          return res;
+          await db.touchProfileSeen(profile.id).catch(() => {});
+          const redirect = sanitizeNext(next, "/?signedin=1&welcome=1");
+          return attachSessionCookie(
+            NextResponse.json({ ok: true, user: profile, redirect }),
+            profile,
+            isHttps,
+          );
         }
+
+        // Sign in with Supabase email/password
+        const authRes = await sb.auth.signInWithPassword({ email: normEmail, password });
+        if (!authRes.error && authRes.data.user) {
+          const existing = await db.getProfileByEmail(normEmail);
+          if (existing && existing.is_active === false) {
+            await sb.auth.signOut().catch(() => {});
+            return NextResponse.json(
+              { error: "This account has been suspended. Contact an administrator." },
+              { status: 403 },
+            );
+          }
+          const profile = await db.upsertProfile({
+            id: existing?.id ?? authRes.data.user.id,
+            email: normEmail,
+            name:
+              name?.trim() ||
+              (authRes.data.user.user_metadata?.full_name as string) ||
+              existing?.name ||
+              normEmail.split("@")[0],
+            role: isAdminEmail ? "admin" : existing?.role ?? "user",
+          });
+          await db.touchProfileSeen(profile.id).catch(() => {});
+          const redirect = sanitizeNext(
+            next,
+            profile.role === "admin" ? "/admin" : "/?signedin=1&welcome=1",
+          );
+          return attachSessionCookie(
+            NextResponse.json({ ok: true, user: profile, redirect }),
+            profile,
+            isHttps,
+          );
+        }
+
+        // Secure server-side fallback strictly for the configured ADMIN_EMAIL + ADMIN_PASSWORD
+        // (allows /admin login even if the admin account hasn't been created inside Supabase Auth yet)
+        if (isAdminEmail && effectiveAdminPass && safeCompare(password, effectiveAdminPass)) {
+          const existing = await db.getProfileByEmail(normEmail);
+          if (existing && existing.is_active === false) {
+            return NextResponse.json(
+              { error: "This account has been suspended. Contact an administrator." },
+              { status: 403 },
+            );
+          }
+          const profile = await db.upsertProfile({
+            id: existing?.id ?? `usr_${randomBytes(6).toString("hex")}`,
+            email: normEmail,
+            name: existing?.name || "VYBE Admin",
+            role: "admin",
+          });
+          await db.touchProfileSeen(profile.id).catch(() => {});
+          const redirect = sanitizeNext(next, "/admin");
+          return attachSessionCookie(
+            NextResponse.json({ ok: true, user: profile, redirect }),
+            profile,
+            isHttps,
+          );
+        }
+
+        const msg = authRes.error?.message || "Invalid email or password";
+        const isConfigErr = /no api key|invalid api key|apikey/i.test(msg);
+        return NextResponse.json(
+          {
+            error: isConfigErr
+              ? "Authentication service configuration error. Verify Supabase API keys."
+              : msg,
+          },
+          { status: isConfigErr ? 500 : 401 },
+        );
       }
     }
 
-    // Admin credential verification
-    if (normEmail === adminEmail) {
-      if (password !== adminPass) {
+    // 2. Standalone / local fallback (only when Supabase is NOT configured)
+    if (isAdminEmail) {
+      if (!effectiveAdminPass || !safeCompare(password, effectiveAdminPass)) {
         return NextResponse.json({ error: "Invalid admin password" }, { status: 401 });
       }
-    } else if (mode === "password" && (!password || password.length < 4)) {
-      return NextResponse.json({ error: "Password must be at least 4 characters" }, { status: 400 });
     }
 
     const existing = await db.getProfileByEmail(normEmail);
@@ -112,22 +204,19 @@ export async function POST(req: NextRequest) {
       id: existing?.id ?? `usr_${randomBytes(6).toString("hex")}`,
       email: normEmail,
       name: name?.trim() || existing?.name || normEmail.split("@")[0],
-      role: normEmail === adminEmail ? "admin" : existing?.role ?? "user",
+      role: isAdminEmail ? "admin" : existing?.role ?? "user",
     });
     await db.touchProfileSeen(profile.id).catch(() => {});
 
-    const res = NextResponse.json({
-      ok: true,
-      user: profile,
-      redirect: profile.role === "admin" ? "/admin" : "/?signedin=1&welcome=1",
-    });
-    res.cookies.set(SESSION_COOKIE_NAME, createSessionCookieValue(profile), {
-      httpOnly: true,
-      sameSite: "lax",
-      path: "/",
-      maxAge: 30 * 24 * 60 * 60,
-    });
-    return res;
+    const redirect = sanitizeNext(
+      next,
+      profile.role === "admin" ? "/admin" : "/?signedin=1&welcome=1",
+    );
+    return attachSessionCookie(
+      NextResponse.json({ ok: true, user: profile, redirect }),
+      profile,
+      isHttps,
+    );
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Authentication failed" },

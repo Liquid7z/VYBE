@@ -82,6 +82,13 @@ export class SupabaseRepository implements DatabaseRepository {
         const { error: chunkErr } = await sb.from("songs").upsert(chunk, { onConflict: "song_id" });
         if (chunkErr) console.warn("[SUPABASE SEED] songs chunk failed:", chunkErr.message);
       }
+    }
+
+    // Ensure smart_playlists are seeded independently even when songs already exist
+    const { count: plCount, error: plCountErr } = await sb
+      .from("smart_playlists")
+      .select("id", { count: "exact", head: true });
+    if (!plCountErr && (plCount ?? 0) === 0) {
       const { error: plErr } = await sb
         .from("smart_playlists")
         .upsert(SEED_SMART_PLAYLISTS, { onConflict: "id" });

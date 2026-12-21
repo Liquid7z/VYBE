@@ -16,6 +16,12 @@ export async function requireAdmin(): Promise<
   }
   const db = await getDb();
   const profile = await db.getProfileById(identity.uid);
+  if (profile && profile.is_active === false) {
+    return {
+      ok: false,
+      response: NextResponse.json({ error: "Forbidden: Account suspended" }, { status: 403 }),
+    };
+  }
   const effectiveRole = profile?.role ?? identity.role;
   if (effectiveRole !== "admin") {
     return {

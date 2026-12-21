@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { LiquidChromeCanvas } from "@/components/chrome/LiquidChromeCanvas";
-import { GoogleG } from "@/components/party/SetSummary";
 import { renameSet, REPLAY_STORAGE_KEY, signIn, signOut, useMe } from "@/lib/client/api";
 import { LANGUAGES } from "@/lib/domain/catalog-meta";
 import type { SavedSet } from "@/lib/domain/types";
@@ -248,10 +247,10 @@ export default function SetsPage() {
                 Sign in to save every set you play and launch it again anytime.
               </p>
               <button
-                onClick={() => signIn()}
-                className="chrome-cta-primary mt-8 flex h-20 items-center gap-4 rounded-[24px] px-8 font-display text-3xl tracking-wide"
+                onClick={() => signIn(undefined, "/sets")}
+                className="chrome-cta-primary mt-8 flex h-14 items-center gap-3 rounded-full px-8 font-display text-sm font-bold uppercase tracking-wider"
               >
-                <GoogleG /> CONTINUE WITH GOOGLE
+                SIGN IN WITH EMAIL →
               </button>
             </div>
           )
