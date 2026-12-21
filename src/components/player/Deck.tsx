@@ -12,9 +12,14 @@ interface DeckProps {
   duration: number | null;
   cutAt: number | null;
   playFull: boolean;
+  isPaused?: boolean;
+  isLiked?: boolean;
+  likePop?: boolean;
   finished: boolean;
   status: "empty" | "loading" | "ready" | "live";
   onSeek: (sec: number) => void;
+  onTogglePause?: () => void;
+  onToggleLike?: () => void;
   hint?: boolean | "full";
 }
 
@@ -26,9 +31,14 @@ export function Deck({
   duration,
   cutAt,
   playFull,
+  isPaused = false,
+  isLiked = false,
+  likePop = false,
   finished,
   status,
   onSeek,
+  onTogglePause,
+  onToggleLike,
   hint = false,
 }: DeckProps) {
   const [slot, setSlot] = useState(targetSlot);
@@ -104,24 +114,64 @@ export function Deck({
           )}
         </div>
 
-        {cue && (
-          <div className="hidden items-center gap-2 text-[11px] text-[#a19e99] sm:flex">
-            <span className="rounded-full border border-white/10 px-2 py-0.5 uppercase">{cue.language}</span>
-            <span>E{cue.energy}/10</span>
-          </div>
-        )}
+        <div className="flex items-center gap-2">
+          {cue && (
+            <div className="hidden items-center gap-2 text-[11px] text-[#a19e99] sm:flex">
+              <span className="rounded-full border border-white/10 px-2 py-0.5 uppercase">{cue.language}</span>
+              <span>E{cue.energy}/10</span>
+            </div>
+          )}
+          {isLive && cue && (
+            <div className="flex items-center gap-1.5">
+              {onTogglePause && (
+                <button
+                  type="button"
+                  onClick={onTogglePause}
+                  aria-label={isPaused ? "Resume song" : "Pause song"}
+                  title={isPaused ? "Resume" : "Pause"}
+                  className={`flex h-9 w-9 items-center justify-center rounded-full border text-sm transition active:scale-95 ${
+                    isPaused
+                      ? "border-[#c4b5fd]/70 bg-[#c4b5fd]/20 text-[#ede9fe]"
+                      : "border-[#f5f0e8]/18 bg-[#f5f0e8]/[0.06] text-[#f5f0e8] hover:border-[#c4b5fd]/60"
+                  }`}
+                >
+                  {isPaused ? "▶" : "⏸"}
+                </button>
+              )}
+              {onToggleLike && (
+                <button
+                  type="button"
+                  onClick={onToggleLike}
+                  aria-label={isLiked ? "Unlike song" : "Like song"}
+                  title={isLiked ? "Saved to Liked Songs" : "Like song (sign in required)"}
+                  className={`flex h-9 w-9 items-center justify-center rounded-full border text-base transition active:scale-95 ${
+                    isLiked
+                      ? "border-rose-400/75 bg-rose-500/20 text-rose-300 shadow-[0_0_16px_rgba(244,63,94,0.3)]"
+                      : "border-[#f5f0e8]/18 bg-[#f5f0e8]/[0.06] text-[#d6d0c7] hover:border-rose-400/60 hover:text-rose-200"
+                  }`}
+                >
+                  <span className={likePop ? "heart-pop inline-block" : "inline-block"}>
+                    {isLiked ? "♥" : "♡"}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       </header>
 
-      <div className="flex items-center gap-5">
+      <div className="flex items-center gap-4 sm:gap-5">
         <div className="min-w-0 flex-1">
           <h2
             ref={titleRef}
+            onClick={isLive && onTogglePause ? onTogglePause : undefined}
+            title={isLive ? "Tap to pause / resume" : undefined}
             className={`font-display font-bold leading-[1.04] tracking-[-0.03em] text-[#f5f0e8] [overflow-wrap:anywhere] ${
-              isLive ? "title-land" : ""
+              isLive ? "title-land cursor-pointer" : ""
             } ${
               isLong
-                ? "text-[clamp(28px,min(3.8vw,6.8vh),56px)]"
-                : "text-[clamp(34px,min(4.8vw,8.4vh),72px)]"
+                ? "text-[clamp(26px,min(3.8vw,6.8vh),56px)]"
+                : "text-[clamp(32px,min(4.8vw,8.4vh),72px)]"
             }`}
             style={{
               display: "-webkit-box",
@@ -144,11 +194,15 @@ export function Deck({
           )}
         </div>
 
-        {/* Audio-Only Chrome Disc & Live Equalizer */}
+        {/* Audio-Only Chrome Disc (Tap to Pause/Resume on Mobile & Desktop) */}
         {cue && slot !== "cue" && (
-          <div className="hidden shrink-0 flex-col items-center gap-2.5 sm:flex">
-            <div
-              className={`relative flex h-24 w-24 items-center justify-center rounded-full border border-[#f5f0e8]/20 bg-[#121116] shadow-[0_12px_36px_rgba(0,0,0,0.6),0_0_28px_rgba(196,181,253,0.18)] lg:h-28 lg:w-28 ${
+          <div className="flex shrink-0 flex-col items-center gap-2">
+            <button
+              type="button"
+              onClick={isLive && onTogglePause ? onTogglePause : undefined}
+              aria-label={isPaused ? "Tap to resume" : "Tap to pause"}
+              title={isPaused ? "Tap to resume" : "Tap to pause"}
+              className={`relative flex h-16 w-16 items-center justify-center rounded-full border border-[#f5f0e8]/20 bg-[#121116] shadow-[0_12px_36px_rgba(0,0,0,0.6),0_0_28px_rgba(196,181,253,0.18)] transition active:scale-95 sm:h-24 sm:w-24 lg:h-28 lg:w-28 ${
                 isLive && status === "live" ? "lc-disc-spin" : ""
               }`}
             >
@@ -162,10 +216,12 @@ export function Deck({
                 <div className="h-full w-full rounded-full bg-[conic-gradient(from_0deg,#1a1824,#3a324d,#1a1824,#c4b5fd55,#1a1824)]" />
               )}
               <div className="absolute inset-0 rounded-full bg-[radial-gradient(circle,transparent_28%,rgba(10,10,12,0.4)_100%)]" />
-              <div className="absolute h-6 w-6 rounded-full border border-[#f5f0e8]/45 bg-[#0a0a0c]" />
-            </div>
+              <div className="absolute flex h-6 w-6 items-center justify-center rounded-full border border-[#f5f0e8]/45 bg-[#0a0a0c]/85 text-[9px] text-[#f5f0e8]">
+                {isLive && isPaused ? "▶" : ""}
+              </div>
+            </button>
 
-            <div className="flex h-5 items-end gap-1" aria-hidden="true">
+            <div className="hidden h-5 items-end gap-1 sm:flex" aria-hidden="true">
               {[0.65, 1.0, 0.8, 0.9, 0.55].map((h, i) => (
                 <span
                   key={i}

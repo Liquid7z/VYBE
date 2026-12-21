@@ -42,6 +42,7 @@ export async function GET(req: NextRequest) {
     const countParam = Number(req.nextUrl.searchParams.get("count") ?? "18");
     const limit = Math.max(6, Math.min(40, Number.isFinite(countParam) ? countParam : 18));
     const vibe = req.nextUrl.searchParams.get("vibe")?.trim() ?? "";
+    const fresh = req.nextUrl.searchParams.get("fresh") === "1";
 
     const excludeIds = new Set(
       excludeParam
@@ -102,14 +103,15 @@ export async function GET(req: NextRequest) {
       if (!addedAny) break;
     }
 
-    // If catalog is running low on unseen songs, seamlessly pull fresh live songs from YouTube/streaming
-    if (picked.length < limit) {
+    // When fresh=1 (user opened Discover or came back online) OR catalog is running low,
+    // blend in live songs from YouTube/streaming so Discover always updates with new music.
+    if (fresh || picked.length < limit) {
       const q =
         vibe ||
         DISCOVER_QUERIES[Math.floor(Math.random() * DISCOVER_QUERIES.length)];
-      const live = await searchLiveMusic(q, 14);
+      const live = await searchLiveMusic(q, fresh ? 8 : 14);
+      const liveFresh: SongCue[] = [];
       for (const item of shuffle(live)) {
-        if (picked.length >= limit) break;
         if (!item.youtube_ids?.length) continue;
         const nt = normTitle(item.title);
         if (
@@ -119,12 +121,20 @@ export async function GET(req: NextRequest) {
         ) {
           continue;
         }
-        picked.push({
+        liveFresh.push({
           ...item,
           dj_note: `Discover Live · ${item.platform_label || "YouTube"}`,
         });
         seenTitles.add(nt);
         item.youtube_ids.forEach((id) => seenYt.add(id));
+        if (fresh && liveFresh.length >= 4) break;
+        if (picked.length + liveFresh.length >= limit) break;
+      }
+      if (fresh && liveFresh.length) {
+        picked.splice(0, 0, ...liveFresh);
+        if (picked.length > limit) picked.length = limit;
+      } else {
+        picked.push(...liveFresh);
       }
     }
 

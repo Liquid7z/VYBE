@@ -24,8 +24,9 @@ export async function GET(req: NextRequest) {
     | "recovery"
     | "invite"
     | null;
-  const nextPath = sanitizeNext(req.nextUrl.searchParams.get("next"));
-  const origin = getPublicOrigin(req);
+  const cookieNext = req.cookies.get("lc_auth_next")?.value ?? null;
+  const nextPath = sanitizeNext(req.nextUrl.searchParams.get("next") ?? cookieNext);
+  const origin = getPublicOrigin(req).replace(/\/+$/, "");
   const isHttps = isSecureRequest(req);
 
   if ((code || (tokenHash && otpType)) && isSupabaseConfigured()) {
@@ -64,6 +65,7 @@ export async function GET(req: NextRequest) {
             path: "/",
             maxAge: 30 * 24 * 60 * 60,
           });
+          res.cookies.delete("lc_auth_next");
           return res;
         }
       }

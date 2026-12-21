@@ -3,6 +3,7 @@ import {
   createSupabaseServerClient,
   getPublicOrigin,
   getSupabaseAuthProviders,
+  isSecureRequest,
   isSupabaseConfigured,
 } from "@/lib/supabase/server";
 
@@ -15,26 +16,36 @@ function sanitizeNext(raw: string | null): string {
 
 export async function GET(req: NextRequest) {
   const next = sanitizeNext(req.nextUrl.searchParams.get("next"));
-  const origin = getPublicOrigin(req);
+  const origin = getPublicOrigin(req).replace(/\/+$/, "");
+  const isHttps = isSecureRequest(req);
 
   if (isSupabaseConfigured()) {
     const providers = await getSupabaseAuthProviders();
     if (!providers.google) {
-      // Google OAuth is disabled in Supabase Auth -> go directly to email/password sign-in
       return NextResponse.redirect(`${origin}/auth?next=${encodeURIComponent(next)}`);
     }
 
     try {
       const sb = await createSupabaseServerClient();
       if (sb) {
+        // Keep redirectTo strictly free of query strings so Supabase's exact-match
+        // Redirect URL allowlist never falls back to Site URL (localhost:3000).
         const { data, error } = await sb.auth.signInWithOAuth({
           provider: "google",
           options: {
-            redirectTo: `${origin}/api/auth/callback?next=${encodeURIComponent(next)}`,
+            redirectTo: `${origin}/api/auth/callback`,
           },
         });
         if (!error && data.url) {
-          return NextResponse.redirect(data.url);
+          const res = NextResponse.redirect(data.url);
+          res.cookies.set("lc_auth_next", next, {
+            httpOnly: true,
+            sameSite: "lax",
+            secure: isHttps,
+            path: "/",
+            maxAge: 600,
+          });
+          return res;
         }
       }
     } catch (err) {

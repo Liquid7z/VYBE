@@ -1050,6 +1050,22 @@ export default function AdminDashboardPage() {
     }
   };
 
+  const toggleUserSubscription = async (u: UserProfile) => {
+    const nextTier = u.subscription_tier === "pro" ? "free" : "pro";
+    const res = await fetch("/api/admin/users", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: u.id, subscription_tier: nextTier }),
+    });
+    if (res.ok) {
+      notify(`Updated ${u.email} plan -> ${nextTier.toUpperCase()}`);
+      await loadUsers();
+    } else {
+      const err = (await res.json().catch(() => ({}))) as { error?: string };
+      notify(err.error ?? "Subscription update failed");
+    }
+  };
+
   if (authState === "checking") {
     return (
       <div className="chrome-root flex min-h-dvh items-center justify-center">
@@ -2168,7 +2184,18 @@ export default function AdminDashboardPage() {
                           </div>
                         </div>
 
-                        <div className="flex gap-1.5">
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            onClick={() => void toggleUserSubscription(u)}
+                            title="Toggle Pro subscription for Music History"
+                            className={`rounded-full border px-3 py-1 font-mono text-[10px] uppercase ${
+                              u.subscription_tier === "pro"
+                                ? "border-[#c4b5fd]/60 bg-[#c4b5fd]/20 text-[#ede9fe]"
+                                : "border-white/20 text-[#a19e99] hover:text-white"
+                            }`}
+                          >
+                            {u.subscription_tier === "pro" ? "✦ PRO" : "FREE"}
+                          </button>
                           <button
                             onClick={() => void toggleUserRole(u)}
                             className={`rounded-full px-3 py-1 font-mono text-[10px] uppercase ${

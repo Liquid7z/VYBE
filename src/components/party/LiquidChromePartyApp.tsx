@@ -432,7 +432,7 @@ export function LiquidChromePartyApp() {
     setStage("building");
     discoverModeRef.current = true;
     discoverSeenIdsRef.current.clear();
-    fetch("/api/discover?count=20", { cache: "no-store" })
+    fetch(`/api/discover?count=20&fresh=1&t=${Date.now()}`, { cache: "no-store" })
       .then((r) => r.json())
       .then((data: { cues?: SongCue[] }) => {
         const cues = data.cues ?? [];
@@ -477,6 +477,37 @@ export function LiquidChromePartyApp() {
     setAnswers(next);
     return res.cues[0]?.title ?? null;
   };
+
+  // Auto-refresh Discover queue every time user comes back online
+  useEffect(() => {
+    const onOnline = () => {
+      if (!discoverModeRef.current || fetchingMoreRef.current) return;
+      fetchingMoreRef.current = true;
+      const exclude = [...discoverSeenIdsRef.current].slice(-120).join(",");
+      fetch(`/api/discover?count=16&fresh=1&exclude=${encodeURIComponent(exclude)}&t=${Date.now()}`, {
+        cache: "no-store",
+      })
+        .then((r) => r.json())
+        .then((data: { cues?: SongCue[] }) => {
+          const fresh = (data.cues ?? []).filter((c) => !discoverSeenIdsRef.current.has(c.song_id));
+          if (!fresh.length) return;
+          fresh.forEach((c) => discoverSeenIdsRef.current.add(c.song_id));
+          if (stage === "playing") {
+            engineRef.current?.append(fresh);
+          } else if (stage === "review") {
+            setBuildResult((prev) =>
+              prev ? { ...prev, cues: fresh, note: "∞ Discover refreshed · back online with fresh songs" } : prev,
+            );
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          fetchingMoreRef.current = false;
+        });
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [stage]);
 
   // Handle post-signin redirect (?signedin=1 / ?welcome=1)
   const handledAuthRef = useRef(false);

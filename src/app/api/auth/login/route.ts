@@ -122,10 +122,8 @@ export async function POST(req: NextRequest) {
             );
           }
 
-          // Fallback to standard signUp with explicit production emailRedirectTo
-          const redirectTo = `${origin}/api/auth/callback?next=${encodeURIComponent(
-            sanitizeNext(next, "/?signedin=1&welcome=1"),
-          )}`;
+          // Fallback to standard signUp with clean exact emailRedirectTo (no query params)
+          const redirectTo = `${origin.replace(/\/+$/, "")}/api/auth/callback`;
           const { data, error } = await sb.auth.signUp({
             email: normEmail,
             password,

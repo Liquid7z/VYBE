@@ -120,122 +120,66 @@ body {
   backdrop-filter: blur(24px);
 }
 
-/* Dual-Deck 3D Spatial Transitions */
+/* Dual-Deck Spatial Transitions */
 .deck {
-  transform-origin: center center;
-  will-change: transform, opacity, filter;
+  transform-origin: 0 0;
+  will-change: transform, opacity;
   transition:
-    transform 1.05s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.9s cubic-bezier(0.22, 1, 0.36, 1),
-    filter 0.95s ease;
+    transform 1.5s cubic-bezier(0.76, 0, 0.18, 1),
+    opacity 1.5s cubic-bezier(0.76, 0, 0.18, 1),
+    filter 1.5s;
 }
 .deck[data-slot="live"] {
   opacity: 1;
-  filter: blur(0) brightness(1);
-  transform: translate3d(0, 0, 0) rotateY(0deg) scale(1);
+  filter: none;
+  transform: translate(0) scale(1);
 }
 .deck[data-slot="cue"] {
-  opacity: 0.4;
-  filter: grayscale(0.55) blur(0.6px);
-  transform: translate3d(114%, 0, -120px) rotateY(-12deg) scale(0.58);
+  opacity: 0.34;
+  filter: grayscale(0.8);
+  transform: translate(118%) scale(0.56);
 }
 .deck[data-slot="out"] {
   opacity: 0;
-  filter: blur(14px) brightness(1.35);
-  transform: translate3d(-48%, -2%, -180px) rotateY(18deg) scale(0.86);
+  filter: blur(8px);
+  transform: translate(-55%) scale(0.92);
 }
 .deck[data-slot="enter"] {
   opacity: 0;
-  filter: blur(10px);
   transition: none;
-  transform: translate3d(145%, 4%, -220px) rotateY(-22deg) scale(0.56);
+  transform: translate(150%) scale(0.56);
 }
 @media (max-width: 767px) {
   .deck[data-slot="cue"] {
-    opacity: 0.36;
-    filter: grayscale(0.65) blur(0.5px);
-    transform: translate3d(0, calc(100cqh - 58%), -80px) rotateX(10deg) scale(0.64);
+    opacity: 0.34;
+    transform: translateY(calc(100cqh - 62%)) scale(0.62);
   }
   .deck[data-slot="out"] {
     opacity: 0;
-    filter: blur(12px) brightness(1.3);
-    transition-duration: 0.75s, 0.45s, 0.55s;
-    transform: translate3d(0, -16vh, -120px) rotateX(-12deg) scale(0.88);
+    filter: blur(6px);
+    transition-duration: 1.5s, 0.35s, 0.35s;
+    transform: translateY(-12vh) scale(0.94);
   }
   .deck[data-slot="enter"] {
     opacity: 0;
-    filter: blur(8px);
     transition: none;
-    transform: translate3d(0, 100cqh, -120px) rotateX(16deg) scale(0.62);
+    transform: translateY(100cqh) scale(0.62);
   }
 }
 
 @keyframes title-land {
-  0% {
-    letter-spacing: 0.14em;
-    opacity: 0.15;
-    filter: blur(8px);
-    transform: translateY(10px);
-  }
-  60% {
-    filter: blur(0);
-    opacity: 1;
-  }
-  to {
-    letter-spacing: -0.03em;
-    opacity: 1;
-    filter: blur(0);
-    transform: translateY(0);
-  }
+  0% { letter-spacing: 0.18em; opacity: 0.2; }
+  to { letter-spacing: -0.01em; opacity: 1; }
 }
-.title-land { animation: 0.9s cubic-bezier(0.16, 1, 0.3, 1) both title-land; }
+.title-land { animation: 1.5s cubic-bezier(0.16, 1, 0.3, 1) both title-land; }
 
-@keyframes sweep-chrome {
-  0% {
-    opacity: 0;
-    transform: translate3d(-35vw, 0, 0) skewX(-18deg);
-  }
-  18% { opacity: 0.9; }
-  75% { opacity: 0.55; }
-  100% {
-    opacity: 0;
-    transform: translate3d(125vw, 0, 0) skewX(-18deg);
-  }
+@keyframes sweep {
+  0% { opacity: 0; transform: translate(-10vw) skew(-14deg); }
+  12% { opacity: 1; }
+  88% { opacity: 1; }
+  to { opacity: 0; transform: translate(110vw) skew(-14deg); }
 }
-.sweep-chrome {
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(196, 181, 253, 0.12) 28%,
-    rgba(245, 240, 232, 0.55) 50%,
-    rgba(56, 189, 248, 0.28) 68%,
-    transparent 100%
-  );
-  filter: blur(18px);
-  mix-blend-mode: screen;
-  animation: 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards sweep-chrome;
-}
-
-@keyframes crossfade-ripple {
-  0% {
-    opacity: 0.75;
-    transform: translate(-50%, -50%) scale(0.18);
-    border-width: 6px;
-  }
-  100% {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(2.4);
-    border-width: 1px;
-  }
-}
-.crossfade-ripple {
-  border-style: solid;
-  border-color: rgba(196, 181, 253, 0.6);
-  box-shadow:
-    0 0 60px rgba(196, 181, 253, 0.35),
-    inset 0 0 40px rgba(245, 240, 232, 0.25);
-  animation: 1.1s cubic-bezier(0.16, 1, 0.3, 1) forwards crossfade-ripple;
-}
+.sweep { animation: 1.5s cubic-bezier(0.76, 0, 0.18, 1) forwards sweep; }
 
 @keyframes heart-pop {
   0% { transform: scale(1); }
@@ -492,8 +436,7 @@ html[data-xmas] .chrome-root {
   .drag-hint-ring,
   .drag-hint-arrows,
   .title-land,
-  .sweep-chrome,
-  .crossfade-ripple,
+  .sweep,
   .heart-pop,
   .pulse-glow,
   .ticker-in,

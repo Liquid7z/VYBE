@@ -131,6 +131,7 @@ export interface UserProfile {
   name: string | null;
   avatar_url: string | null;
   role: "user" | "admin";
+  subscription_tier?: "free" | "pro";
   is_active?: boolean;
   last_seen_at?: string | null;
   saved_sets_count?: number;

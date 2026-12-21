@@ -1,16 +1,42 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth/admin-guard";
 import { getDb } from "@/lib/db/repository";
+import { createSupabaseAdminClient, isSupabaseConfigured } from "@/lib/supabase/server";
+
+async function readSubscriptions(): Promise<Record<string, "pro" | "free">> {
+  if (!isSupabaseConfigured()) return {};
+  const sb = createSupabaseAdminClient();
+  if (!sb) return {};
+  const { data } = await sb
+    .from("app_settings")
+    .select("value")
+    .eq("key", "user_subscriptions")
+    .maybeSingle();
+  return data?.value && typeof data.value === "object"
+    ? (data.value as Record<string, "pro" | "free">)
+    : {};
+}
+
+async function writeSubscriptions(map: Record<string, "pro" | "free">): Promise<void> {
+  if (!isSupabaseConfigured()) return;
+  const sb = createSupabaseAdminClient();
+  if (!sb) return;
+  await sb.from("app_settings").upsert(
+    { key: "user_subscriptions", value: map, updated_at: new Date().toISOString() },
+    { onConflict: "key" },
+  );
+}
 
 export async function GET() {
   const auth = await requireAdmin();
   if (!auth.ok) return auth.response;
 
   const db = await getDb();
-  const [profiles, savedSetCounts, activeSessions] = await Promise.all([
+  const [profiles, savedSetCounts, activeSessions, subs] = await Promise.all([
     db.listProfiles(),
     db.countSavedSetsByUser(),
     db.listActiveSessions(15),
+    readSubscriptions(),
   ]);
 
   const onlineCutoff = Date.now() - 15 * 60_000;
@@ -18,6 +44,12 @@ export async function GET() {
     ...u,
     is_active: u.is_active !== false,
     saved_sets_count: savedSetCounts[u.id] ?? 0,
+    subscription_tier:
+      u.role === "admin" ||
+      subs[u.id] === "pro" ||
+      subs[u.email.toLowerCase()] === "pro"
+        ? "pro"
+        : "free",
   }));
 
   const onlineUsersCount = users.filter(
@@ -43,12 +75,18 @@ export async function PATCH(req: NextRequest) {
     id?: string;
     role?: "user" | "admin";
     is_active?: boolean;
+    subscription_tier?: "free" | "pro";
   };
-  if (!body.id || (body.role === undefined && body.is_active === undefined)) {
+  if (
+    !body.id ||
+    (body.role === undefined &&
+      body.is_active === undefined &&
+      body.subscription_tier === undefined)
+  ) {
     return NextResponse.json({ error: "Invalid user update payload" }, { status: 400 });
   }
   const db = await getDb();
-  let updated = null;
+  let updated = await db.getProfileById(body.id);
 
   if (body.role === "user" || body.role === "admin") {
     updated = await db.updateProfileRole(body.id, body.role);
@@ -80,6 +118,25 @@ export async function PATCH(req: NextRequest) {
         details: { is_active: body.is_active },
       });
     }
+  }
+
+  if (body.subscription_tier === "free" || body.subscription_tier === "pro") {
+    if (!updated) return NextResponse.json({ error: "User not found" }, { status: 404 });
+    const subs = await readSubscriptions();
+    subs[updated.id] = body.subscription_tier;
+    subs[updated.email.toLowerCase()] = body.subscription_tier;
+    await writeSubscriptions(subs);
+    await db.logAdminAudit({
+      admin_email: auth.admin.email,
+      action: "update_user_subscription",
+      target_type: "profile",
+      target_id: updated.id,
+      details: { subscription_tier: body.subscription_tier },
+    });
+    return NextResponse.json({
+      ok: true,
+      user: { ...updated, subscription_tier: body.subscription_tier },
+    });
   }
 
   if (!updated) return NextResponse.json({ error: "User not found" }, { status: 404 });
