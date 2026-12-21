@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type {
   AppSettings,
   ArtistCount,
+  CategoryRecord,
   PartyAnswers,
   SavedSongEntry,
   SetBuildResponse,
@@ -12,7 +13,7 @@ import type {
 } from "@/lib/domain/types";
 import type { LiveMusicSearchResult } from "@/lib/music/search-provider";
 import type { AiPartyGenerationResult } from "@/lib/ai/party-architect";
-import { savePass, sessionId } from "./telemetry";
+import { getRecentlyPlayedIds, savePass, sessionId } from "./telemetry";
 
 export const REPLAY_STORAGE_KEY = "lc.replay";
 const PENDING_SET_KEY = "lc.pendingSet";
@@ -49,12 +50,26 @@ export async function fetchCatalog(): Promise<{
   return res.json();
 }
 
+export async function fetchCategories(): Promise<CategoryRecord[]> {
+  const res = await fetch("/api/categories", { cache: "no-store" });
+  if (!res.ok) return [];
+  const data = (await res.json()) as { categories?: CategoryRecord[] };
+  return data.categories ?? [];
+}
+
 export async function fetchSet(
   answers: PartyAnswers,
   exclude: string[] = [],
   from: string | null = null,
 ): Promise<SetBuildResponse & { fillersSet: Set<string> }> {
-  const data = (await postSet({ answers, exclude, from })) as SetBuildResponse;
+  const recentPlayed = getRecentlyPlayedIds();
+  const data = (await postSet({
+    answers,
+    exclude,
+    from,
+    recentPlayed,
+    session: sessionId(),
+  })) as SetBuildResponse;
   if (data.pass) savePass(data.pass);
   return {
     ...data,
@@ -67,6 +82,8 @@ export async function fetchMore(more: string): Promise<{ cues: SongCue[]; more: 
   const data = (await postSet({
     more,
     have: [...cueCache.keys()].slice(-2000),
+    recentPlayed: getRecentlyPlayedIds(),
+    session: sessionId(),
   })) as { cues?: SongCue[]; more: string | null };
   return {
     cues: cacheCues(data.cues ?? []),

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getActiveSessionIdentity } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/repository";
 import { INSTANT_LEARN_LANGUAGES } from "@/lib/domain/catalog-meta";
 
@@ -24,6 +25,11 @@ export async function POST(req: NextRequest) {
     const events = Array.isArray(body.events) ? body.events.slice(0, 100) : [];
     const session = typeof body.session === "string" ? body.session : "anon";
     const db = await getDb();
+
+    const identity = await getActiveSessionIdentity().catch(() => null);
+    if (identity?.uid) {
+      await db.touchProfileSeen(identity.uid).catch(() => {});
+    }
 
     await db.insertPlaybackEvents(
       events.map((e) => ({

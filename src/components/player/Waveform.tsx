@@ -25,10 +25,10 @@ function Marker({
 }) {
   return (
     <div className="pointer-events-none absolute bottom-0 top-0" style={{ left }}>
-      <div className="absolute bottom-0 top-7 w-[1.5px] -translate-x-1/2 bg-sky-400 shadow-[0_0_10px_var(--lc-glow-strong)]" />
+      <div className="absolute bottom-0 top-7 w-[1.5px] -translate-x-1/2 bg-[#c4b5fd] shadow-[0_0_10px_var(--lc-glow-strong)]" />
       {label && (
         <div
-          className={`absolute top-0 whitespace-nowrap rounded-md border border-sky-400/30 bg-sky-400/10 px-1.5 py-0.5 font-mono text-[11px] font-medium leading-none tracking-wide text-sky-200 ${
+          className={`absolute top-0 whitespace-nowrap rounded-full border border-[#c4b5fd]/35 bg-[#c4b5fd]/12 px-2 py-0.5 font-mono text-[10px] font-medium leading-none tracking-wide text-[#ede9fe] ${
             align === "left" ? "left-0" : "right-0"
           }`}
         >

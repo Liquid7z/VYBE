@@ -25,12 +25,24 @@ const answersSchema = z.object({
   christmas: z.union([z.string(), z.boolean()]).nullable().optional(),
   chrome_mode: z.enum(["warehouse", "afterhours", "sunset", "cyber"]).nullable().optional(),
   ai_prompt: z.string().nullable().optional(),
+  recent_played: z.array(z.string()).optional(),
 });
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
-  const db = await getDb();
-  const songs = await db.listSongs();
-  return NextResponse.json(computeCatalogCounts(songs));
+  try {
+    const db = await getDb();
+    const songs = await db.listSongs();
+    return NextResponse.json(computeCatalogCounts(songs), {
+      headers: { "Cache-Control": "no-store, max-age=0" },
+    });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed to load catalog" },
+      { status: 500 },
+    );
+  }
 }
 
 export async function POST(req: NextRequest) {
@@ -120,7 +132,13 @@ export async function POST(req: NextRequest) {
       const have = Array.isArray(body.have)
         ? body.have.filter((x): x is string => typeof x === "string")
         : [];
-      const res = buildPartySet(allSongs, parsed.a, have, body.more);
+      const clientRecent = Array.isArray(body.recentPlayed)
+        ? body.recentPlayed.filter((x): x is string => typeof x === "string").slice(0, 30)
+        : [];
+      const sessionKey = typeof body.session === "string" ? body.session : "anon";
+      const serverRecent = await db.getRecentPlayedSongIds(sessionKey, 20).catch(() => []);
+      const recentIds = [...new Set([...clientRecent, ...serverRecent])].slice(0, 30);
+      const res = buildPartySet(allSongs, parsed.a, have, body.more, recentIds);
       return NextResponse.json({ cues: res.cues, more: res.more });
     }
 
@@ -134,7 +152,13 @@ export async function POST(req: NextRequest) {
         ? body.exclude.filter((x): x is string => typeof x === "string")
         : [];
       const from = typeof body.from === "string" ? body.from : null;
-      const result = buildPartySet(allSongs, parsed.data as PartyAnswers, exclude, from);
+      const clientRecent = Array.isArray(body.recentPlayed)
+        ? body.recentPlayed.filter((x): x is string => typeof x === "string").slice(0, 30)
+        : [];
+      const sessionKey = typeof body.session === "string" ? body.session : "anon";
+      const serverRecent = await db.getRecentPlayedSongIds(sessionKey, 20).catch(() => []);
+      const recentIds = [...new Set([...clientRecent, ...serverRecent, ...(parsed.data.recent_played ?? [])])].slice(0, 30);
+      const result = buildPartySet(allSongs, parsed.data as PartyAnswers, exclude, from, recentIds);
       return NextResponse.json(result);
     }
 

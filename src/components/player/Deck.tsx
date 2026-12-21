@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { SHOW_PLAYER_TILE } from "@/lib/client/telemetry";
 import type { SongCue } from "@/lib/domain/types";
 import { Waveform } from "./Waveform";
 
@@ -85,49 +84,44 @@ export function Deck({
     <section
       ref={sectionRef}
       data-slot={slot}
-      className="deck chrome-panel absolute left-0 top-0 flex w-full flex-col gap-4 rounded-2xl p-5 md:w-[59%] md:p-6"
+      className="deck chrome-panel absolute left-0 top-0 flex w-full flex-col gap-4 rounded-3xl p-5 md:w-[59%] md:p-7"
       aria-hidden={!isLive}
     >
-      <header className="flex items-center justify-between gap-4 border-b border-white/[0.08] pb-3 font-mono text-xs tracking-wider">
+      <header className="flex items-center justify-between gap-4 border-b border-[#f5f0e8]/[0.08] pb-3 font-mono text-xs tracking-wider">
         <div className="flex items-center gap-3">
-          <span className="rounded-md border border-white/15 bg-white/[0.04] px-2 py-0.5 font-semibold text-slate-200">
+          <span className="rounded-full border border-[#f5f0e8]/15 bg-[#f5f0e8]/[0.05] px-2.5 py-0.5 font-semibold text-[#f5f0e8]">
             DECK {id}
           </span>
           {isLive && status === "live" ? (
-            <span className="flex items-center gap-2 text-sky-300">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-sky-400 shadow-[0_0_10px_#38bdf8]" />
-              LIVE{playFull ? " · FULL" : ""}
+            <span className="flex items-center gap-2 text-[#c4b5fd]">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-[#c4b5fd] shadow-[0_0_12px_#c4b5fd]" />
+              AUDIO LIVE{playFull ? " · FULL" : ""}
             </span>
           ) : (
-            <span className="text-slate-400">
-              ○ {slot === "out" ? "OUT" : isLive ? (cue ? "STARTING" : "STANDBY") : cue ? "CUEING" : "STANDBY"}
+            <span className="text-[#a19e99]">
+              ○ {slot === "out" ? "OUT" : isLive ? (cue ? "BUFFERING" : "STANDBY") : cue ? "CUEING" : "STANDBY"}
             </span>
           )}
         </div>
 
         {cue && (
-          <div className="hidden items-center gap-2 text-[11px] text-slate-400 sm:flex">
-            <span className="uppercase">{cue.language}</span>
-            <span className="text-white/15">·</span>
+          <div className="hidden items-center gap-2 text-[11px] text-[#a19e99] sm:flex">
+            <span className="rounded-full border border-white/10 px-2 py-0.5 uppercase">{cue.language}</span>
             <span>E{cue.energy}/10</span>
           </div>
         )}
       </header>
 
-      <div className="flex items-start gap-5">
+      <div className="flex items-center gap-5">
         <div className="min-w-0 flex-1">
           <h2
             ref={titleRef}
-            className={`font-display font-bold leading-[1.05] tracking-[-0.03em] text-white [overflow-wrap:anywhere] ${
+            className={`font-display font-bold leading-[1.04] tracking-[-0.03em] text-[#f5f0e8] [overflow-wrap:anywhere] ${
               isLive ? "title-land" : ""
             } ${
-              SHOW_PLAYER_TILE
-                ? isLong
-                  ? "text-[clamp(26px,min(3.4vw,6.2vh),52px)]"
-                  : "text-[clamp(32px,min(4.4vw,7.5vh),66px)]"
-                : isLong
-                  ? "text-[clamp(30px,min(4vw,7vh),58px)]"
-                  : "text-[clamp(36px,min(5vw,9vh),76px)]"
+              isLong
+                ? "text-[clamp(28px,min(3.8vw,6.8vh),56px)]"
+                : "text-[clamp(34px,min(4.8vw,8.4vh),72px)]"
             }`}
             style={{
               display: "-webkit-box",
@@ -139,22 +133,56 @@ export function Deck({
             {displayTitle}
           </h2>
           {cue && (
-            <p className="mt-2 truncate text-base font-medium text-slate-400 sm:text-lg">
-              {cue.artist}
+            <p className="mt-2.5 flex flex-wrap items-center gap-2 truncate text-base font-medium text-[#a19e99] sm:text-lg">
+              <span className="truncate">{cue.artist}</span>
               {cue.dj_note && isLive && (
-                <span className="ml-2.5 rounded-md border border-sky-400/25 bg-sky-400/10 px-2 py-0.5 align-middle font-mono text-[10px] tracking-normal text-sky-200">
-                  {cue.dj_note}
+                <span className="shrink-0 rounded-full border border-[#c4b5fd]/35 bg-[#c4b5fd]/12 px-2.5 py-0.5 font-mono text-[10px] tracking-normal text-[#ddd6fe]">
+                  ✦ {cue.dj_note}
                 </span>
               )}
             </p>
           )}
         </div>
 
-        {SHOW_PLAYER_TILE && cue && slot !== "cue" && (
-          <div
-            data-player-slot="true"
-            className="hidden aspect-video w-[max(210px,15.5vw)] shrink-0 rounded-2xl border border-white/12 bg-black/50 lg:block"
-          />
+        {/* Audio-Only Chrome Disc & Live Equalizer */}
+        {cue && slot !== "cue" && (
+          <div className="hidden shrink-0 flex-col items-center gap-2.5 sm:flex">
+            <div
+              className={`relative flex h-24 w-24 items-center justify-center rounded-full border border-[#f5f0e8]/20 bg-[#121116] shadow-[0_12px_36px_rgba(0,0,0,0.6),0_0_28px_rgba(196,181,253,0.18)] lg:h-28 lg:w-28 ${
+                isLive && status === "live" ? "lc-disc-spin" : ""
+              }`}
+            >
+              {cue.artwork_url ? (
+                <img
+                  src={cue.artwork_url}
+                  alt=""
+                  className="h-full w-full rounded-full object-cover opacity-85"
+                />
+              ) : (
+                <div className="h-full w-full rounded-full bg-[conic-gradient(from_0deg,#1a1824,#3a324d,#1a1824,#c4b5fd55,#1a1824)]" />
+              )}
+              <div className="absolute inset-0 rounded-full bg-[radial-gradient(circle,transparent_28%,rgba(10,10,12,0.4)_100%)]" />
+              <div className="absolute h-6 w-6 rounded-full border border-[#f5f0e8]/45 bg-[#0a0a0c]" />
+            </div>
+
+            <div className="flex h-5 items-end gap-1" aria-hidden="true">
+              {[0.65, 1.0, 0.8, 0.9, 0.55].map((h, i) => (
+                <span
+                  key={i}
+                  className={`w-1 rounded-full bg-gradient-to-t from-[#c4b5fd] to-[#f5f0e8] ${
+                    isLive && status === "live" ? "lc-eq-bar" : "opacity-30"
+                  }`}
+                  style={
+                    {
+                      height: `${h * 18}px`,
+                      "--eq-dur": `${0.68 + i * 0.13}s`,
+                      "--eq-delay": `${i * 0.08}s`,
+                    } as React.CSSProperties
+                  }
+                />
+              ))}
+            </div>
+          </div>
         )}
       </div>
 

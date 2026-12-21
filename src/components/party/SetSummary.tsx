@@ -146,28 +146,28 @@ export function SetSummary({
   );
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-5xl flex-col px-4 pb-36 pt-5 sm:px-6 lg:px-8">
-      <header className="studio-nav flex h-16 items-center justify-between rounded-2xl px-5">
+    <main className="relative z-10 mx-auto flex min-h-dvh max-w-5xl flex-col px-4 pb-36 pt-5 sm:px-6 lg:px-8">
+      <header className="studio-nav mx-auto flex h-14 w-full max-w-4xl items-center justify-between rounded-full px-4">
         <div className="flex items-center gap-2.5">
-          <BrandMark className="h-7 w-7" />
-          <span className="mercury-title font-display text-base font-bold tracking-[0.06em]">
+          <BrandMark className="h-7 w-7 rounded-full" />
+          <span className="mercury-title font-display text-sm font-bold tracking-[0.04em] sm:text-base">
             LIQUID CHROME
           </span>
         </div>
-        <span className="rounded-md bg-white/[0.06] px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-slate-300">
+        <span className="rounded-full bg-[#c4b5fd]/15 px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-[#ede9fe]">
           Session Complete
         </span>
       </header>
 
       <div className="mt-7 grid gap-6 md:grid-cols-[1fr_320px] md:items-end">
         <div>
-          <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-sky-300/80">
+          <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-[#c4b5fd]">
             Session Recap
           </span>
           <h1 className="mercury-title mt-2 font-display text-3xl font-bold leading-tight sm:text-5xl">
             That was the set
           </h1>
-          <p className="mt-2 text-sm text-slate-400">
+          <p className="mt-2 text-sm text-[#a19e99]">
             {songs.length} song{songs.length === 1 ? "" : "s"}
             {skippedCount > 0 ? ` · ${skippedCount} skipped` : ""}
           </p>
@@ -229,8 +229,8 @@ export function SetSummary({
         </ol>
       </div>
 
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 bg-gradient-to-t from-[#06080c] via-[#06080c]/90 to-transparent px-4 pb-5 pt-10 sm:px-6 lg:px-8">
-        <div className="chrome-panel pointer-events-auto mx-auto flex max-w-5xl items-center rounded-2xl px-5 py-4">
+      <div className="pointer-events-none fixed inset-x-0 bottom-5 z-30 flex justify-center px-4">
+        <div className="studio-nav pointer-events-auto flex w-full max-w-3xl items-center rounded-full px-5 py-3">
           {footerActions}
         </div>
       </div>

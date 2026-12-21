@@ -353,21 +353,25 @@ export function fmtTime(sec: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-export function describeAnswers(answers: {
-  languages: string[];
-  subtypes: string[];
-  time: TimeVibe;
-  crowd: CrowdSize;
-  artists?: string[];
-  occasion?: OccasionId | null;
-  christmas?: XmasKindId | string | null;
-  ai_prompt?: string | null;
-}): string {
+export function describeAnswers(
+  answers: {
+    languages: string[];
+    subtypes: string[];
+    time: TimeVibe;
+    crowd?: CrowdSize;
+    artists?: string[];
+    occasion?: OccasionId | null;
+    christmas?: XmasKindId | string | null;
+    ai_prompt?: string | null;
+  },
+  categories?: { id: string; label: string; subtypes: SubtypeDef[] }[],
+): string {
   if (answers.ai_prompt) {
     return `AI: ${answers.ai_prompt.slice(0, 36)}${answers.ai_prompt.length > 36 ? "…" : ""}`;
   }
+  const source = categories?.length ? categories : LANGUAGES;
   const langBits = answers.languages.map((lId) => {
-    const def = LANGUAGES.find((l) => l.id === lId);
+    const def = source.find((l) => l.id === lId) ?? LANGUAGES.find((l) => l.id === lId);
     const subs = (def?.subtypes ?? [])
       .filter((s) => answers.subtypes.includes(`${lId}:${s.id}`))
       .map((s) => s.label);
@@ -382,12 +386,10 @@ export function describeAnswers(answers: {
     occasionOf(answers.occasion)?.label ??
     TIME_VIBES.find((t) => t.id === answers.time)?.label;
   const xmas = xmasOf(answers.christmas);
-  const crowdLabel = CROWD_SIZES.find((c) => c.id === answers.crowd)?.label;
   return [
     ...langBits,
     artistBit,
     ...(xmas ? [xmas.label, xmas.time === answers.time ? null : timeLabel] : [timeLabel]),
-    crowdLabel,
   ]
     .filter(Boolean)
     .join(" · ");

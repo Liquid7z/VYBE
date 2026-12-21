@@ -8,6 +8,7 @@ import { LiquidChromeCanvas } from "@/components/chrome/LiquidChromeCanvas";
 import { NowPlaying } from "@/components/player/NowPlaying";
 import {
   fetchCatalog,
+  fetchCategories,
   fetchCutFixes,
   fetchMore,
   fetchSet,
@@ -27,12 +28,13 @@ import {
   keepAwake,
   logJump,
   logSkip,
+  recordRecentlyPlayed,
   reportEvent,
   reportIosVote,
   warnBeforeUnload,
 } from "@/lib/client/telemetry";
 import { expandLanguages, expandSubtypes, LANGUAGES, occasionOf, xmasOf } from "@/lib/domain/catalog-meta";
-import type { CrowdSize, OccasionId, PartyAnswers, SavedSongEntry, SetBuildResponse, SongCue, TimeVibe, XmasKindId } from "@/lib/domain/types";
+import type { CategoryRecord, CrowdSize, OccasionId, PartyAnswers, SavedSongEntry, SetBuildResponse, SongCue, TimeVibe, XmasKindId } from "@/lib/domain/types";
 import { FreeLimitPaywall, WelcomeOnboarding } from "./OnboardingAndPaywall";
 import { PartyWizard } from "./PartyWizard";
 import { SetReview } from "./SetReview";
@@ -54,20 +56,20 @@ function SplashView({ children }: { children?: React.ReactNode }) {
   }, []);
 
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center px-6 text-center">
+    <main className="relative z-10 flex min-h-dvh flex-col items-center justify-center px-6 text-center">
       <div className="mb-5 flex items-center gap-3">
-        <BrandMark className="h-11 w-11 shadow-[0_0_40px_rgba(56,189,248,0.28)] rounded-xl" />
+        <BrandMark className="h-12 w-12 rounded-full shadow-[0_0_44px_rgba(196,181,253,0.28)]" />
       </div>
       <h1 className="mercury-title font-display text-[clamp(44px,6.8vw,86px)] font-bold leading-none tracking-[-0.04em]">
         LIQUID CHROME
       </h1>
-      <p className="mt-3 font-mono text-xs uppercase tracking-[0.28em] text-sky-300/80 md:text-sm">
-        Autonomous Dual-Deck Audio Console
+      <p className="mt-3 font-mono text-xs uppercase tracking-[0.28em] text-[#c4b5fd]/85 md:text-sm">
+        Autonomous Audio-Only DJ Console
       </p>
       {!children && (
         <>
           <div className="mt-8 h-px w-48 overflow-hidden rounded-full bg-white/10">
-            <div className="h-full w-1/2 animate-pulse rounded-full bg-gradient-to-r from-transparent via-sky-300 to-transparent" />
+            <div className="h-full w-1/2 animate-pulse rounded-full bg-gradient-to-r from-transparent via-[#c4b5fd] to-transparent" />
           </div>
           <p
             className={`mt-5 min-h-[1.2em] text-sm font-medium text-slate-300/85 md:text-base ${
@@ -116,6 +118,7 @@ export function LiquidChromePartyApp() {
   });
 
   const [catalog, setCatalog] = useState<{ counts: Record<string, number>; unsure: number } | null>(null);
+  const [categories, setCategories] = useState<CategoryRecord[]>([]);
   const [catalogErr, setCatalogErr] = useState<string | null>(null);
 
   const [funnelErr, setFunnelErr] = useState<string | null>(null);
@@ -148,13 +151,16 @@ export function LiquidChromePartyApp() {
 
   useEffect(captureSource, []);
 
-  // Load initial catalog counts
+  // Load initial catalog counts & dynamic categories
   useEffect(() => {
     let cancelled = false;
     const load = (attempt: number) => {
-      fetchCatalog()
-        .then((res) => {
-          if (!cancelled) setCatalog(res);
+      Promise.all([fetchCatalog(), fetchCategories()])
+        .then(([res, cats]) => {
+          if (!cancelled) {
+            setCatalog(res);
+            setCategories(cats);
+          }
         })
         .catch((err) => {
           if (cancelled) return;
@@ -187,6 +193,7 @@ export function LiquidChromePartyApp() {
         const n = ++eventSeqRef.current;
         setEngineEvents((prev) => [...prev.slice(-19), { ...ev, n }]);
         if (ev.type === "live") {
+          recordRecentlyPlayed(ev.cue);
           playedLogRef.current.push({
             song_id: ev.cue.song_id,
             title: ev.cue.title,
@@ -529,7 +536,7 @@ export function LiquidChromePartyApp() {
     ? occasionOf(activeShaadi.occasion)?.accent ?? "#ffb703"
     : activeXmas.on
       ? xmasOf(activeXmas.kind)?.accent ?? "#ffd25e"
-      : "#38bdf8";
+      : "#c4b5fd";
 
   const freeLimit = me.settings?.free_sets_limit ?? 3;
   const hitPaywall =
@@ -577,6 +584,7 @@ export function LiquidChromePartyApp() {
       <PartyWizard
         key={`funnel-${funnelKey}`}
         counts={catalog.counts}
+        categories={categories}
         error={funnelErr}
         me={me}
         onHome={resetHome}
@@ -633,6 +641,7 @@ export function LiquidChromePartyApp() {
         onExit={endPartyToSummary}
         answers={answers}
         counts={catalog.counts}
+        categories={categories}
         onRetune={handleRetune}
         playedIds={() => playedLogRef.current.map((s) => s.song_id)}
       />

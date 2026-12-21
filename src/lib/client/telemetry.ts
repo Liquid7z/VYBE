@@ -3,7 +3,29 @@
 import { INSTANT_LEARN_LANGUAGES } from "@/lib/domain/catalog-meta";
 
 export const FROM_PARAM = "lc_from";
-export const SHOW_PLAYER_TILE = true;
+export const SHOW_PLAYER_TILE = false;
+const RECENT_PLAYED_KEY = "lc.recentPlayed";
+
+export function recordRecentlyPlayed(song: { song_id: string }): void {
+  if (!song?.song_id) return;
+  try {
+    const raw = JSON.parse(localStorage.getItem(RECENT_PLAYED_KEY) ?? "[]") as string[];
+    const next = [song.song_id, ...raw.filter((id) => id !== song.song_id)].slice(0, 60);
+    localStorage.setItem(RECENT_PLAYED_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+}
+
+export function getRecentlyPlayedIds(): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(RECENT_PLAYED_KEY) ?? "[]") as unknown;
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((id): id is string => typeof id === "string").slice(0, 30);
+  } catch {
+    return [];
+  }
+}
 
 export function detectInApp(ua?: string): { app: string; os: "android" | "ios" | "other" } | null {
   const nav = ua ?? (typeof navigator === "undefined" ? "" : navigator.userAgent);

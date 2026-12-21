@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { fetchArtists } from "@/lib/client/api";
 import {
-  CROWD_SIZES,
   isNewLanguage,
   LANGUAGES,
   languageReady,
@@ -14,18 +13,23 @@ import {
   XMAS_KINDS,
   xmasOf,
 } from "@/lib/domain/catalog-meta";
-import type { PartyAnswers } from "@/lib/domain/types";
+import type { CategoryRecord, PartyAnswers } from "@/lib/domain/types";
 
 interface ChangeVibeModalProps {
   answers: PartyAnswers;
   counts: Record<string, number>;
+  categories?: CategoryRecord[];
   onApply: (next: PartyAnswers) => void;
   onClose: () => void;
 }
 
-export function ChangeVibeModal({ answers, counts, onApply, onClose }: ChangeVibeModalProps) {
+export function ChangeVibeModal({ answers, counts, categories, onApply, onClose }: ChangeVibeModalProps) {
   const [draft, setDraft] = useState<PartyAnswers>(answers);
   const [topArtists, setTopArtists] = useState<string[]>([]);
+
+  const categoryDefs = categories?.length
+    ? categories.map((c) => ({ id: c.id, label: c.label, subtypes: c.subtypes }))
+    : LANGUAGES;
 
   useEffect(() => {
     let active = true;
@@ -45,40 +49,42 @@ export function ChangeVibeModal({ answers, counts, onApply, onClose }: ChangeVib
 
   const changed = JSON.stringify(draft) !== JSON.stringify(answers);
   const pillCls = (on: boolean) =>
-    `rounded-2xl border-2 px-4 py-1.5 font-display text-xl uppercase tracking-wide transition ${
+    `rounded-full border px-4 py-1.5 font-display text-sm font-semibold tracking-wide transition ${
       on
-        ? "border-[var(--color-lime)] bg-[var(--color-lime)] text-[var(--color-ink)]"
-        : "border-white/20 text-white/80 hover:border-white/60"
+        ? "chrome-panel-active"
+        : "border-[#f5f0e8]/15 bg-[#f5f0e8]/[0.04] text-[#d6d0c7] hover:border-[#c4b5fd]/50 hover:text-white"
     }`;
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-end justify-center bg-[#040407]/80 backdrop-blur-md md:items-center"
+      className="fixed inset-0 z-40 flex items-end justify-center bg-[#060608]/82 backdrop-blur-md md:items-center"
       onClick={onClose}
     >
       <div
         className="chrome-panel flex max-h-[88dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-[28px] md:rounded-[28px]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="lc-scroll min-h-0 flex-1 overflow-y-auto px-6 pb-3 pt-5 md:px-8">
+        <div className="lc-scroll min-h-0 flex-1 overflow-y-auto px-6 pb-4 pt-5 md:px-8">
           <div className="flex items-center justify-between">
-            <p className="font-display text-3xl uppercase tracking-wide md:text-4xl">
-              Change the vibe
-            </p>
+            <div>
+              <p className="font-display text-2xl font-bold tracking-[-0.02em] text-[#f5f0e8] md:text-3xl">
+                Retune the vibe
+              </p>
+              <p className="mt-0.5 text-sm text-[#a19e99]">
+                The current track keeps playing. Everything queued next re-aligns immediately.
+              </p>
+            </div>
             <button
               onClick={onClose}
               aria-label="Close"
-              className="h-11 w-11 rounded-full border-2 border-white/25 text-xl text-white/70"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-[#f5f0e8]/20 text-base text-[#d6d0c7] hover:border-white/50 hover:text-white"
             >
               ✕
             </button>
           </div>
-          <p className="mt-1 text-base text-white/55">
-            The current track keeps playing. Everything queued next re-aligns instantly.
-          </p>
 
           {xmasOf(draft.christmas) && (
-            <Section title="What kind of Christmas">
+            <Section title="Christmas Mood">
               {XMAS_KINDS.map((k) => (
                 <button
                   key={k.id}
@@ -100,7 +106,7 @@ export function ChangeVibeModal({ answers, counts, onApply, onClose }: ChangeVib
           )}
 
           {draft.occasion ? (
-            <Section title="Which function">
+            <Section title="Occasion">
               {OCCASIONS.map((o) => (
                 <button
                   key={o.id}
@@ -119,7 +125,7 @@ export function ChangeVibeModal({ answers, counts, onApply, onClose }: ChangeVib
               ))}
             </Section>
           ) : (
-            <Section title="Where in the night">
+            <Section title="Energy & Time">
               {TIME_VIBES.map((t) => (
                 <button
                   key={t.id}
@@ -132,20 +138,8 @@ export function ChangeVibeModal({ answers, counts, onApply, onClose }: ChangeVib
             </Section>
           )}
 
-          <Section title="How many people">
-            {CROWD_SIZES.map((c) => (
-              <button
-                key={c.id}
-                className={pillCls(draft.crowd === c.id)}
-                onClick={() => setDraft({ ...draft, crowd: c.id })}
-              >
-                {c.label}
-              </button>
-            ))}
-          </Section>
-
-          <Section title="Languages">
-            {orderLanguages(LANGUAGES.filter((l) => languageReady(l.id, counts[l.id] ?? 0))).map(
+          <Section title="Categories">
+            {orderLanguages(categoryDefs.filter((l) => languageReady(l.id, counts[l.id] ?? 0) || categories?.some((c) => c.id === l.id))).map(
               (lang) => (
                 <button
                   key={lang.id}
@@ -171,7 +165,7 @@ export function ChangeVibeModal({ answers, counts, onApply, onClose }: ChangeVib
                 >
                   {lang.label}
                   {isNewLanguage(lang.id) && (
-                    <span className="ml-2 rounded-full bg-[var(--color-lime)] px-2 py-0.5 text-[0.68em] text-[var(--color-ink)]">
+                    <span className="ml-2 rounded-full bg-[#c4b5fd] px-2 py-0.5 font-mono text-[9px] font-bold text-[#0a0a0c]">
                       NEW
                     </span>
                   )}
@@ -181,9 +175,9 @@ export function ChangeVibeModal({ answers, counts, onApply, onClose }: ChangeVib
           </Section>
 
           {draft.languages.map((langId) => {
-            const def = LANGUAGES.find((l) => l.id === langId);
+            const def = categoryDefs.find((l) => l.id === langId);
             if (!def) return null;
-            const activeSubs = def.subtypes.filter((s) => (counts[`${langId}:${s.id}`] ?? 0) > 0);
+            const activeSubs = def.subtypes.filter((s) => (counts[`${langId}:${s.id}`] ?? 0) > 0 || categories?.length);
             if (!activeSubs.length) return null;
             return (
               <Section key={langId} title={`${def.label.split(" /")[0]} style (optional)`}>
@@ -218,13 +212,13 @@ export function ChangeVibeModal({ answers, counts, onApply, onClose }: ChangeVib
           </Section>
         </div>
 
-        <div className="border-t border-white/15 px-6 pb-5 pt-4 md:px-8">
+        <div className="border-t border-[#f5f0e8]/10 px-6 pb-5 pt-4 md:px-8">
           <button
             disabled={!changed}
             onClick={() => onApply(draft)}
-            className="chrome-cta-primary h-16 w-full rounded-[20px] font-display text-3xl tracking-wide transition active:scale-[0.98]"
+            className="chrome-cta-primary h-14 w-full rounded-full font-display text-sm font-bold uppercase tracking-[0.08em] transition active:scale-[0.98]"
           >
-            {changed ? "APPLY & RETUNE QUEUE" : "NO CHANGES YET"}
+            {changed ? "Apply & Retune Queue" : "No changes yet"}
           </button>
         </div>
       </div>
@@ -234,8 +228,8 @@ export function ChangeVibeModal({ answers, counts, onApply, onClose }: ChangeVib
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="mt-4">
-      <p className="mb-2 font-display text-lg uppercase tracking-wide text-white/50">{title}</p>
+    <div className="mt-5">
+      <p className="mb-2.5 font-mono text-[11px] uppercase tracking-[0.14em] text-[#a19e99]">{title}</p>
       <div className="flex flex-wrap gap-2">{children}</div>
     </div>
   );

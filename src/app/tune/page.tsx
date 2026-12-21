@@ -227,16 +227,16 @@ export default function TuneHooksPage() {
 
   return (
     <div className="chrome-root min-h-dvh">
-      <LiquidChromeCanvas energy={6} accentHex="#00f0ff" subtle />
-      <main className="mx-auto flex min-h-dvh max-w-6xl flex-col px-6 pb-12 pt-8 md:px-10">
-        <div className="flex items-center justify-between font-display text-3xl tracking-wide">
-          <Link href="/" className="mercury-title">
+      <LiquidChromeCanvas energy={6} accentHex="#c4b5fd" subtle />
+      <main className="relative z-10 mx-auto flex min-h-dvh max-w-6xl flex-col px-6 pb-12 pt-6 md:px-10">
+        <header className="studio-nav mx-auto mb-7 flex h-14 w-full max-w-4xl items-center justify-between rounded-full px-5">
+          <Link href="/" className="mercury-title font-display text-sm font-bold tracking-[0.04em] sm:text-base">
             LIQUID CHROME
           </Link>
-          <span className="font-mono text-base text-slate-300 md:text-lg">
-            {voteCount > 0 ? `YOU'VE TUNED ${voteCount}` : `${waitingCount} SONGS WAITING`}
+          <span className="font-mono text-[11px] uppercase tracking-wider text-[#c4b5fd]">
+            {voteCount > 0 ? `TUNED ${voteCount}` : `${waitingCount} SONGS WAITING`}
           </span>
-        </div>
+        </header>
 
         <h1 className="mercury-title mt-[2.5vh] font-display text-[36px] uppercase leading-[0.9] md:text-[clamp(42px,4.5vw,64px)]">
           Help pick the best part
@@ -435,11 +435,52 @@ export default function TuneHooksPage() {
               )}
             </div>
 
-            <div className="aspect-video w-full shrink-0 overflow-hidden rounded-[20px] border border-white/15 bg-black/50 md:w-[min(38vw,420px)]">
+            {/* Hidden Audio-Only Player Container */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none fixed -left-[9999px] -top-[9999px] h-[200px] w-[200px] opacity-0"
+            >
+              <div ref={playerHostRef} className="h-[200px] w-[200px]" />
+            </div>
+
+            {/* Audio-Only Visualizer Card */}
+            <div className="chrome-panel flex w-full shrink-0 flex-col items-center justify-center gap-4 rounded-3xl p-6 text-center md:w-[260px]">
               <div
-                ref={playerHostRef}
-                className="pointer-events-none h-full w-full [&>iframe]:h-full [&>iframe]:w-full"
-              />
+                className={`relative flex h-28 w-28 items-center justify-center rounded-full border border-[#f5f0e8]/20 bg-[#121116] shadow-[0_12px_36px_rgba(0,0,0,0.6),0_0_24px_rgba(196,181,253,0.18)] ${
+                  listening ? "lc-disc-spin" : ""
+                }`}
+              >
+                {current.artwork_url ? (
+                  <img
+                    src={current.artwork_url}
+                    alt=""
+                    className="h-full w-full rounded-full object-cover opacity-85"
+                  />
+                ) : (
+                  <div className="h-full w-full rounded-full bg-[conic-gradient(from_0deg,#1a1824,#3a324d,#1a1824,#c4b5fd55,#1a1824)]" />
+                )}
+                <div className="absolute h-6 w-6 rounded-full border border-[#f5f0e8]/45 bg-[#0a0a0c]" />
+              </div>
+              <div className="flex h-6 items-end gap-1.5" aria-hidden="true">
+                {[0.55, 1.0, 0.72, 0.9, 0.6].map((h, i) => (
+                  <span
+                    key={i}
+                    className={`w-1.5 rounded-full bg-gradient-to-t from-[#c4b5fd] to-[#f5f0e8] ${
+                      listening ? "lc-eq-bar" : "opacity-25"
+                    }`}
+                    style={
+                      {
+                        height: `${h * 22}px`,
+                        "--eq-dur": `${0.68 + i * 0.13}s`,
+                        "--eq-delay": `${i * 0.08}s`,
+                      } as React.CSSProperties
+                    }
+                  />
+                ))}
+              </div>
+              <span className="rounded-full border border-[#c4b5fd]/30 bg-[#c4b5fd]/12 px-3 py-1 font-mono text-[10px] uppercase tracking-widest text-[#ede9fe]">
+                {listening ? "Audio Stream Live" : "Audio-Only Tuner"}
+              </span>
             </div>
           </div>
         ) : (

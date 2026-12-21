@@ -65,7 +65,7 @@ function RequestInlineButton() {
     return (
       <button
         onClick={() => setOpen(true)}
-        className="shrink-0 whitespace-nowrap rounded-xl border border-white/15 bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-sky-200 transition hover:border-sky-400/50 hover:bg-sky-400/10"
+        className="shrink-0 whitespace-nowrap rounded-full border border-[#f5f0e8]/15 bg-[#f5f0e8]/[0.04] px-4 py-2 text-xs font-medium text-[#ede9fe] transition hover:border-[#c4b5fd]/55 hover:bg-[#c4b5fd]/12"
       >
         ＋ Missing a song? Request it
       </button>
@@ -120,26 +120,26 @@ export function SetReview({ result, ready, onApprove, onBack, onHome }: SetRevie
   const ios = typeof window !== "undefined" && isIOS();
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-6xl flex-col px-4 pb-28 pt-5 sm:px-6 lg:px-8">
+    <main className="relative z-10 mx-auto flex min-h-dvh max-w-6xl flex-col px-4 pb-28 pt-5 sm:px-6 lg:px-8">
       {/* Studio Top Bar */}
-      <header className="studio-nav flex h-16 items-center justify-between gap-4 rounded-2xl px-4 sm:px-5">
+      <header className="studio-nav mx-auto flex h-14 w-full max-w-5xl items-center justify-between gap-4 rounded-full px-4">
         <button
           onClick={onHome}
           aria-label="LIQUID CHROME home"
           className="flex items-center gap-2.5"
         >
-          <BrandMark className="h-7 w-7" />
-          <span className="mercury-title font-display text-base font-bold tracking-[0.06em] sm:text-lg">
+          <BrandMark className="h-7 w-7 rounded-full" />
+          <span className="mercury-title font-display text-sm font-bold tracking-[0.04em] sm:text-base">
             LIQUID CHROME
           </span>
         </button>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
           <button
             onClick={onBack}
-            className="rounded-xl border border-white/12 bg-white/[0.04] px-3 py-1.5 font-mono text-xs text-slate-300 transition hover:border-white/30 hover:text-white"
+            className="rounded-full border border-[#f5f0e8]/14 bg-[#f5f0e8]/[0.05] px-3.5 py-1.5 font-mono text-xs text-[#d6d0c7] transition hover:border-white/35 hover:text-white"
           >
-            ← <span className="hidden sm:inline">CHANGE ANSWERS</span>
+            ← <span className="hidden sm:inline">EDIT VIBE</span>
             <span className="sm:hidden">BACK</span>
           </button>
           <ExitButton onExit={onHome} />
@@ -147,15 +147,15 @@ export function SetReview({ result, ready, onApprove, onBack, onHome }: SetRevie
       </header>
 
       {/* Cue Sheet Header & Stats */}
-      <section className="mt-7 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+      <section className="mt-8 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <span className="font-mono text-[11px] font-medium uppercase tracking-[0.18em] text-sky-300/80">
-            Pre-Flight Cue Sheet
+          <span className="inline-block rounded-full border border-[#c4b5fd]/25 bg-[#c4b5fd]/[0.08] px-3 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-[#ddd6fe]">
+            Audio-Only Queue
           </span>
-          <h1 className="mercury-title mt-2 font-display text-3xl font-bold leading-tight sm:text-5xl">
+          <h1 className="mercury-title mt-3 font-display text-3xl font-bold leading-tight sm:text-5xl">
             Tonight&apos;s set
           </h1>
-          <p className="mt-2 text-sm text-slate-400">
+          <p className="mt-2 text-sm text-[#a19e99]">
             {result.more
               ? `First ${cues.length} tracks staged · auto-extends seamlessly`
               : `${cues.length} tracks curated`}
@@ -164,15 +164,15 @@ export function SetReview({ result, ready, onApprove, onBack, onHome }: SetRevie
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="chrome-panel flex items-center gap-4 rounded-xl px-4 py-2.5 font-mono text-xs">
+          <div className="chrome-panel flex items-center gap-4 rounded-full px-5 py-2.5 font-mono text-xs">
             <div>
-              <div className="text-[10px] uppercase tracking-wider text-slate-500">Runtime</div>
-              <div className="font-semibold text-white">~{Math.max(1, Math.round(totalSec / 60))}m</div>
+              <span className="text-[10px] uppercase tracking-wider text-[#7c7873]">Runtime </span>
+              <span className="font-semibold text-[#f5f0e8]">~{Math.max(1, Math.round(totalSec / 60))}m</span>
             </div>
-            <div className="h-6 w-px bg-white/10" />
+            <div className="h-4 w-px bg-white/10" />
             <div>
-              <div className="text-[10px] uppercase tracking-wider text-slate-500">Avg Energy</div>
-              <div className="font-semibold text-sky-300">{avgEnergy}/10</div>
+              <span className="text-[10px] uppercase tracking-wider text-[#7c7873]">Energy </span>
+              <span className="font-semibold text-[#c4b5fd]">{avgEnergy}/10</span>
             </div>
           </div>
           <RequestInlineButton />
@@ -180,8 +180,8 @@ export function SetReview({ result, ready, onApprove, onBack, onHome }: SetRevie
       </section>
 
       {result.arc_summary && (
-        <div className="chrome-panel mt-5 rounded-2xl border border-sky-400/25 px-4 py-3 text-sm text-slate-200">
-          <span className="mr-2 rounded-md bg-sky-400/15 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-sky-300">
+        <div className="chrome-panel mt-5 rounded-3xl border border-[#c4b5fd]/25 px-5 py-3.5 text-sm text-[#e8e3dc]">
+          <span className="mr-2 rounded-full bg-[#c4b5fd]/15 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[#ede9fe]">
             AI Arc
           </span>
           {result.arc_summary}
@@ -189,7 +189,7 @@ export function SetReview({ result, ready, onApprove, onBack, onHome }: SetRevie
       )}
 
       {result.note && (
-        <p className="mt-3 font-mono text-xs text-sky-300/90">{result.note}</p>
+        <p className="mt-3 font-mono text-xs text-[#c4b5fd]">{result.note}</p>
       )}
 
       {/* Structured Cue Sheet Table Card */}
@@ -273,18 +273,20 @@ export function SetReview({ result, ready, onApprove, onBack, onHome }: SetRevie
               </span>
 
               <div className="min-w-0">
-                <div className="truncate font-display text-base font-semibold text-white">
+                <div className="truncate font-display text-base font-semibold text-[#f5f0e8]">
                   {cue.title}
                 </div>
-                <div className="truncate text-xs text-slate-400">
-                  {cue.artist}
+                <div className="flex flex-wrap items-center gap-1.5 truncate text-xs text-[#a19e99]">
+                  <span>{cue.artist}</span>
                   {result.fillersSet.has(cue.song_id) && (
-                    <span className="ml-2 rounded bg-sky-400/15 px-1.5 py-0.5 font-mono text-[10px] text-sky-300">
+                    <span className="rounded-full bg-[#c4b5fd]/15 px-2 py-0.5 font-mono text-[9px] text-[#ede9fe]">
                       close match
                     </span>
                   )}
                   {cue.dj_note && (
-                    <span className="ml-2 text-sky-300/80">· {cue.dj_note}</span>
+                    <span className="rounded-full border border-[#c4b5fd]/30 bg-[#c4b5fd]/10 px-2 py-0.5 font-mono text-[9px] text-[#ddd6fe]">
+                      ✦ {cue.dj_note}
+                    </span>
                   )}
                 </div>
               </div>
@@ -309,24 +311,24 @@ export function SetReview({ result, ready, onApprove, onBack, onHome }: SetRevie
         </ol>
       </div>
 
-      {/* Floating Docked Launch Console */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 bg-gradient-to-t from-[#06080c] via-[#06080c]/85 to-transparent px-4 pb-5 pt-10 sm:px-6 lg:px-8">
-        <div className="chrome-panel pointer-events-auto mx-auto flex max-w-6xl items-center justify-between gap-4 rounded-2xl px-4 py-3 sm:px-5">
+      {/* Floating Capsule Launch Dock */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-5 z-30 flex justify-center px-4">
+        <div className="studio-nav pointer-events-auto flex w-full max-w-2xl items-center justify-between gap-4 rounded-full p-2 pl-5">
           <div className="hidden min-w-0 sm:block">
-            <div className="font-mono text-[10px] uppercase tracking-wider text-slate-500">
-              Ready to launch
+            <div className="font-mono text-[10px] uppercase tracking-wider text-[#a19e99]">
+              Audio-Only Decks Ready
             </div>
-            <div className="text-sm font-medium text-slate-200">
-              {cues.length} tracks staged · Dual-deck equal-power crossfade
+            <div className="text-xs font-medium text-[#f5f0e8]">
+              {cues.length} tracks staged · Equal-power crossfade
             </div>
           </div>
 
           <button
             onClick={() => onApprove(cues)}
             disabled={!ready || cues.length === 0}
-            className="chrome-cta-primary h-12 w-full rounded-xl px-7 font-display text-sm font-semibold uppercase tracking-[0.06em] active:scale-[0.985] sm:w-auto sm:min-w-[220px]"
+            className="chrome-cta-primary h-11 w-full rounded-full px-7 font-display text-xs font-bold uppercase tracking-[0.06em] active:scale-[0.985] sm:w-auto sm:min-w-[210px]"
           >
-            {ready ? "APPROVE & PLAY" : "GETTING THE DECKS READY"}
+            {ready ? "APPROVE & PLAY" : "LOADING DECKS…"}
           </button>
         </div>
       </div>

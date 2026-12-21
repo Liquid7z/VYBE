@@ -90,8 +90,8 @@ export default function SetsPage() {
 
   return (
     <div className="chrome-root min-h-dvh">
-      <LiquidChromeCanvas energy={5} accentHex="#00f0ff" subtle />
-      <main className="mx-auto flex min-h-dvh max-w-6xl flex-col px-6 py-10 md:px-10">
+      <LiquidChromeCanvas energy={5} accentHex="#c4b5fd" subtle />
+      <main className="relative z-10 mx-auto flex min-h-dvh max-w-6xl flex-col px-6 py-10 md:px-10">
         <div className="flex items-center justify-between font-display text-3xl tracking-wide">
           <Link href="/" className="mercury-title">
             LIQUID CHROME
@@ -110,14 +110,6 @@ export default function SetsPage() {
             <>
               <div className="mt-4 flex flex-wrap items-center gap-4">
                 <p className="text-xl text-slate-300">{me.user.name ?? me.user.email}</p>
-                {me.user.role === "admin" && (
-                  <Link
-                    href="/admin"
-                    className="rounded-full border border-cyan-400/50 bg-cyan-400/15 px-3 py-1 font-mono text-xs uppercase text-cyan-200"
-                  >
-                    Open Admin Dashboard →
-                  </Link>
-                )}
               </div>
 
               {sets === null ? null : sets.length === 0 ? (

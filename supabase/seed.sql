@@ -1,3 +1,20 @@
+-- Seed 13 Dynamic Categories & Subtypes
+INSERT INTO public.categories (id, label, description, accent, subtypes, is_active, sort_order) VALUES
+  ('hindi', 'Hindi', 'Hindi hits and hooks queued for the floor.', '#c4b5fd', '[{"id":"dance","label":"Dance"},{"id":"retro","label":"Retro"},{"id":"romantic","label":"Romantic"},{"id":"sufi","label":"Sufi"},{"id":"hiphop","label":"Desi Hip-Hop"}]'::jsonb, TRUE, 0),
+  ('punjabi', 'Punjabi', 'Punjabi hits and hooks queued for the floor.', '#f5f0e8', '[{"id":"party","label":"Party"},{"id":"wedding","label":"Wedding"},{"id":"sad","label":"Sad"},{"id":"gym","label":"Gym / Workout"}]'::jsonb, TRUE, 10),
+  ('english', 'English', 'English hits and hooks queued for the floor.', '#a78bfa', '[{"id":"pop","label":"Pop"},{"id":"hiphop","label":"Hip-Hop"},{"id":"edm","label":"EDM & Chrome"},{"id":"love","label":"Love"}]'::jsonb, TRUE, 20),
+  ('marathi', 'Marathi', 'Marathi hits and hooks queued for the floor.', '#e4c2a2', '[{"id":"party","label":"Party"}]'::jsonb, TRUE, 30),
+  ('haryanvi', 'Haryanvi', 'Haryanvi hits and hooks queued for the floor.', '#93c5fd', '[{"id":"party","label":"Party"}]'::jsonb, TRUE, 40),
+  ('bhojpuri', 'Bhojpuri', 'Bhojpuri hits and hooks queued for the floor.', '#fda4af', '[{"id":"party","label":"Party"}]'::jsonb, TRUE, 50),
+  ('tamil', 'Tamil', 'Tamil hits and hooks queued for the floor.', '#c4b5fd', '[{"id":"kuthu","label":"Kuthu"},{"id":"melody","label":"Melody"},{"id":"mass","label":"Mass"}]'::jsonb, TRUE, 60),
+  ('telugu', 'Telugu', 'Telugu hits and hooks queued for the floor.', '#f5f0e8', '[{"id":"kuthu","label":"Kuthu"},{"id":"melody","label":"Melody"},{"id":"mass","label":"Mass"}]'::jsonb, TRUE, 70),
+  ('gujarati', 'Garba / Gujarati', 'Garba hits and hooks queued for the floor.', '#a78bfa', '[{"id":"garba","label":"Garba & Dandiya"}]'::jsonb, TRUE, 80),
+  ('rajasthani', 'Rajasthani', 'Rajasthani hits and hooks queued for the floor.', '#e4c2a2', '[{"id":"party","label":"Party"}]'::jsonb, TRUE, 90),
+  ('bengali', 'Bengali', 'Bengali hits and hooks queued for the floor.', '#93c5fd', '[{"id":"party","label":"Party"}]'::jsonb, TRUE, 100),
+  ('kannada', 'Kannada', 'Kannada hits and hooks queued for the floor.', '#fda4af', '[{"id":"party","label":"Party"}]'::jsonb, TRUE, 110),
+  ('malayalam', 'Malayalam', 'Malayalam hits and hooks queued for the floor.', '#c4b5fd', '[{"id":"party","label":"Party"}]'::jsonb, TRUE, 120)
+ON CONFLICT (id) DO NOTHING;
+
 -- LIQUID CHROME Seed Catalog (165+ verified real tracks + featured smart playlists + default settings)
 INSERT INTO public.app_settings (key, value) VALUES
   ('free_sets_limit', '3'::jsonb),

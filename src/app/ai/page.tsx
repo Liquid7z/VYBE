@@ -85,29 +85,29 @@ export default function AiPartyStudioPage() {
 
   return (
     <div className="chrome-root min-h-dvh">
-      <LiquidChromeCanvas energy={result ? 8 : 5} accentHex="#38bdf8" subtle />
-      <main className="mx-auto max-w-6xl px-4 pb-20 pt-5 sm:px-6 lg:px-8">
-        <header className="studio-nav flex h-16 flex-wrap items-center justify-between gap-4 rounded-2xl px-4 sm:px-5">
+      <LiquidChromeCanvas energy={result ? 8 : 5} accentHex="#c4b5fd" subtle />
+      <main className="relative z-10 mx-auto max-w-6xl px-4 pb-20 pt-5 sm:px-6 lg:px-8">
+        <header className="studio-nav mx-auto flex h-14 max-w-4xl flex-wrap items-center justify-between gap-4 rounded-full px-4">
           <Link href="/" className="flex items-center gap-2.5">
-            <BrandMark className="h-7 w-7" />
-            <span className="mercury-title font-display text-base font-bold tracking-[0.06em]">
+            <BrandMark className="h-7 w-7 rounded-full" />
+            <span className="mercury-title font-display text-sm font-bold tracking-[0.04em] sm:text-base">
               LIQUID CHROME
             </span>
           </Link>
-          <div className="flex items-center gap-2 text-xs font-medium text-slate-400">
-            <Link href="/playlists" className="rounded-lg px-3 py-1.5 transition hover:bg-white/[0.06] hover:text-white">
-              Smart Playlists
+          <div className="flex items-center gap-1.5 text-xs font-medium text-[#a19e99]">
+            <Link href="/playlists" className="rounded-full px-3 py-1.5 transition hover:bg-[#f5f0e8]/[0.06] hover:text-white">
+              Playlists
             </Link>
-            <Link href="/songs" className="rounded-lg px-3 py-1.5 transition hover:bg-white/[0.06] hover:text-white">
+            <Link href="/songs" className="rounded-full px-3 py-1.5 transition hover:bg-[#f5f0e8]/[0.06] hover:text-white">
               Songs
             </Link>
-            <Link href="/" className="rounded-lg border border-sky-400/30 bg-sky-400/10 px-3 py-1.5 font-mono text-[11px] text-sky-200 hover:bg-sky-400/20">
-              ← PARTY WIZARD
+            <Link href="/" className="rounded-full border border-[#c4b5fd]/35 bg-[#c4b5fd]/12 px-3.5 py-1.5 font-mono text-[11px] text-[#ede9fe] hover:bg-[#c4b5fd]/20">
+              ← Wizard
             </Link>
           </div>
         </header>
 
-        <span className="mt-7 inline-block font-mono text-[11px] uppercase tracking-[0.18em] text-sky-300/80">
+        <span className="mt-8 inline-block rounded-full border border-[#c4b5fd]/25 bg-[#c4b5fd]/[0.08] px-3 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-[#ddd6fe]">
           AI Studio
         </span>
         <h1 className="mercury-title mt-2 font-display text-3xl font-bold leading-tight sm:text-5xl">
@@ -178,7 +178,7 @@ export default function AiPartyStudioPage() {
                 {result.cues.map((c, idx) => (
                   <div key={c.song_id} className="group relative flex flex-1 flex-col items-center">
                     <div
-                      className="w-full rounded-t-md bg-gradient-to-t from-cyan-500 to-[#c8ff00]"
+                      className="w-full rounded-t-md bg-gradient-to-t from-[#c4b5fd] to-[#f5f0e8]"
                       style={{ height: `${Math.max(15, c.energy * 10)}%` }}
                       title={`#${idx + 1} ${c.title} (Energy ${c.energy}/10)`}
                     />
@@ -224,7 +224,7 @@ export default function AiPartyStudioPage() {
                   className="chrome-panel rounded-2xl p-4 text-left transition hover:border-cyan-400/50"
                 >
                   <p className="line-clamp-2 text-base font-medium text-white">{h.prompt}</p>
-                  <p className="mt-2 font-mono text-xs text-cyan-300">
+                  <p className="mt-2 font-mono text-xs text-[#c4b5fd]">
                     {h.cue_ids.length} tracks · {h.provider}
                   </p>
                 </button>

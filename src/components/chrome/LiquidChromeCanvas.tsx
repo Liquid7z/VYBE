@@ -185,11 +185,11 @@ export function LiquidChromeCanvas({
     scene.add(blob);
 
     // Orbiting chrome mercury droplets
-    const dropGeo = new THREE.SphereGeometry(0.055, 16, 16);
+    const dropGeo = new THREE.SphereGeometry(0.04, 16, 16);
     const dropMat = new THREE.MeshBasicMaterial({
-      color: 0xdbeafe,
+      color: 0xc4b5fd,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.2,
     });
     const drops: { mesh: THREE.Mesh; radius: number; speed: number; phase: number; yAmp: number }[] = [];
     for (let i = 0; i < 14; i++) {
@@ -279,8 +279,8 @@ export function LiquidChromeCanvas({
     <div
       ref={containerRef}
       aria-hidden="true"
-      style={{ zIndex: 0 }}
-      className="pointer-events-none fixed inset-0 overflow-hidden bg-[radial-gradient(ellipse_90%_70%_at_75%_30%,rgba(0,240,255,0.09),transparent_65%),radial-gradient(ellipse_80%_60%_at_15%_85%,rgba(200,255,0,0.05),transparent_60%)]"
+      style={{ zIndex: -1 }}
+      className="pointer-events-none fixed inset-0 overflow-hidden bg-[radial-gradient(ellipse_90%_70%_at_75%_30%,rgba(196,181,253,0.1),transparent_65%),radial-gradient(ellipse_80%_60%_at_15%_85%,rgba(245,240,232,0.05),transparent_60%)]"
     />
   );
 }

@@ -294,7 +294,7 @@ export async function generateAiParty(
       languages: answers.languages,
       subtypes: answers.subtypes,
       time: answers.time,
-      crowd: answers.crowd,
+      crowd: answers.crowd ?? "medium",
       energy_curve: cues.map((c) => c.energy),
       keywords: keywords.slice(0, 12),
       dj_strategy: djStrategy,

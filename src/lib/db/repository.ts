@@ -1,7 +1,10 @@
 import type {
+  ActiveSessionRecord,
   AdminAuditRecord,
   AiPartySessionRecord,
   AppSettings,
+  CategoryRecord,
+  CategorySubtype,
   PartyAnswers,
   PlaybackEventRecord,
   SavedSet,
@@ -29,12 +32,16 @@ export interface TuneConsensusItem {
 }
 
 export interface AdminStatsSummary {
-  backend: "supabase" | "sqlite";
+  backend: "supabase" | "sqlite" | "memory";
   supabaseConfigured: boolean;
   totalSongs: number;
   activeSongs: number;
   unsureSongs: number;
+  categoriesCount: number;
   totalUsers: number;
+  activeUsersCount: number;
+  onlineUsersCount: number;
+  onlineSessionsCount: number;
   totalSavedSets: number;
   totalEvents: number;
   pendingRequests: number;
@@ -48,7 +55,20 @@ export interface AdminStatsSummary {
 }
 
 export interface DatabaseRepository {
-  readonly driver: "supabase" | "sqlite";
+  readonly driver: "supabase" | "sqlite" | "memory";
+
+  // Categories
+  listCategories(includeInactive?: boolean): Promise<CategoryRecord[]>;
+  upsertCategory(input: {
+    id: string;
+    label: string;
+    description?: string;
+    accent?: string;
+    subtypes: CategorySubtype[];
+    is_active?: boolean;
+    sort_order?: number;
+  }): Promise<CategoryRecord>;
+  deleteCategory(id: string): Promise<boolean>;
 
   // Songs
   listSongs(opts?: {
@@ -77,6 +97,11 @@ export interface DatabaseRepository {
     traffic_source?: string | null;
   }): Promise<UserProfile>;
   updateProfileRole(id: string, role: "user" | "admin"): Promise<UserProfile | null>;
+  updateProfileStatus(id: string, isActive: boolean): Promise<UserProfile | null>;
+  touchProfileSeen(id: string): Promise<void>;
+  countSavedSetsByUser(): Promise<Record<string, number>>;
+  listActiveSessions(windowMinutes?: number): Promise<ActiveSessionRecord[]>;
+  getRecentPlayedSongIds(sessionId: string, limit?: number): Promise<string[]>;
 
   // Saved Sets
   listSavedSets(userId: string): Promise<SavedSet[]>;
@@ -182,12 +207,35 @@ export async function getDb(): Promise<DatabaseRepository> {
 
   const { isSupabaseConfigured } = await import("@/lib/supabase/server");
   if (isSupabaseConfigured()) {
-    const { SupabaseRepository } = await import("./supabase-adapter");
-    cachedRepo = new SupabaseRepository();
-    return cachedRepo;
+    try {
+      const { SupabaseRepository } = await import("./supabase-adapter");
+      const sbRepo = new SupabaseRepository();
+      // Probe once so a misconfigured/unmigrated Supabase project never causes 0 tracks in prod
+      const songs = await sbRepo.listSongs();
+      if (songs.length > 0) {
+        cachedRepo = sbRepo;
+        return cachedRepo;
+      }
+      console.warn("[LIQUID CHROME] Supabase returned 0 songs after seeding; falling back to seeded memory store.");
+    } catch (err) {
+      console.warn(
+        "[LIQUID CHROME] Supabase unavailable; falling back to local/memory repository:",
+        err instanceof Error ? err.message : err,
+      );
+    }
   }
 
-  const { SqliteRepository } = await import("./sqlite-adapter");
-  cachedRepo = new SqliteRepository();
-  return cachedRepo;
+  try {
+    const { SqliteRepository } = await import("./sqlite-adapter");
+    cachedRepo = new SqliteRepository();
+    return cachedRepo;
+  } catch (err) {
+    console.warn(
+      "[LIQUID CHROME] SQLite unavailable on this runtime (using Vercel-safe seeded memory store):",
+      err instanceof Error ? err.message : err,
+    );
+    const { MemoryRepository } = await import("./memory-adapter");
+    cachedRepo = new MemoryRepository();
+    return cachedRepo;
+  }
 }

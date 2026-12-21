@@ -83,31 +83,31 @@ export default function SmartPlaylistsPage() {
 
   return (
     <div className="chrome-root min-h-dvh">
-      <LiquidChromeCanvas energy={7} accentHex={selected?.playlist.accent ?? "#38bdf8"} subtle />
-      <main className="mx-auto max-w-6xl px-4 pb-20 pt-5 sm:px-6 lg:px-8">
-        <header className="studio-nav flex h-16 flex-wrap items-center justify-between gap-4 rounded-2xl px-4 sm:px-5">
+      <LiquidChromeCanvas energy={7} accentHex={selected?.playlist.accent ?? "#c4b5fd"} subtle />
+      <main className="relative z-10 mx-auto max-w-6xl px-4 pb-20 pt-5 sm:px-6 lg:px-8">
+        <header className="studio-nav mx-auto flex h-14 max-w-4xl flex-wrap items-center justify-between gap-4 rounded-full px-4">
           <Link href="/" className="flex items-center gap-2.5">
-            <BrandMark className="h-7 w-7" />
-            <span className="mercury-title font-display text-base font-bold tracking-[0.06em]">
+            <BrandMark className="h-7 w-7 rounded-full" />
+            <span className="mercury-title font-display text-sm font-bold tracking-[0.04em] sm:text-base">
               LIQUID CHROME
             </span>
           </Link>
-          <div className="flex items-center gap-2 text-xs font-medium text-slate-400">
-            <Link href="/ai" className="rounded-lg px-3 py-1.5 transition hover:bg-white/[0.06] hover:text-white">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-[#a19e99]">
+            <Link href="/ai" className="rounded-full px-3 py-1.5 transition hover:bg-[#f5f0e8]/[0.06] hover:text-white">
               AI Studio
             </Link>
-            <Link href="/songs" className="rounded-lg px-3 py-1.5 transition hover:bg-white/[0.06] hover:text-white">
-              Song Lists
+            <Link href="/songs" className="rounded-full px-3 py-1.5 transition hover:bg-[#f5f0e8]/[0.06] hover:text-white">
+              Catalog
             </Link>
-            <Link href="/" className="rounded-lg border border-sky-400/30 bg-sky-400/10 px-3 py-1.5 font-mono text-[11px] text-sky-200 hover:bg-sky-400/20">
-              ← PARTY WIZARD
+            <Link href="/" className="rounded-full border border-[#c4b5fd]/35 bg-[#c4b5fd]/12 px-3.5 py-1.5 font-mono text-[11px] text-[#ede9fe] hover:bg-[#c4b5fd]/20">
+              ← Wizard
             </Link>
           </div>
         </header>
 
-        <div className="mt-7 flex flex-wrap items-end justify-between gap-4">
+        <div className="mt-8 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-sky-300/80">
+            <span className="inline-block rounded-full border border-[#c4b5fd]/25 bg-[#c4b5fd]/[0.08] px-3 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-[#ddd6fe]">
               Curated Rotations
             </span>
             <h1 className="mercury-title mt-2 font-display text-3xl font-bold leading-tight sm:text-5xl">

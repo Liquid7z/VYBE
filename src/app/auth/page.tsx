@@ -52,39 +52,33 @@ export default function AuthPage() {
     }
   };
 
-  const fillAdminDemo = () => {
-    setMode("password");
-    setEmail("admin@liquidchrome.party");
-    setPassword("liquid-chrome-admin");
-  };
-
   return (
     <div className="chrome-root min-h-dvh">
-      <LiquidChromeCanvas energy={5} accentHex="#00f0ff" subtle />
-      <main className="mx-auto flex min-h-dvh max-w-xl flex-col justify-center px-6 py-12">
-        <Link href="/" className="mercury-title font-display text-3xl tracking-wide">
+      <LiquidChromeCanvas energy={5} accentHex="#c4b5fd" subtle />
+      <main className="relative z-10 mx-auto flex min-h-dvh max-w-md flex-col justify-center px-6 py-12">
+        <Link href="/" className="mercury-title font-display text-2xl font-bold tracking-wide">
           LIQUID CHROME
         </Link>
-        <h1 className="mt-6 font-display text-5xl uppercase leading-[0.9]">
+        <h1 className="mt-6 font-display text-4xl font-bold leading-tight text-[#f5f0e8]">
           Sign in to the decks
         </h1>
-        <p className="mt-3 text-base text-slate-300/80">
-          Save custom party sets, manage smart playlists, or access the Admin Console.
+        <p className="mt-2.5 text-sm text-[#a19e99]">
+          Save custom party sets, replay favorites, and build intelligent playlists across sessions.
         </p>
 
         <button
           onClick={() => void handleOneTapGuest()}
           disabled={busy}
-          className="chrome-cta-primary mt-7 flex h-16 w-full items-center justify-center gap-3 rounded-2xl font-display text-2xl tracking-wide"
+          className="chrome-cta-primary mt-7 flex h-12 w-full items-center justify-center gap-3 rounded-full font-display text-xs font-bold uppercase tracking-wider"
         >
-          <GoogleG className="h-7 w-7" />
-          CONTINUE WITH GOOGLE / HOST ACCESS
+          <GoogleG className="h-5 w-5" />
+          Continue with Google
         </button>
 
-        <div className="my-6 flex items-center gap-4 text-xs uppercase tracking-widest text-slate-500">
-          <div className="h-px flex-1 bg-white/15" />
-          <span>or email &amp; admin access</span>
-          <div className="h-px flex-1 bg-white/15" />
+        <div className="my-6 flex items-center gap-4 font-mono text-[10px] uppercase tracking-widest text-[#7c7873]">
+          <div className="h-px flex-1 bg-white/12" />
+          <span>or continue with email</span>
+          <div className="h-px flex-1 bg-white/12" />
         </div>
 
         <form onSubmit={handleForm} className="chrome-panel space-y-4 rounded-3xl p-6">
@@ -139,17 +133,9 @@ export default function AuthPage() {
           <button
             type="submit"
             disabled={busy}
-            className="w-full rounded-xl border-2 border-cyan-400/70 bg-cyan-400/15 py-3 font-display text-2xl tracking-wide text-cyan-100 hover:bg-cyan-400/25"
+            className="h-12 w-full rounded-full border border-[#c4b5fd]/55 bg-[#c4b5fd]/15 font-display text-xs font-bold uppercase tracking-wider text-[#ede9fe] transition hover:bg-[#c4b5fd]/25"
           >
-            {busy ? "AUTHENTICATING…" : mode === "register" ? "REGISTER →" : "SIGN IN →"}
-          </button>
-
-          <button
-            type="button"
-            onClick={fillAdminDemo}
-            className="w-full text-center font-mono text-xs text-slate-400 underline hover:text-cyan-300"
-          >
-            Use Bootstrap Admin Credentials (admin@liquidchrome.party)
+            {busy ? "Authenticating…" : mode === "register" ? "Create Account →" : "Sign In →"}
           </button>
         </form>
       </main>

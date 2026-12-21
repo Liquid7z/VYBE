@@ -63,6 +63,44 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({ ok: true, playlist: saved });
 }
 
+export async function PATCH(req: NextRequest) {
+  const auth = await requireAdmin();
+  if (!auth.ok) return auth.response;
+
+  const body = (await req.json()) as Partial<SmartPlaylist> & { id?: string };
+  if (!body.id) {
+    return NextResponse.json({ error: "Missing playlist id" }, { status: 400 });
+  }
+  const db = await getDb();
+  const existing = (await db.listSmartPlaylists(true)).find((p) => p.id === body.id);
+  if (!existing) {
+    return NextResponse.json({ error: "Playlist not found" }, { status: 404 });
+  }
+
+  const saved = await db.upsertSmartPlaylist({
+    id: existing.id,
+    slug: body.slug?.trim() || existing.slug,
+    title: body.title?.trim() || existing.title,
+    subtitle: body.subtitle !== undefined ? body.subtitle : existing.subtitle,
+    description: body.description !== undefined ? body.description : existing.description,
+    mode: body.mode || existing.mode,
+    accent: body.accent || existing.accent,
+    rules: body.rules ?? existing.rules,
+    pinned_song_ids: body.pinned_song_ids ?? existing.pinned_song_ids,
+    is_featured: body.is_featured !== undefined ? body.is_featured : existing.is_featured,
+    created_by: existing.created_by,
+  });
+
+  await db.logAdminAudit({
+    admin_email: auth.admin.email,
+    action: "update_playlist",
+    target_type: "smart_playlist",
+    target_id: saved.id,
+    details: { title: saved.title, is_featured: saved.is_featured },
+  });
+  return NextResponse.json({ ok: true, playlist: saved });
+}
+
 export async function DELETE(req: NextRequest) {
   const auth = await requireAdmin();
   if (!auth.ok) return auth.response;

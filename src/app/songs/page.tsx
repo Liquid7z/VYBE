@@ -34,8 +34,8 @@ export default async function SongsDirectoryPage() {
 
   return (
     <div className="chrome-root min-h-dvh">
-      <LiquidChromeCanvas energy={5} accentHex="#00f0ff" subtle />
-      <main className="mx-auto max-w-5xl px-6 pb-20 pt-10 md:px-10">
+      <LiquidChromeCanvas energy={5} accentHex="#c4b5fd" subtle />
+      <main className="relative z-10 mx-auto max-w-5xl px-6 pb-20 pt-10 md:px-10">
         <header className="flex items-center justify-between font-display text-3xl tracking-wide">
           <Link href="/" className="mercury-title">
             LIQUID CHROME

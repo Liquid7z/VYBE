@@ -36,16 +36,48 @@ export interface SongCue {
   dj_note?: string;
 }
 
+export interface CategorySubtype {
+  id: string;
+  label: string;
+}
+
+export interface CategoryRecord {
+  id: string;
+  label: string;
+  description: string;
+  accent: string;
+  subtypes: CategorySubtype[];
+  is_active: boolean;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  song_count?: number;
+}
+
+export interface ActiveSessionRecord {
+  session_id: string;
+  events_count: number;
+  plays_count: number;
+  skips_count: number;
+  last_event_at: string;
+  last_song_id: string | null;
+  last_song_title: string | null;
+  last_type: string;
+  traffic_source: string | null;
+  is_online: boolean;
+}
+
 export interface PartyAnswers {
   languages: string[];
   subtypes: string[];
   time: TimeVibe;
-  crowd: CrowdSize;
+  crowd?: CrowdSize;
   artists?: string[];
   occasion?: OccasionId | null;
   christmas?: XmasKindId | string | null;
   chrome_mode?: ChromeModeId | null;
   ai_prompt?: string | null;
+  recent_played?: string[];
 }
 
 export interface SetBuildResponse {
@@ -68,6 +100,9 @@ export interface UserProfile {
   name: string | null;
   avatar_url: string | null;
   role: "user" | "admin";
+  is_active?: boolean;
+  last_seen_at?: string | null;
+  saved_sets_count?: number;
   use_case: string | null;
   traffic_source: string | null;
   created_at: string;

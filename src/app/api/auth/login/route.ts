@@ -28,12 +28,19 @@ export async function POST(req: NextRequest) {
     if (mode === "guest-google") {
       const guestEmail = (email || "host@liquidchrome.party").toLowerCase();
       const existing = await db.getProfileByEmail(guestEmail);
+      if (existing && existing.is_active === false) {
+        return NextResponse.json(
+          { error: "This account has been suspended. Contact an administrator." },
+          { status: 403 },
+        );
+      }
       const profile = await db.upsertProfile({
         id: existing?.id ?? `usr_${randomBytes(6).toString("hex")}`,
         email: guestEmail,
         name: name?.trim() || existing?.name || "Chrome Host",
         role: guestEmail === adminEmail ? "admin" : existing?.role ?? "user",
       });
+      await db.touchProfileSeen(profile.id).catch(() => {});
       const res = NextResponse.json({ ok: true, user: profile, redirect: "/?signedin=1&welcome=1" });
       res.cookies.set(SESSION_COOKIE_NAME, createSessionCookieValue(profile), {
         httpOnly: true,
@@ -95,12 +102,19 @@ export async function POST(req: NextRequest) {
     }
 
     const existing = await db.getProfileByEmail(normEmail);
+    if (existing && existing.is_active === false) {
+      return NextResponse.json(
+        { error: "This account has been suspended. Contact an administrator." },
+        { status: 403 },
+      );
+    }
     const profile = await db.upsertProfile({
       id: existing?.id ?? `usr_${randomBytes(6).toString("hex")}`,
       email: normEmail,
       name: name?.trim() || existing?.name || normEmail.split("@")[0],
       role: normEmail === adminEmail ? "admin" : existing?.role ?? "user",
     });
+    await db.touchProfileSeen(profile.id).catch(() => {});
 
     const res = NextResponse.json({
       ok: true,

@@ -137,6 +137,7 @@ interface MoreCursorPayload {
   s: number;
   o: number;
   x: string[];
+  rp?: string[];
 }
 
 function encodeCursor(payload: MoreCursorPayload): string {
@@ -241,16 +242,176 @@ function scoreSongForAnswers(
   return { score, isFiller };
 }
 
+interface RelatedProfile {
+  recentIds: Set<string>;
+  artistWeights: Map<string, { weight: number; title: string }>;
+  langSubWeights: Map<string, { weight: number; title: string }>;
+  langWeights: Map<string, { weight: number; title: string }>;
+  tagWeights: Map<string, { weight: number; title: string }>;
+  styleWeights: Map<string, { weight: number; title: string }>;
+  eraWeights: Map<string, { weight: number; title: string }>;
+  avgEnergy: number;
+  hasHistory: boolean;
+}
+
+function addWeighted(
+  map: Map<string, { weight: number; title: string }>,
+  key: string,
+  w: number,
+  title: string,
+) {
+  if (!key) return;
+  const prev = map.get(key);
+  if (!prev) {
+    map.set(key, { weight: w, title });
+  } else {
+    prev.weight += w;
+    if (w > 0.7) prev.title = title;
+  }
+}
+
+export function computeRelatedProfile(
+  allSongs: SongCue[],
+  recentPlayedIds: string[],
+): RelatedProfile {
+  const byId = new Map(allSongs.map((s) => [s.song_id, s]));
+  const seen = new Set<string>();
+  const ordered: SongCue[] = [];
+  for (const id of recentPlayedIds) {
+    if (!id || seen.has(id)) continue;
+    const song = byId.get(id);
+    if (!song) continue;
+    seen.add(id);
+    ordered.push(song);
+    if (ordered.length >= 20) break;
+  }
+
+  const profile: RelatedProfile = {
+    recentIds: new Set(ordered.slice(0, 15).map((s) => s.song_id)),
+    artistWeights: new Map(),
+    langSubWeights: new Map(),
+    langWeights: new Map(),
+    tagWeights: new Map(),
+    styleWeights: new Map(),
+    eraWeights: new Map(),
+    avgEnergy: 7,
+    hasHistory: ordered.length > 0,
+  };
+
+  if (!ordered.length) return profile;
+
+  let energySum = 0;
+  let weightSum = 0;
+  ordered.forEach((song, idx) => {
+    const w = Math.pow(0.86, idx);
+    weightSum += w;
+    energySum += song.energy * w;
+
+    for (const a of splitArtists(song.artist)) {
+      addWeighted(profile.artistWeights, a.toLowerCase(), w, song.title);
+    }
+    addWeighted(profile.langSubWeights, `${song.language}:${song.subtype}`, w, song.title);
+    addWeighted(profile.langWeights, song.language, w, song.title);
+    addWeighted(profile.styleWeights, song.style, w, song.title);
+    addWeighted(profile.eraWeights, song.era, w, song.title);
+    for (const tag of song.tags ?? []) {
+      addWeighted(profile.tagWeights, tag.toLowerCase(), w, song.title);
+    }
+  });
+
+  profile.avgEnergy = energySum / Math.max(weightSum, 1);
+  return profile;
+}
+
+function scoreRelatedAffinity(
+  song: SongCue,
+  profile: RelatedProfile,
+): { boost: number; sourceTitle: string | null } {
+  if (!profile.hasHistory) return { boost: 0, sourceTitle: null };
+
+  let boost = 0;
+  let topReasonWeight = 0;
+  let sourceTitle: string | null = null;
+  const markReason = (w: number, title: string) => {
+    if (w > topReasonWeight) {
+      topReasonWeight = w;
+      sourceTitle = title;
+    }
+  };
+
+  // Same artist(s)
+  for (const a of splitArtists(song.artist)) {
+    const hit = profile.artistWeights.get(a.toLowerCase());
+    if (hit) {
+      const add = Math.min(42, hit.weight * 34);
+      boost += add;
+      markReason(add, hit.title);
+    }
+  }
+
+  // Same language + subtype
+  const ls = profile.langSubWeights.get(`${song.language}:${song.subtype}`);
+  if (ls) {
+    const add = Math.min(26, ls.weight * 20);
+    boost += add;
+    markReason(add * 0.85, ls.title);
+  } else {
+    const lg = profile.langWeights.get(song.language);
+    if (lg) {
+      boost += Math.min(12, lg.weight * 8);
+    }
+  }
+
+  // Shared tags
+  let tagBonus = 0;
+  for (const t of song.tags ?? []) {
+    const hit = profile.tagWeights.get(t.toLowerCase());
+    if (hit) {
+      tagBonus += hit.weight * 6;
+      markReason(hit.weight * 10, hit.title);
+    }
+  }
+  boost += Math.min(24, tagBonus);
+
+  // Style & Era proximity
+  const st = profile.styleWeights.get(song.style);
+  if (st) boost += Math.min(8, st.weight * 5);
+  const er = profile.eraWeights.get(song.era);
+  if (er) boost += Math.min(6, er.weight * 4);
+
+  // Energy similarity
+  const eDiff = Math.abs(song.energy - profile.avgEnergy);
+  if (eDiff <= 1.5) boost += 14;
+  else if (eDiff <= 3.0) boost += 6;
+
+  // Soft penalty on tracks played very recently so users get fresh relatable picks
+  if (profile.recentIds.has(song.song_id)) {
+    boost -= 55;
+  }
+
+  return { boost, sourceTitle };
+}
+
 export function buildPartySet(
   allSongs: SongCue[],
   answers: PartyAnswers,
   excludeIds: string[] = [],
   cursorToken?: string | null,
+  recentPlayedIds: string[] = [],
 ): SetBuildResponse {
   const prevCursor = cursorToken ? decodeCursor(cursorToken) : null;
   const seed = prevCursor?.s ?? Math.floor(Math.random() * 900_000_000) + 1000;
   const offset = prevCursor?.o ?? 0;
   const excludeSet = new Set([...excludeIds, ...(prevCursor?.x ?? [])]);
+
+  const mergedRecent = [
+    ...new Set([
+      ...recentPlayedIds,
+      ...(answers.recent_played ?? []),
+      ...(prevCursor?.rp ?? []),
+    ]),
+  ].slice(0, 30);
+  const relatedProfile = computeRelatedProfile(allSongs, mergedRecent);
 
   const langs = expandLanguages(answers.languages);
   const subs = expandSubtypes(answers.subtypes);
@@ -262,7 +423,17 @@ export function buildPartySet(
 
   // Score primary matches; if too few (< 12), pull close matches from adjacent genres/languages
   const primaryScored = activePool
-    .map((s) => ({ song: s, ...scoreSongForAnswers(s, answers, langs, subs, rand) }))
+    .map((s) => {
+      const base = scoreSongForAnswers(s, answers, langs, subs, rand);
+      const rel = scoreRelatedAffinity(s, relatedProfile);
+      return {
+        song: s,
+        score: base.score > -100 ? base.score + rel.boost : base.score,
+        isFiller: base.isFiller,
+        affinity: rel.boost,
+        sourceTitle: rel.sourceTitle,
+      };
+    })
     .filter((x) => x.score > -100);
 
   let pool = primaryScored;
@@ -272,11 +443,16 @@ export function buildPartySet(
     const existingIds = new Set(pool.map((x) => x.song.song_id));
     const closePool = activePool
       .filter((s) => !existingIds.has(s.song_id))
-      .map((s) => ({
-        song: s,
-        score: (s.fame ?? 3) * 4 + rand() * 8 - 12,
-        isFiller: true,
-      }));
+      .map((s) => {
+        const rel = scoreRelatedAffinity(s, relatedProfile);
+        return {
+          song: s,
+          score: (s.fame ?? 3) * 4 + rand() * 8 - 12 + rel.boost,
+          isFiller: true,
+          affinity: rel.boost,
+          sourceTitle: rel.sourceTitle,
+        };
+      });
     pool = [...pool, ...closePool];
   }
 
@@ -284,6 +460,7 @@ export function buildPartySet(
   const remaining = [...pool];
   const selected: SongCue[] = [];
   let lastArtist = "";
+  let inspiredSample: string | null = null;
 
   const targetCount = Math.min(PAGE_SIZE, remaining.length);
   for (let i = 0; i < targetCount; i++) {
@@ -305,7 +482,17 @@ export function buildPartySet(
 
     const chosen = remaining.splice(bestIdx, 1)[0];
     if (chosen.isFiller) fillers.push(chosen.song.song_id);
-    selected.push(withHeat(chosen.song));
+    const cue = withHeat(chosen.song);
+    if (
+      relatedProfile.hasHistory &&
+      chosen.affinity >= 20 &&
+      chosen.sourceTitle &&
+      !relatedProfile.recentIds.has(cue.song_id)
+    ) {
+      cue.dj_note = `Similar to ${chosen.sourceTitle}`;
+      if (!inspiredSample) inspiredSample = chosen.sourceTitle;
+    }
+    selected.push(cue);
     lastArtist = splitArtists(chosen.song.artist)[0]?.toLowerCase() ?? "";
   }
 
@@ -317,6 +504,7 @@ export function buildPartySet(
           s: seed,
           o: offset + selected.length,
           x: nextExclude,
+          rp: mergedRecent,
         })
       : null;
 
@@ -327,6 +515,8 @@ export function buildPartySet(
     note = `${occasionOf(answers.occasion)?.label ?? "Shaadi"} mode · hooks queued for the room.`;
   } else if (answers.artists?.length) {
     note = `Front-loaded with ${answers.artists.slice(0, 3).join(", ")}${answers.artists.length > 3 ? " & more" : ""}.`;
+  } else if (inspiredSample) {
+    note = `Inspired by your recent plays · starting from ${inspiredSample}.`;
   }
 
   return {

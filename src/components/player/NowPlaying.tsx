@@ -5,7 +5,7 @@ import { BrandMark } from "@/components/chrome/BrandMark";
 import { ExitButton } from "@/components/chrome/ExitButton";
 import type { EngineEvent, EngineState, PlayerEngine } from "@/lib/client/player-engine";
 import { describeAnswers, fmtTime, INSTANT_LEARN_LANGUAGES } from "@/lib/domain/catalog-meta";
-import type { PartyAnswers, SongCue } from "@/lib/domain/types";
+import type { CategoryRecord, PartyAnswers, SongCue } from "@/lib/domain/types";
 import { ChangeVibeModal } from "./ChangeVibeModal";
 import { CutEditorModal } from "./CutEditorModal";
 import { Deck } from "./Deck";
@@ -19,6 +19,7 @@ interface NowPlayingProps {
   onExit: () => void;
   answers: PartyAnswers | null;
   counts: Record<string, number>;
+  categories?: CategoryRecord[];
   onRetune: (next: PartyAnswers) => Promise<string | null>;
   playedIds: () => string[];
   canEditCuts?: boolean;
@@ -41,12 +42,12 @@ function BigActionButton({
     <button
       onClick={onClick}
       disabled={disabled}
-      className={`h-14 flex-1 rounded-xl font-display text-sm font-semibold uppercase tracking-[0.08em] transition active:scale-[0.985] sm:h-16 sm:text-base ${
+      className={`h-14 flex-1 rounded-full font-display text-sm font-semibold uppercase tracking-[0.08em] transition active:scale-[0.985] sm:h-16 sm:text-base ${
         primary
           ? "chrome-cta-primary"
           : active
-            ? "border border-sky-400/70 bg-sky-400/15 text-sky-200 shadow-[0_0_24px_rgba(56,189,248,0.2)]"
-            : "border border-white/15 bg-white/[0.04] text-slate-200 hover:border-white/35 hover:bg-white/[0.08] disabled:border-white/8 disabled:text-white/25"
+            ? "border border-[#c4b5fd]/70 bg-[#c4b5fd]/15 text-[#ede9fe] shadow-[0_0_24px_rgba(196,181,253,0.22)]"
+            : "border border-[#f5f0e8]/15 bg-[#f5f0e8]/[0.05] text-[#f5f0e8] hover:border-[#f5f0e8]/35 hover:bg-[#f5f0e8]/[0.09] disabled:border-white/8 disabled:text-white/25"
       }`}
     >
       {children}
@@ -111,6 +112,7 @@ export function NowPlaying({
   onExit,
   answers,
   counts,
+  categories,
   onRetune,
   playedIds,
   canEditCuts = true,
@@ -130,39 +132,6 @@ export function NowPlaying({
   const liveCue = liveDeck?.status === "live" ? liveDeck.cue : null;
   const activeCue = liveDeck?.cue ?? null;
   const nextCue = idleDeck?.cue ?? null;
-
-  // Align floating video tile over the active deck's [data-player-slot]
-  const crossRef = useRef(state.crossfading);
-  crossRef.current = state.crossfading;
-
-  useEffect(() => {
-    const syncTile = () => {
-      const host = document.querySelector<HTMLElement>(".lc-players");
-      const slot = document.querySelector<HTMLElement>('.deck[data-slot="live"] [data-player-slot]');
-      if (!host) return;
-      if (!slot || crossRef.current) {
-        host.style.setProperty("--tile-opacity", "0");
-        return;
-      }
-      const rect = slot.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) {
-        host.style.setProperty("--tile-opacity", "0");
-        return;
-      }
-      host.style.setProperty("--tile-x", `${Math.round(rect.left)}px`);
-      host.style.setProperty("--tile-y", `${Math.round(rect.top)}px`);
-      host.style.setProperty("--tile-w", `${Math.round(rect.width)}px`);
-      host.style.setProperty("--tile-h", `${Math.round(rect.height)}px`);
-      host.style.setProperty("--tile-opacity", "1");
-    };
-    syncTile();
-    const t = setInterval(syncTile, 150);
-    window.addEventListener("resize", syncTile);
-    return () => {
-      clearInterval(t);
-      window.removeEventListener("resize", syncTile);
-    };
-  }, []);
 
   useEffect(() => {
     const t = setInterval(() => {
@@ -327,7 +296,7 @@ export function NowPlaying({
     <main
       data-player="true"
       data-paused={isPaused ? "true" : undefined}
-      className="relative flex h-dvh flex-col overflow-clip px-4 pb-5 pt-4 sm:px-6 lg:px-8"
+      className="relative z-10 flex h-dvh flex-col overflow-clip px-4 pb-5 pt-4 sm:px-6 lg:px-8"
     >
       <div
         className="pulse-glow pointer-events-none absolute -left-[20vw] top-[10vh] h-[90vh] w-[90vw] rounded-full bg-[radial-gradient(closest-side,var(--lc-glow),transparent)]"
@@ -338,11 +307,11 @@ export function NowPlaying({
         }
       />
 
-      {/* Sleek Studio Transport Header */}
-      <header className="studio-nav relative z-30 flex h-14 items-center gap-4 rounded-2xl px-4 sm:px-5">
+      {/* Centered Floating Capsule Header */}
+      <header className="studio-nav relative z-30 flex h-14 items-center gap-4 rounded-full px-4 sm:px-5">
         <div className="flex shrink-0 items-center gap-2.5">
-          <BrandMark className="h-6 w-6" />
-          <span className="mercury-title font-display text-sm font-bold tracking-[0.07em] sm:text-base">
+          <BrandMark className="h-7 w-7 rounded-full" />
+          <span className="mercury-title font-display text-sm font-bold tracking-[0.06em] sm:text-base">
             LIQUID CHROME
           </span>
         </div>
@@ -350,10 +319,10 @@ export function NowPlaying({
         {answers && !state.finished && (
           <button
             onClick={() => setVibeOpen(true)}
-            className="hidden max-w-[44vw] items-center gap-2.5 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs text-slate-300 transition hover:border-sky-400/45 hover:text-white md:flex"
+            className="hidden max-w-[44vw] items-center gap-2.5 rounded-full border border-[#f5f0e8]/12 bg-[#f5f0e8]/[0.04] px-3.5 py-1.5 text-xs text-[#d6d0c7] transition hover:border-[#c4b5fd]/55 hover:text-white md:flex"
           >
-            <span className="min-w-0 truncate">{describeAnswers(answers)}</span>
-            <span className="shrink-0 font-mono text-[10px] font-semibold uppercase tracking-wider text-sky-300">
+            <span className="min-w-0 truncate">{describeAnswers(answers, categories)}</span>
+            <span className="shrink-0 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#c4b5fd]">
               CHANGE
             </span>
           </button>
@@ -364,10 +333,10 @@ export function NowPlaying({
             <button
               onClick={() => engine.togglePause()}
               aria-label={isPaused ? "Resume (space)" : "Pause (space)"}
-              className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 font-mono text-xs tabular-nums transition ${
+              className={`flex items-center gap-2 rounded-full border px-3.5 py-1.5 font-mono text-xs tabular-nums transition ${
                 isPaused
-                  ? "border-sky-400/60 bg-sky-400/15 text-sky-200"
-                  : "border-white/12 bg-white/[0.04] text-slate-200 hover:border-white/30"
+                  ? "border-[#c4b5fd]/60 bg-[#c4b5fd]/15 text-[#ede9fe]"
+                  : "border-[#f5f0e8]/12 bg-[#f5f0e8]/[0.05] text-[#f5f0e8] hover:border-[#f5f0e8]/30"
               }`}
             >
               <span>{isPaused ? "▶" : "⏸"}</span>
@@ -384,10 +353,10 @@ export function NowPlaying({
       {answers && !state.finished && (
         <button
           onClick={() => setVibeOpen(true)}
-          className="relative z-10 mt-2.5 flex max-w-full items-center gap-2 self-start rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-200 md:hidden"
+          className="relative z-10 mt-2.5 flex max-w-full items-center gap-2 self-start rounded-full border border-[#f5f0e8]/12 bg-[#f5f0e8]/[0.05] px-3.5 py-1.5 text-xs text-[#f5f0e8] md:hidden"
         >
-          <span className="min-w-0 truncate">{describeAnswers(answers)}</span>
-          <span className="shrink-0 font-mono text-[10px] text-sky-300">CHANGE</span>
+          <span className="min-w-0 truncate">{describeAnswers(answers, categories)}</span>
+          <span className="shrink-0 font-mono text-[10px] text-[#c4b5fd]">CHANGE</span>
         </button>
       )}
 
@@ -443,13 +412,13 @@ export function NowPlaying({
         />
       )}
 
-      {/* Unified Floating Console Dock */}
-      <div className="chrome-panel relative z-10 mt-3 rounded-2xl p-3.5 sm:p-4">
+      {/* Unified Floating Capsule Console Dock */}
+      <div className="chrome-panel relative z-10 mt-3 rounded-[28px] p-3.5 sm:p-4">
         {/* Agent Telemetry Row */}
-        <div className="mb-3 flex flex-wrap items-center gap-3 border-b border-white/[0.08] pb-3 [@media(max-height:500px)]:hidden">
-          <div className="flex shrink-0 items-center gap-2 rounded-md border border-sky-400/25 bg-sky-400/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-widest text-sky-300">
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-400" />
-            AGENT
+        <div className="mb-3 flex flex-wrap items-center gap-3 border-b border-[#f5f0e8]/[0.08] pb-3 [@media(max-height:500px)]:hidden">
+          <div className="flex shrink-0 items-center gap-2 rounded-full border border-[#c4b5fd]/30 bg-[#c4b5fd]/12 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-widest text-[#ddd6fe]">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#c4b5fd]" />
+            AUDIO
           </div>
           <TickerLine text={agentNarration} />
 
@@ -459,7 +428,7 @@ export function NowPlaying({
                 <button
                   onClick={() => setEditingCue(activeCue)}
                   title="Adjust hook IN/OUT"
-                  className="rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 font-mono text-[11px] font-medium text-slate-200 transition hover:border-white/30 hover:bg-white/[0.08]"
+                  className="rounded-full border border-[#f5f0e8]/15 bg-[#f5f0e8]/[0.04] px-3.5 py-1.5 font-mono text-[11px] font-medium text-[#f5f0e8] transition hover:border-[#f5f0e8]/35 hover:bg-[#f5f0e8]/[0.08]"
                 >
                   ✂ EDIT CUT
                 </button>
@@ -476,14 +445,14 @@ export function NowPlaying({
                 }}
                 disabled={!nextCue || state.crossfading}
                 title="Remove the next song"
-                className="rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 font-mono text-[11px] font-medium text-slate-300 transition hover:border-white/30 hover:text-white disabled:opacity-30"
+                className="rounded-full border border-[#f5f0e8]/15 bg-[#f5f0e8]/[0.04] px-3.5 py-1.5 font-mono text-[11px] font-medium text-[#d6d0c7] transition hover:border-[#f5f0e8]/35 hover:text-white disabled:opacity-30"
               >
                 ✕<span className="hidden md:inline"> REMOVE NEXT</span>
               </button>
               <button
                 onClick={() => setPlayNextOpen(true)}
                 title="Choose the next song"
-                className="rounded-lg border border-sky-400/45 bg-sky-400/12 px-3 py-1.5 font-mono text-[11px] font-semibold text-sky-200 transition hover:border-sky-300 hover:bg-sky-400/20 hover:text-white"
+                className="rounded-full border border-[#c4b5fd]/45 bg-[#c4b5fd]/14 px-3.5 py-1.5 font-mono text-[11px] font-semibold text-[#ede9fe] transition hover:border-[#c4b5fd] hover:bg-[#c4b5fd]/25 hover:text-white"
               >
                 ＋<span className="hidden md:inline"> PLAY NEXT</span>
               </button>
@@ -549,13 +518,14 @@ export function NowPlaying({
         <ChangeVibeModal
           answers={answers}
           counts={counts}
+          categories={categories}
           onClose={() => setVibeOpen(false)}
           onApply={(next) => {
             setVibeOpen(false);
             onRetune(next)
               .then((first) => {
                 setTransient({
-                  text: `Retuned for ${describeAnswers(next)}${first ? ` · Up next: ${first}` : ""}`,
+                  text: `Retuned for ${describeAnswers(next, categories)}${first ? ` · Up next: ${first}` : ""}`,
                   until: Date.now() + 8000,
                 });
               })

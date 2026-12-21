@@ -244,43 +244,58 @@ main[data-paused] .pulse-glow {
   animation: 0.26s cubic-bezier(0.2, 1.4, 0.4, 1) both stamp-in;
 }
 
-/* YouTube Player Tile Layer */
-.lc-players {
+/* Audio-Only Hidden YouTube Engine Layer (Never Shows Video) */
+.lc-players,
+.lc-players[data-visible="true"] {
+  position: fixed;
+  left: -9999px;
+  top: -9999px;
+  bottom: auto;
+  width: 200px;
+  height: 200px;
   opacity: 0;
   pointer-events: none;
   z-index: -1;
-  width: 320px;
-  height: 180px;
-  position: fixed;
-  bottom: 0;
-  left: 0;
   overflow: hidden;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
 }
 .lc-players iframe {
   pointer-events: none;
-  width: 100%;
-  height: 100%;
-  transition: opacity 1.5s cubic-bezier(0.76, 0, 0.18, 1);
+  width: 200px;
+  height: 200px;
   position: absolute;
   inset: 0;
-}
-.lc-players[data-visible="true"] {
-  left: var(--tile-x, auto);
-  top: var(--tile-y, auto);
-  width: var(--tile-w, 356px);
-  height: var(--tile-h, 200px);
-  opacity: var(--tile-opacity, 0);
-  z-index: 15;
-  background: #000;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 16px;
-  transition: opacity 0.5s;
-  bottom: auto;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65), 0 0 36px var(--lc-glow-soft);
 }
 .lc-players[data-live="A"] #lc-deck-B,
 .lc-players[data-live="B"] #lc-deck-A {
   opacity: 0;
+}
+
+/* Audio-Only Disc & Equalizer Animations */
+@keyframes eq-bounce {
+  0%, 100% { transform: scaleY(0.28); opacity: 0.55; }
+  50% { transform: scaleY(1); opacity: 1; }
+}
+.lc-eq-bar {
+  transform-origin: bottom;
+  animation: eq-bounce var(--eq-dur, 0.9s) ease-in-out var(--eq-delay, 0s) infinite;
+}
+main[data-paused] .lc-eq-bar {
+  animation-play-state: paused;
+  transform: scaleY(0.22);
+  opacity: 0.35;
+}
+@keyframes disc-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.lc-disc-spin {
+  animation: disc-spin 16s linear infinite;
+}
+main[data-paused] .lc-disc-spin {
+  animation-play-state: paused;
 }
 
 /* Subtle Animated Border Sheen for New Languages */
@@ -416,7 +431,9 @@ html[data-xmas] .chrome-root {
   .ticker-in,
   .ticker-scroll,
   .lc-fall,
-  .tile-new::before {
+  .tile-new::before,
+  .lc-eq-bar,
+  .lc-disc-spin {
     animation: none !important;
   }
   .deck {

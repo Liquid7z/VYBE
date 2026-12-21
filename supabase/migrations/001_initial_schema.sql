@@ -10,8 +10,23 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   name TEXT,
   avatar_url TEXT,
   role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  last_seen_at TIMESTAMPTZ,
   use_case TEXT,
   traffic_source TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 1b. Dynamic categories & subtypes managed from Admin Panel
+CREATE TABLE IF NOT EXISTS public.categories (
+  id TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  accent TEXT NOT NULL DEFAULT '#c4b5fd',
+  subtypes JSONB NOT NULL DEFAULT '[]'::jsonb,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  sort_order INTEGER NOT NULL DEFAULT 100,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -124,6 +139,7 @@ CREATE TABLE IF NOT EXISTS public.playback_events (
 
 CREATE INDEX IF NOT EXISTS idx_playback_events_type ON public.playback_events (type, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_playback_events_song ON public.playback_events (song_id);
+CREATE INDEX IF NOT EXISTS idx_playback_events_session ON public.playback_events (session_id, created_at DESC);
 
 -- 8. AI party generation sessions
 CREATE TABLE IF NOT EXISTS public.ai_party_sessions (
@@ -158,6 +174,7 @@ CREATE TABLE IF NOT EXISTS public.admin_audit_logs (
 
 -- Row Level Security (RLS)
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.categories ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.songs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.saved_sets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.smart_playlists ENABLE ROW LEVEL SECURITY;
@@ -169,6 +186,7 @@ ALTER TABLE public.app_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.admin_audit_logs ENABLE ROW LEVEL SECURITY;
 
 -- Public read access for active songs & playlists
+CREATE POLICY "Public read active categories" ON public.categories FOR SELECT USING (is_active = TRUE);
 CREATE POLICY "Public read active songs" ON public.songs FOR SELECT USING (is_active = TRUE);
 CREATE POLICY "Public read smart playlists" ON public.smart_playlists FOR SELECT USING (TRUE);
 

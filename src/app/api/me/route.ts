@@ -22,9 +22,22 @@ export async function GET() {
     });
   }
 
+  if (profile.is_active === false) {
+    const res = NextResponse.json({
+      enabled: true,
+      user: null,
+      suspended: true,
+      settings,
+    });
+    res.cookies.delete("lc_session");
+    return res;
+  }
+
+  await db.touchProfileSeen(profile.id).catch(() => {});
+
   return NextResponse.json({
     enabled: true,
-    user: profile,
+    user: { ...profile, last_seen_at: new Date().toISOString() },
     settings,
   });
 }

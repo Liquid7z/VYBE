@@ -1,7 +1,10 @@
 import type {
+  ActiveSessionRecord,
   AdminAuditRecord,
   AiPartySessionRecord,
   AppSettings,
+  CategoryRecord,
+  CategorySubtype,
   PlaybackEventRecord,
   SavedSet,
   SavedSongEntry,
@@ -12,6 +15,7 @@ import type {
   UserProfile,
   PartyAnswers,
 } from "@/lib/domain/types";
+import { LANGUAGES } from "@/lib/domain/catalog-meta";
 import { createSupabaseAdminClient } from "@/lib/supabase/server";
 import type {
   AdminStatsSummary,
@@ -43,11 +47,102 @@ export class SupabaseRepository implements DatabaseRepository {
     if (this.seeded) return;
     this.seeded = true;
     const sb = this.client();
-    const { count } = await sb.from("songs").select("song_id", { count: "exact", head: true });
-    if ((count ?? 0) === 0) {
-      await sb.from("songs").upsert(SEED_SONGS, { onConflict: "song_id" });
-      await sb.from("smart_playlists").upsert(SEED_SMART_PLAYLISTS, { onConflict: "id" });
+
+    // Seed categories safely (ignores error if table isn't migrated yet)
+    const { count: catCount, error: catErr } = await sb
+      .from("categories")
+      .select("id", { count: "exact", head: true });
+    if (!catErr && (catCount ?? 0) === 0) {
+      const accentPalette = ["#c4b5fd", "#f5f0e8", "#a78bfa", "#e4c2a2", "#93c5fd", "#fda4af"];
+      const catRows = LANGUAGES.map((l, idx) => ({
+        id: l.id,
+        label: l.label,
+        description: `${l.label.split(" /")[0]} hits and hooks queued for the floor.`,
+        accent: accentPalette[idx % accentPalette.length],
+        subtypes: l.subtypes,
+        is_active: true,
+        sort_order: idx * 10,
+      }));
+      const { error: upCatErr } = await sb.from("categories").upsert(catRows, { onConflict: "id" });
+      if (upCatErr) console.warn("[SUPABASE SEED] categories upsert failed:", upCatErr.message);
     }
+
+    // Seed songs in small batches so serverless payloads never timeout or exceed limits
+    const { count, error: songCountErr } = await sb
+      .from("songs")
+      .select("song_id", { count: "exact", head: true });
+    if (songCountErr) {
+      console.warn("[SUPABASE SEED] songs count check failed:", songCountErr.message);
+      this.seeded = false;
+      throw new Error(songCountErr.message);
+    }
+    if ((count ?? 0) === 0) {
+      for (let i = 0; i < SEED_SONGS.length; i += 25) {
+        const chunk = SEED_SONGS.slice(i, i + 25);
+        const { error: chunkErr } = await sb.from("songs").upsert(chunk, { onConflict: "song_id" });
+        if (chunkErr) console.warn("[SUPABASE SEED] songs chunk failed:", chunkErr.message);
+      }
+      const { error: plErr } = await sb
+        .from("smart_playlists")
+        .upsert(SEED_SMART_PLAYLISTS, { onConflict: "id" });
+      if (plErr) console.warn("[SUPABASE SEED] smart_playlists upsert failed:", plErr.message);
+    }
+  }
+
+  async listCategories(includeInactive = false): Promise<CategoryRecord[]> {
+    const sb = this.client();
+    let q = sb.from("categories").select("*");
+    if (!includeInactive) q = q.eq("is_active", true);
+    const { data, error } = await q.order("sort_order", { ascending: true }).order("label", { ascending: true });
+    if (error || !data?.length) {
+      // Fallback gracefully if categories table hasn't been migrated yet
+      const ts = new Date().toISOString();
+      return LANGUAGES.map((l, idx) => ({
+        id: l.id,
+        label: l.label,
+        description: `${l.label.split(" /")[0]} hits and hooks.`,
+        accent: "#c4b5fd",
+        subtypes: l.subtypes,
+        is_active: true,
+        sort_order: idx * 10,
+        created_at: ts,
+        updated_at: ts,
+      }));
+    }
+    const { data: songLangs } = await sb.from("songs").select("language").eq("is_active", true);
+    const counts: Record<string, number> = {};
+    for (const r of songLangs ?? []) counts[r.language] = (counts[r.language] ?? 0) + 1;
+    return (data as CategoryRecord[]).map((c) => ({ ...c, song_count: counts[c.id] ?? 0 }));
+  }
+
+  async upsertCategory(input: {
+    id: string;
+    label: string;
+    description?: string;
+    accent?: string;
+    subtypes: CategorySubtype[];
+    is_active?: boolean;
+    sort_order?: number;
+  }): Promise<CategoryRecord> {
+    const cleanId = input.id.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+    const payload = {
+      id: cleanId,
+      label: input.label.trim(),
+      description: input.description?.trim() ?? "",
+      accent: input.accent?.trim() || "#c4b5fd",
+      subtypes: input.subtypes,
+      is_active: input.is_active ?? true,
+      sort_order: input.sort_order ?? 100,
+      updated_at: new Date().toISOString(),
+    };
+    const { data, error } = await this.client().from("categories").upsert(payload, { onConflict: "id" }).select().single();
+    if (error) throw new Error(error.message);
+    return data as CategoryRecord;
+  }
+
+  async deleteCategory(id: string): Promise<boolean> {
+    const { error } = await this.client().from("categories").delete().eq("id", id);
+    return !error;
   }
 
   async listSongs(opts?: {
@@ -184,6 +279,85 @@ export class SupabaseRepository implements DatabaseRepository {
       .maybeSingle();
     if (error) return null;
     return (data as UserProfile) ?? null;
+  }
+
+  async updateProfileStatus(id: string, isActive: boolean): Promise<UserProfile | null> {
+    const { data, error } = await this.client()
+      .from("profiles")
+      .update({ is_active: isActive, updated_at: new Date().toISOString() })
+      .eq("id", id)
+      .select()
+      .maybeSingle();
+    if (error) return null;
+    return (data as UserProfile) ?? null;
+  }
+
+  async touchProfileSeen(id: string): Promise<void> {
+    await this.client()
+      .from("profiles")
+      .update({ last_seen_at: new Date().toISOString() })
+      .eq("id", id);
+  }
+
+  async countSavedSetsByUser(): Promise<Record<string, number>> {
+    const { data } = await this.client().from("saved_sets").select("user_id").limit(2000);
+    const out: Record<string, number> = {};
+    for (const r of data ?? []) out[r.user_id] = (out[r.user_id] ?? 0) + 1;
+    return out;
+  }
+
+  async listActiveSessions(windowMinutes = 15): Promise<ActiveSessionRecord[]> {
+    const cutoff = Date.now() - windowMinutes * 60_000;
+    const { data } = await this.client()
+      .from("playback_events")
+      .select("session_id, type, song_id, traffic_source, created_at")
+      .order("created_at", { ascending: false })
+      .limit(1000);
+    const map = new Map<string, ActiveSessionRecord>();
+    const songIds = new Set<string>();
+    for (const e of data ?? []) {
+      if (e.song_id) songIds.add(e.song_id);
+      const prev = map.get(e.session_id);
+      const isPlay = ["start", "played", "playfull", "live"].includes(e.type);
+      const isSkip = e.type === "skip";
+      if (!prev) {
+        map.set(e.session_id, {
+          session_id: e.session_id,
+          events_count: 1,
+          plays_count: isPlay ? 1 : 0,
+          skips_count: isSkip ? 1 : 0,
+          last_event_at: e.created_at,
+          last_song_id: e.song_id ?? null,
+          last_song_title: null,
+          last_type: e.type,
+          traffic_source: e.traffic_source ?? null,
+          is_online: Date.parse(e.created_at) >= cutoff,
+        });
+      } else {
+        prev.events_count += 1;
+        if (isPlay) prev.plays_count += 1;
+        if (isSkip) prev.skips_count += 1;
+      }
+    }
+    const songs = await this.getSongsByIds([...songIds]);
+    const titleById = new Map(songs.map((s) => [s.song_id, s.title]));
+    return [...map.values()].slice(0, 50).map((s) => ({
+      ...s,
+      last_song_title: s.last_song_id ? (titleById.get(s.last_song_id) ?? null) : null,
+    }));
+  }
+
+  async getRecentPlayedSongIds(sessionId: string, limit = 20): Promise<string[]> {
+    if (!sessionId || sessionId === "anon") return [];
+    const { data } = await this.client()
+      .from("playback_events")
+      .select("song_id")
+      .eq("session_id", sessionId)
+      .not("song_id", "is", null)
+      .in("type", ["played", "start", "playfull", "live"])
+      .order("created_at", { ascending: false })
+      .limit(limit * 2);
+    return [...new Set((data ?? []).map((r) => String(r.song_id)))].slice(0, limit);
   }
 
   async listSavedSets(userId: string): Promise<SavedSet[]> {
@@ -492,18 +666,22 @@ export class SupabaseRepository implements DatabaseRepository {
 
   async getAdminStats(): Promise<AdminStatsSummary> {
     const sb = this.client();
-    const [songs, profiles, sets, reqs, votes, events, aiSessions, playlists] = await Promise.all([
+    const [songs, profiles, sets, reqs, votes, events, aiSessions, playlists, cats] = await Promise.all([
       sb.from("songs").select("song_id, title, language, is_active, unsure"),
-      sb.from("profiles").select("id", { count: "exact", head: true }),
+      sb.from("profiles").select("id, is_active, last_seen_at"),
       sb.from("saved_sets").select("id", { count: "exact", head: true }),
       sb.from("song_requests").select("id", { count: "exact", head: true }).eq("status", "pending"),
       sb.from("tune_votes").select("id", { count: "exact", head: true }).eq("status", "pending"),
-      sb.from("playback_events").select("type, song_id").limit(2000),
+      sb.from("playback_events").select("type, song_id, session_id, created_at").limit(2000),
       sb.from("ai_party_sessions").select("id", { count: "exact", head: true }),
       sb.from("smart_playlists").select("id", { count: "exact", head: true }),
+      sb.from("categories").select("id", { count: "exact", head: true }).eq("is_active", true),
     ]);
 
     const songList = (songs.data ?? []) as { song_id: string; title: string; language: string; is_active: boolean; unsure: boolean }[];
+    const profileList = (profiles.data ?? []) as { id: string; is_active?: boolean; last_seen_at?: string | null }[];
+    const onlineCutoff = Date.now() - 15 * 60_000;
+    const onlineSessions = new Set<string>();
     const songTitle = new Map(songList.map((s) => [s.song_id, s.title]));
     const songsByLanguage: Record<string, number> = {};
     for (const s of songList) {
@@ -515,6 +693,9 @@ export class SupabaseRepository implements DatabaseRepository {
     const playCounts = new Map<string, number>();
     for (const e of events.data ?? []) {
       eventsByType[e.type] = (eventsByType[e.type] ?? 0) + 1;
+      if (e.session_id && e.created_at && Date.parse(e.created_at) >= onlineCutoff) {
+        onlineSessions.add(e.session_id);
+      }
       if (e.song_id && e.type === "skip") skipCounts.set(e.song_id, (skipCounts.get(e.song_id) ?? 0) + 1);
       if (e.song_id && (e.type === "played" || e.type === "start" || e.type === "playfull")) {
         playCounts.set(e.song_id, (playCounts.get(e.song_id) ?? 0) + 1);
@@ -527,7 +708,11 @@ export class SupabaseRepository implements DatabaseRepository {
       totalSongs: songList.length,
       activeSongs: songList.filter((s) => s.is_active).length,
       unsureSongs: songList.filter((s) => s.is_active && s.unsure).length,
-      totalUsers: profiles.count ?? 0,
+      categoriesCount: cats.count ?? LANGUAGES.length,
+      totalUsers: profileList.length,
+      activeUsersCount: profileList.filter((p) => p.is_active !== false).length,
+      onlineUsersCount: profileList.filter((p) => p.is_active !== false && p.last_seen_at && Date.parse(p.last_seen_at) >= onlineCutoff).length,
+      onlineSessionsCount: onlineSessions.size,
       totalSavedSets: sets.count ?? 0,
       totalEvents: (events.data ?? []).length,
       pendingRequests: reqs.count ?? 0,

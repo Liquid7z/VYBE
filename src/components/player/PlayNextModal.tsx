@@ -112,23 +112,23 @@ export function PlayNextModal({ playedIds, liveId, onPick, onClose }: PlayNextMo
       onClick={onClose}
     >
       <div
-        className="chrome-panel flex max-h-[86dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl md:rounded-2xl"
+        className="chrome-panel flex max-h-[86dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl md:rounded-3xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="border-b border-white/[0.08] px-5 pb-4 pt-5 md:px-6">
+        <div className="border-b border-[#f5f0e8]/[0.08] px-5 pb-4 pt-5 md:px-6">
           <div className="flex items-center justify-between">
             <div>
-              <p className="font-display text-xl font-bold tracking-[-0.02em] text-white">
+              <p className="font-display text-xl font-bold tracking-[-0.02em] text-[#f5f0e8]">
                 Play next
               </p>
-              <p className="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-sky-300/80">
-                Real-Time Catalog + Live YouTube &amp; iTunes Discovery
+              <p className="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-[#c4b5fd]/85">
+                Audio-Only Live Search · Catalog + YouTube &amp; iTunes
               </p>
             </div>
             <button
               onClick={onClose}
               aria-label="Close"
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-white/[0.04] text-sm text-slate-300 hover:border-white/35 hover:text-white"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-[#f5f0e8]/15 bg-[#f5f0e8]/[0.04] text-sm text-[#d6d0c7] hover:border-white/35 hover:text-white"
             >
               ✕
             </button>
@@ -139,29 +139,29 @@ export function PlayNextModal({ playedIds, liveId, onPick, onClose }: PlayNextMo
             autoFocus
             placeholder="Search any song or artist worldwide…"
             aria-label="Search songs"
-            className="mt-3.5 h-11 w-full rounded-xl border border-white/15 bg-black/45 px-4 text-sm text-white placeholder:text-slate-500 focus:border-sky-400/70 focus:outline-none"
+            className="mt-3.5 h-11 w-full rounded-full border border-[#f5f0e8]/15 bg-black/45 px-5 text-sm text-white placeholder:text-[#7c7873] focus:border-[#c4b5fd]/70 focus:outline-none"
           />
         </div>
 
         <div className="lc-scroll mt-3 min-h-0 flex-1 overflow-y-auto px-3 pb-5 md:px-5">
           {query.trim() ? (
             loading && results.length === 0 ? (
-              <p className="px-4 py-6 text-slate-300/70">Searching library &amp; live music streams…</p>
+              <p className="px-4 py-6 text-[#a19e99]">Searching library &amp; audio streams…</p>
             ) : results.length > 0 ? (
               <ul className="space-y-1">
                 {results.map((item) => (
                   <li
                     key={item.song_id}
-                    className="flex items-center gap-3 rounded-2xl px-3 py-2.5 transition hover:bg-white/5"
+                    className="flex items-center gap-3 rounded-2xl px-3 py-2.5 transition hover:bg-[#f5f0e8]/[0.04]"
                   >
                     {item.artwork_url ? (
                       <img
                         src={item.artwork_url}
                         alt=""
-                        className="h-12 w-12 shrink-0 rounded-xl object-cover border border-white/15"
+                        className="h-12 w-12 shrink-0 rounded-xl border border-white/15 object-cover"
                       />
                     ) : (
-                      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/10 font-display text-sm text-cyan-300">
+                      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#c4b5fd]/15 font-display text-sm text-[#c4b5fd]">
                         LC
                       </div>
                     )}
@@ -170,20 +170,20 @@ export function PlayNextModal({ playedIds, liveId, onPick, onClose }: PlayNextMo
                       className="min-w-0 flex-1 text-left"
                     >
                       <div className="flex items-center gap-2">
-                        <span className="truncate font-display text-sm font-semibold text-white sm:text-base">
+                        <span className="truncate font-display text-sm font-semibold text-[#f5f0e8] sm:text-base">
                           {item.title}
                         </span>
                         {item.external ? (
-                          <span className="shrink-0 rounded-md border border-sky-400/35 bg-sky-400/12 px-1.5 py-0.5 font-mono text-[10px] uppercase text-sky-200">
+                          <span className="shrink-0 rounded-full border border-[#c4b5fd]/35 bg-[#c4b5fd]/12 px-2 py-0.5 font-mono text-[9px] uppercase text-[#ede9fe]">
                             LIVE
                           </span>
                         ) : (
-                          <span className="shrink-0 rounded-md border border-emerald-400/30 bg-emerald-400/10 px-1.5 py-0.5 font-mono text-[10px] uppercase text-emerald-300">
+                          <span className="shrink-0 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-2 py-0.5 font-mono text-[9px] uppercase text-emerald-300">
                             HOOKED
                           </span>
                         )}
                       </div>
-                      <div className="truncate text-xs text-slate-400">
+                      <div className="truncate text-xs text-[#a19e99]">
                         {item.artist}
                       </div>
                     </button>
@@ -191,7 +191,7 @@ export function PlayNextModal({ playedIds, liveId, onPick, onClose }: PlayNextMo
                       <button
                         type="button"
                         onClick={() => togglePreview(item.preview_url)}
-                        className="shrink-0 rounded-lg border border-white/15 bg-white/[0.04] px-2.5 py-1.5 font-mono text-[10px] text-slate-200 hover:border-sky-400/50"
+                        className="shrink-0 rounded-full border border-[#f5f0e8]/15 bg-[#f5f0e8]/[0.04] px-3 py-1.5 font-mono text-[10px] text-[#f5f0e8] hover:border-[#c4b5fd]/50"
                       >
                         {previewUrl === item.preview_url ? "STOP" : "30S"}
                       </button>
@@ -199,7 +199,7 @@ export function PlayNextModal({ playedIds, liveId, onPick, onClose }: PlayNextMo
                     <button
                       type="button"
                       onClick={() => void handleSelect(item)}
-                      className="shrink-0 rounded-lg border border-sky-400/40 bg-sky-400/12 px-3 py-1.5 font-mono text-[11px] font-semibold text-sky-200 transition hover:bg-sky-400 hover:text-[#06080c]"
+                      className="shrink-0 rounded-full border border-[#c4b5fd]/40 bg-[#c4b5fd]/14 px-3.5 py-1.5 font-mono text-[11px] font-semibold text-[#ede9fe] transition hover:bg-[#f5f0e8] hover:text-[#0a0a0c]"
                     >
                       PLAY NEXT
                     </button>
@@ -208,7 +208,7 @@ export function PlayNextModal({ playedIds, liveId, onPick, onClose }: PlayNextMo
               </ul>
             ) : requestedFor === query.trim() ? (
               <p className="px-3 py-6 text-[var(--color-lime)]">
-                Requested! Added to the admin fulfillment queue.
+                Requested! Added to the library request queue.
               </p>
             ) : (
               <div className="px-3 py-6">

@@ -2,9 +2,12 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type {
+  ActiveSessionRecord,
   AdminAuditRecord,
   AiPartySessionRecord,
   AppSettings,
+  CategoryRecord,
+  CategorySubtype,
   PartyAnswers,
   PlaybackEventRecord,
   SavedSet,
@@ -16,6 +19,7 @@ import type {
   TuneVoteRecord,
   UserProfile,
 } from "@/lib/domain/types";
+import { LANGUAGES } from "@/lib/domain/catalog-meta";
 import type {
   AdminStatsSummary,
   DatabaseRepository,
@@ -79,7 +83,10 @@ export class SqliteRepository implements DatabaseRepository {
   private db: SqliteDb;
 
   constructor() {
-    const dbPath = join(process.cwd(), "data", "liquid-chrome.sqlite");
+    const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+    const dbPath = isServerless
+      ? join("/tmp", "liquid-chrome.sqlite")
+      : join(process.cwd(), "data", "liquid-chrome.sqlite");
     mkdirSync(dirname(dbPath), { recursive: true });
     const { DatabaseSync } = getSqlite();
     this.db = new DatabaseSync(dbPath);
@@ -96,8 +103,21 @@ export class SqliteRepository implements DatabaseRepository {
         name TEXT,
         avatar_url TEXT,
         role TEXT NOT NULL DEFAULT 'user',
+        is_active INTEGER NOT NULL DEFAULT 1,
+        last_seen_at TEXT,
         use_case TEXT,
         traffic_source TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS categories (
+        id TEXT PRIMARY KEY,
+        label TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        accent TEXT NOT NULL DEFAULT '#c4b5fd',
+        subtypes TEXT NOT NULL DEFAULT '[]',
+        is_active INTEGER NOT NULL DEFAULT 1,
+        sort_order INTEGER NOT NULL DEFAULT 100,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
@@ -211,6 +231,20 @@ export class SqliteRepository implements DatabaseRepository {
         created_at TEXT NOT NULL
       );
     `);
+
+    // Safe migrations for existing SQLite databases created before v2
+    const profileCols = new Set(
+      this.db
+        .prepare("PRAGMA table_info(profiles)")
+        .all()
+        .map((r) => String(r.name)),
+    );
+    if (!profileCols.has("is_active")) {
+      this.db.exec("ALTER TABLE profiles ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1");
+    }
+    if (!profileCols.has("last_seen_at")) {
+      this.db.exec("ALTER TABLE profiles ADD COLUMN last_seen_at TEXT");
+    }
   }
 
   private seedIfEmpty(): void {
@@ -260,6 +294,28 @@ export class SqliteRepository implements DatabaseRepository {
         this.db.exec("ROLLBACK");
         throw err;
       }
+    }
+
+    const catRow = this.db.prepare("SELECT COUNT(*) as c FROM categories").get();
+    if (Number(catRow?.c ?? 0) === 0) {
+      const insertCat = this.db.prepare(`
+        INSERT OR IGNORE INTO categories (
+          id, label, description, accent, subtypes, is_active, sort_order, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)
+      `);
+      const accentPalette = ["#c4b5fd", "#f5f0e8", "#a78bfa", "#e4c2a2", "#93c5fd", "#fda4af"];
+      LANGUAGES.forEach((lang, idx) => {
+        insertCat.run(
+          lang.id,
+          lang.label,
+          `${lang.label.split(" /")[0]} hits and hooks queued for the floor.`,
+          accentPalette[idx % accentPalette.length],
+          JSON.stringify(lang.subtypes),
+          idx * 10,
+          ts,
+          ts,
+        );
+      });
     }
 
     const plRow = this.db.prepare("SELECT COUNT(*) as c FROM smart_playlists").get();
@@ -324,6 +380,98 @@ export class SqliteRepository implements DatabaseRepository {
         )
         .run(uid("req"), "Fred again.. - Turn On The Lights again..", "seed-session", "search", "pending", null, ts);
     }
+  }
+
+  private rowToCategory(row: Record<string, unknown>, songCounts?: Record<string, number>): CategoryRecord {
+    const id = String(row.id);
+    return {
+      id,
+      label: String(row.label),
+      description: String(row.description ?? ""),
+      accent: String(row.accent || "#c4b5fd"),
+      subtypes: parseJson<CategorySubtype[]>(row.subtypes, []),
+      is_active: Boolean(row.is_active),
+      sort_order: Number(row.sort_order ?? 100),
+      created_at: String(row.created_at),
+      updated_at: String(row.updated_at),
+      song_count: songCounts ? (songCounts[id] ?? 0) : undefined,
+    };
+  }
+
+  async listCategories(includeInactive = false): Promise<CategoryRecord[]> {
+    const counts: Record<string, number> = {};
+    for (const r of this.db.prepare("SELECT language, COUNT(*) as c FROM songs WHERE is_active = 1 GROUP BY language").all()) {
+      counts[String(r.language)] = Number(r.c);
+    }
+    const sql = includeInactive
+      ? "SELECT * FROM categories ORDER BY sort_order ASC, label ASC"
+      : "SELECT * FROM categories WHERE is_active = 1 ORDER BY sort_order ASC, label ASC";
+    return this.db.prepare(sql).all().map((r) => this.rowToCategory(r, counts));
+  }
+
+  async upsertCategory(input: {
+    id: string;
+    label: string;
+    description?: string;
+    accent?: string;
+    subtypes: CategorySubtype[];
+    is_active?: boolean;
+    sort_order?: number;
+  }): Promise<CategoryRecord> {
+    const cleanId = input.id
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40);
+    if (!cleanId) throw new Error("Category ID cannot be empty.");
+    const existing = this.db.prepare("SELECT * FROM categories WHERE id = ?").get(cleanId);
+    const ts = nowIso();
+    if (existing) {
+      this.db
+        .prepare(
+          `UPDATE categories SET label = ?, description = ?, accent = ?, subtypes = ?, is_active = ?, sort_order = ?, updated_at = ? WHERE id = ?`,
+        )
+        .run(
+          input.label.trim() || String(existing.label),
+          input.description ?? String(existing.description ?? ""),
+          input.accent ?? String(existing.accent || "#c4b5fd"),
+          JSON.stringify(input.subtypes),
+          input.is_active === undefined ? Number(existing.is_active) : input.is_active ? 1 : 0,
+          input.sort_order ?? Number(existing.sort_order ?? 100),
+          ts,
+          cleanId,
+        );
+    } else {
+      const nextSort =
+        input.sort_order ??
+        Number(this.db.prepare("SELECT COALESCE(MAX(sort_order), 0) + 10 as m FROM categories").get()?.m ?? 100);
+      this.db
+        .prepare(
+          `INSERT INTO categories (id, label, description, accent, subtypes, is_active, sort_order, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          cleanId,
+          input.label.trim(),
+          input.description?.trim() ?? "",
+          input.accent?.trim() || "#c4b5fd",
+          JSON.stringify(input.subtypes),
+          input.is_active === false ? 0 : 1,
+          nextSort,
+          ts,
+          ts,
+        );
+    }
+    const row = this.db.prepare("SELECT * FROM categories WHERE id = ?").get(cleanId)!;
+    const songCount = Number(
+      this.db.prepare("SELECT COUNT(*) as c FROM songs WHERE language = ? AND is_active = 1").get(cleanId)?.c ?? 0,
+    );
+    return this.rowToCategory(row, { [cleanId]: songCount });
+  }
+
+  async deleteCategory(id: string): Promise<boolean> {
+    const res = this.db.prepare("DELETE FROM categories WHERE id = ?").run(id);
+    return res.changes > 0;
   }
 
   private rowToSong(row: Record<string, unknown>): SongCue {
@@ -520,6 +668,8 @@ export class SqliteRepository implements DatabaseRepository {
       name: row.name ? String(row.name) : null,
       avatar_url: row.avatar_url ? String(row.avatar_url) : null,
       role: row.role === "admin" ? "admin" : "user",
+      is_active: row.is_active === undefined || row.is_active === null ? true : Boolean(row.is_active),
+      last_seen_at: row.last_seen_at ? String(row.last_seen_at) : null,
       use_case: row.use_case ? String(row.use_case) : null,
       traffic_source: row.traffic_source ? String(row.traffic_source) : null,
       created_at: String(row.created_at),
@@ -605,6 +755,88 @@ export class SqliteRepository implements DatabaseRepository {
       .run(role, ts, id);
     if (res.changes === 0) return null;
     return this.getProfileById(id);
+  }
+
+  async updateProfileStatus(id: string, isActive: boolean): Promise<UserProfile | null> {
+    const ts = nowIso();
+    const res = this.db
+      .prepare("UPDATE profiles SET is_active = ?, updated_at = ? WHERE id = ?")
+      .run(isActive ? 1 : 0, ts, id);
+    if (res.changes === 0) return null;
+    return this.getProfileById(id);
+  }
+
+  async touchProfileSeen(id: string): Promise<void> {
+    this.db.prepare("UPDATE profiles SET last_seen_at = ? WHERE id = ?").run(nowIso(), id);
+  }
+
+  async countSavedSetsByUser(): Promise<Record<string, number>> {
+    const out: Record<string, number> = {};
+    for (const r of this.db.prepare("SELECT user_id, COUNT(*) as c FROM saved_sets GROUP BY user_id").all()) {
+      out[String(r.user_id)] = Number(r.c);
+    }
+    return out;
+  }
+
+  async listActiveSessions(windowMinutes = 15): Promise<ActiveSessionRecord[]> {
+    const cutoff = Date.now() - windowMinutes * 60_000;
+    const rows = this.db
+      .prepare(
+        `SELECT
+           pe.session_id,
+           COUNT(*) as events_count,
+           SUM(CASE WHEN pe.type IN ('start', 'played', 'playfull', 'live') THEN 1 ELSE 0 END) as plays_count,
+           SUM(CASE WHEN pe.type = 'skip' THEN 1 ELSE 0 END) as skips_count,
+           MAX(pe.created_at) as last_event_at
+         FROM playback_events pe
+         GROUP BY pe.session_id
+         ORDER BY last_event_at DESC
+         LIMIT 50`,
+      )
+      .all();
+
+    return rows.map((r) => {
+      const sid = String(r.session_id);
+      const lastRow = this.db
+        .prepare(
+          `SELECT pe.type, pe.song_id, pe.traffic_source, s.title as song_title
+           FROM playback_events pe
+           LEFT JOIN songs s ON s.song_id = pe.song_id
+           WHERE pe.session_id = ?
+           ORDER BY pe.created_at DESC
+           LIMIT 1`,
+        )
+        .get(sid);
+      const lastAt = String(r.last_event_at);
+      return {
+        session_id: sid,
+        events_count: Number(r.events_count ?? 0),
+        plays_count: Number(r.plays_count ?? 0),
+        skips_count: Number(r.skips_count ?? 0),
+        last_event_at: lastAt,
+        last_song_id: lastRow?.song_id ? String(lastRow.song_id) : null,
+        last_song_title: lastRow?.song_title ? String(lastRow.song_title) : null,
+        last_type: lastRow?.type ? String(lastRow.type) : "event",
+        traffic_source: lastRow?.traffic_source ? String(lastRow.traffic_source) : null,
+        is_online: Date.parse(lastAt) >= cutoff,
+      };
+    });
+  }
+
+  async getRecentPlayedSongIds(sessionId: string, limit = 20): Promise<string[]> {
+    if (!sessionId || sessionId === "anon") return [];
+    const rows = this.db
+      .prepare(
+        `SELECT DISTINCT song_id
+         FROM playback_events
+         WHERE session_id = ?
+           AND song_id IS NOT NULL
+           AND type IN ('played', 'start', 'playfull', 'live')
+         ORDER BY created_at DESC
+         LIMIT ?`,
+      )
+      .all(sessionId, limit);
+    return rows.map((r) => String(r.song_id));
   }
 
   private rowToSavedSet(row: Record<string, unknown>): SavedSet {
@@ -1184,13 +1416,29 @@ export class SqliteRepository implements DatabaseRepository {
       .all()
       .map((r) => ({ song_id: String(r.song_id), title: String(r.title), count: Number(r.c) }));
 
+    const onlineCutoffIso = new Date(Date.now() - 15 * 60_000).toISOString();
+    const onlineUsersCount = Number(
+      this.db
+        .prepare("SELECT COUNT(*) as c FROM profiles WHERE is_active = 1 AND last_seen_at IS NOT NULL AND last_seen_at >= ?")
+        .get(onlineCutoffIso)?.c ?? 0,
+    );
+    const onlineSessionsCount = Number(
+      this.db
+        .prepare("SELECT COUNT(DISTINCT session_id) as c FROM playback_events WHERE created_at >= ?")
+        .get(onlineCutoffIso)?.c ?? 0,
+    );
+
     return {
       backend: "sqlite",
       supabaseConfigured: false,
       totalSongs: countOf("SELECT COUNT(*) as c FROM songs"),
       activeSongs: countOf("SELECT COUNT(*) as c FROM songs WHERE is_active = 1"),
       unsureSongs: countOf("SELECT COUNT(*) as c FROM songs WHERE unsure = 1 AND is_active = 1"),
+      categoriesCount: countOf("SELECT COUNT(*) as c FROM categories WHERE is_active = 1"),
       totalUsers: countOf("SELECT COUNT(*) as c FROM profiles"),
+      activeUsersCount: countOf("SELECT COUNT(*) as c FROM profiles WHERE is_active = 1"),
+      onlineUsersCount,
+      onlineSessionsCount,
       totalSavedSets: countOf("SELECT COUNT(*) as c FROM saved_sets"),
       totalEvents: countOf("SELECT COUNT(*) as c FROM playback_events"),
       pendingRequests: countOf("SELECT COUNT(*) as c FROM song_requests WHERE status = 'pending'"),
