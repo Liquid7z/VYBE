@@ -921,6 +921,7 @@ export function LiquidChromePartyApp() {
         categories={categories}
         onRetune={handleRetune}
         playedIds={() => playedLogRef.current.map((s) => s.song_id)}
+        onAuthChange={() => void me.refresh()}
       />
     );
   } else if (stage === "summary") {

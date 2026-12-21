@@ -259,7 +259,8 @@ export function LiquidChromeCanvas({
 
       blob.rotation.y += dt * (cur.paused ? 0.015 : 0.13 + cur.energy * 0.016);
       blob.rotation.x = uniforms.uPointer.value.y * 0.2;
-      blob.position.x = (cur.subtle ? 1.95 : 1.55) + uniforms.uPointer.value.x * 0.18;
+      blob.position.x = (cur.subtle ? 2.1 : 1.98) + uniforms.uPointer.value.x * 0.18;
+      blob.position.y = (cur.subtle ? 0.1 : 0.44) + uniforms.uPointer.value.y * 0.12;
 
       const t = uniforms.uTime.value;
       for (const d of drops) {

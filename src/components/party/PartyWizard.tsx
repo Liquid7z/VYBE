@@ -320,7 +320,7 @@ export function PartyWizard({
             <button
               type="button"
               onClick={onDiscover}
-              className="rounded-full border border-[#c4b5fd]/35 bg-[#c4b5fd]/12 px-3 py-1.5 text-xs font-semibold text-[#ede9fe] transition hover:bg-[#c4b5fd]/25"
+              className="rounded-full border border-[#f5f0e8]/18 bg-[#f5f0e8]/[0.08] px-3.5 py-1.5 text-xs font-semibold text-[#f5f0e8] transition hover:border-[#c4b5fd]/55 hover:bg-[#c4b5fd]/18"
             >
               ∞ Discover
             </button>
@@ -499,35 +499,23 @@ export function PartyWizard({
                 : "Audio-Only Autonomous DJ"
             }
             title="What are we spinning?"
-            sub="Pick your categories. We learn from your previous plays to queue relatable bangers next."
+            sub="Pick your categories. We'll handle the mix."
             onBack={shaadiOn ? () => setStep(-1) : undefined}
           >
-            {/* Bold Quick-Launch Feature Cards (Discover, AI Architect, Smart Lists & Custom Modes) */}
+            {/* Compact Pill Mode Row */}
             {!shaadiOn ? (
-              <div className="mx-auto mb-8 grid max-w-4xl gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="mx-auto mb-9 flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
                 {onDiscover && (
                   <button
                     type="button"
                     data-stagger
                     onClick={onDiscover}
-                    className="group chrome-panel flex flex-col justify-between rounded-3xl border border-[#c4b5fd]/35 bg-[linear-gradient(135deg,rgba(196,181,253,0.14),rgba(18,17,22,0.85))] p-5 text-left transition duration-200 hover:-translate-y-0.5 hover:border-[#c4b5fd]/75 hover:shadow-[0_12px_36px_rgba(196,181,253,0.2)] active:scale-[0.985]"
+                    className="group flex h-11 items-center gap-2.5 rounded-full border border-[#f5f0e8]/14 bg-[#17161e]/85 pl-2.5 pr-5 text-sm font-medium text-[#f5f0e8] shadow-[0_8px_24px_rgba(0,0,0,0.38)] backdrop-blur-xl transition duration-200 hover:-translate-y-0.5 hover:border-[#c4b5fd]/55 hover:bg-[#201e2b] active:scale-[0.98]"
                   >
-                    <div className="flex items-start justify-between gap-3">
-                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#c4b5fd]/20 font-display text-xl font-bold text-[#ede9fe]">
-                        ∞
-                      </span>
-                      <span className="font-mono text-[10px] uppercase tracking-wider text-[#c4b5fd] transition group-hover:translate-x-0.5">
-                        Launch →
-                      </span>
-                    </div>
-                    <div className="mt-4">
-                      <div className="font-display text-lg font-bold tracking-tight text-[#f5f0e8] sm:text-xl">
-                        Discover Radio
-                      </div>
-                      <p className="mt-1 text-xs leading-relaxed text-[#a19e99]">
-                        Play unlimited random songs with zero repeats.
-                      </p>
-                    </div>
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#c4b5fd]/16 text-base leading-none text-[#c4b5fd] transition group-hover:bg-[#c4b5fd]/28">
+                      ∞
+                    </span>
+                    <span>Discover Radio</span>
                   </button>
                 )}
 
@@ -535,49 +523,23 @@ export function PartyWizard({
                   const isLink = m.kind === "link";
                   const isAiActive =
                     m.kind === "ai" && aiOpen && (activeAiMode?.id === m.id || !activeAiMode);
-                  const subtitle =
-                    m.description ||
-                    (m.kind === "ai"
-                      ? "Describe any vibe & build a custom AI set."
-                      : m.kind === "link"
-                        ? "Curated, trending & mood playlists."
-                        : "Launch a themed party preset.");
                   const iconGlyph =
                     m.kind === "ai" ? "✦" : m.kind === "link" ? "♫" : "★";
                   const accent = m.accent || "#c4b5fd";
+                  const label = m.label.replace(/^✦\s*/, "");
 
-                  const inner = (
+                  const pillInner = (
                     <>
-                      <div className="flex items-start justify-between gap-3">
-                        <span
-                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-lg font-bold"
-                          style={{ background: `${accent}26`, color: accent }}
-                        >
-                          {iconGlyph}
-                        </span>
-                        <span
-                          className="font-mono text-[10px] uppercase tracking-wider transition group-hover:translate-x-0.5"
-                          style={{ color: isAiActive ? "#0a0a0c" : accent }}
-                        >
-                          {isLink ? "Browse →" : isAiActive ? "Open" : "Open →"}
-                        </span>
-                      </div>
-                      <div className="mt-4">
-                        <div
-                          className={`font-display text-lg font-bold tracking-tight sm:text-xl ${
-                            isAiActive ? "text-[#0a0a0c]" : "text-[#f5f0e8]"
-                          }`}
-                        >
-                          {m.label.replace(/^✦\s*/, "")}
-                        </div>
-                        <p
-                          className={`mt-1 text-xs leading-relaxed ${
-                            isAiActive ? "text-[#0a0a0c]/70" : "text-[#a19e99]"
-                          }`}
-                        >
-                          {subtitle}
-                        </p>
-                      </div>
+                      <span
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs leading-none transition"
+                        style={{
+                          background: isAiActive ? "rgba(10,10,12,0.16)" : `${accent}24`,
+                          color: isAiActive ? "#0a0a0c" : accent,
+                        }}
+                      >
+                        {iconGlyph}
+                      </span>
+                      <span>{label}</span>
                     </>
                   );
 
@@ -587,9 +549,9 @@ export function PartyWizard({
                         key={m.id}
                         href={m.href || "/playlists"}
                         data-stagger
-                        className="group chrome-panel flex flex-col justify-between rounded-3xl border border-[#f5f0e8]/14 p-5 text-left transition duration-200 hover:-translate-y-0.5 hover:border-[#f5f0e8]/40 active:scale-[0.985]"
+                        className="group flex h-11 items-center gap-2.5 rounded-full border border-[#f5f0e8]/14 bg-[#17161e]/85 pl-2.5 pr-5 text-sm font-medium text-[#f5f0e8] shadow-[0_8px_24px_rgba(0,0,0,0.38)] backdrop-blur-xl transition duration-200 hover:-translate-y-0.5 hover:border-[#c4b5fd]/55 hover:bg-[#201e2b] active:scale-[0.98]"
                       >
-                        {inner}
+                        {pillInner}
                       </Link>
                     );
                   }
@@ -621,13 +583,13 @@ export function PartyWizard({
                           setStep(-1);
                         }
                       }}
-                      className={`group flex flex-col justify-between rounded-3xl border p-5 text-left transition duration-200 hover:-translate-y-0.5 active:scale-[0.985] ${
+                      className={`group flex h-11 items-center gap-2.5 rounded-full border pl-2.5 pr-5 text-sm font-medium shadow-[0_8px_24px_rgba(0,0,0,0.38)] backdrop-blur-xl transition duration-200 hover:-translate-y-0.5 active:scale-[0.98] ${
                         isAiActive
-                          ? "chrome-panel-active"
-                          : "chrome-panel border-[#f5f0e8]/14 hover:border-[#c4b5fd]/55"
+                          ? "border-[#c4b5fd] bg-[#c4b5fd] text-[#0a0a0c]"
+                          : "border-[#f5f0e8]/14 bg-[#17161e]/85 text-[#f5f0e8] hover:border-[#c4b5fd]/55 hover:bg-[#201e2b]"
                       }`}
                     >
-                      {inner}
+                      {pillInner}
                     </button>
                   );
                 })}
@@ -693,13 +655,22 @@ export function PartyWizard({
               </form>
             )}
 
+            {/* Choose your sound section header */}
+            <div className="mb-3.5 flex items-baseline justify-between px-0.5">
+              <h2 className="font-display text-lg font-bold tracking-[-0.02em] text-[#f5f0e8] sm:text-xl">
+                Choose your sound
+              </h2>
+              <span className="text-xs text-[#a19e99]">Select multiple</span>
+            </div>
+
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {readyLanguages.map((lang) => (
-                <OptionTile
+                <CategoryCard
                   key={lang.id}
+                  id={lang.id}
                   selected={languages.includes(lang.id)}
                   label={lang.label}
-                  hint={`${countOf(lang.id)} track${countOf(lang.id) === 1 ? "" : "s"}`}
+                  count={countOf(lang.id)}
                   badge={(lang.fromDb ? lang.isNew : isNewLanguage(lang.id)) ? "New" : undefined}
                   onClick={() => setLanguages(toggle(languages, lang.id))}
                 />
@@ -914,25 +885,57 @@ export function PartyWizard({
       {/* Bottom Floating Dynamic-Island Dock */}
       {showDockNext && (
         <div className="pointer-events-none fixed inset-x-0 bottom-5 z-30 flex justify-center px-4">
-          <div className="studio-nav pointer-events-auto flex w-full max-w-xl items-center justify-between gap-4 rounded-full p-2 pl-5">
-            <div className="min-w-0">
-              <div className="truncate text-xs font-medium text-[#f5f0e8]">
-                {languages.length
-                  ? languages
-                      .map((id) => categoryList.find((c) => c.id === id)?.label ?? id)
-                      .slice(0, 3)
-                      .join(", ") + (languages.length > 3 ? ` +${languages.length - 3}` : "")
-                  : "Pick at least one category"}
+          <div className="studio-nav pointer-events-auto flex w-full max-w-[660px] items-center justify-between gap-4 rounded-full p-2 pl-5 sm:gap-5">
+            <div className="min-w-0 shrink-0">
+              <div className="truncate text-sm font-semibold text-[#f5f0e8]">
+                {step === 0
+                  ? languages.length === 0
+                    ? "Select categories"
+                    : `${languages.length} categor${languages.length === 1 ? "y" : "ies"} selected`
+                  : languages.length
+                    ? languages
+                        .map((id) => categoryList.find((c) => c.id === id)?.label ?? id)
+                        .slice(0, 2)
+                        .join(", ") + (languages.length > 2 ? ` +${languages.length - 2}` : "")
+                    : "Pick at least one category"}
               </div>
-              <div className="font-mono text-[10px] text-[#a19e99]">
+              <div className="font-mono text-[11px] text-[#a19e99]">
                 {totalReadyPool} tracks · Audio-only{subtypes.length ? ` · ${subtypes.length} moods` : ""}
               </div>
+            </div>
+
+            <div className="hidden h-7 w-px shrink-0 bg-[#f5f0e8]/12 sm:block" aria-hidden="true" />
+
+            {/* Subtle animated lavender-pearl waveform bars */}
+            <div className="hidden flex-1 items-center justify-center gap-[3px] sm:flex" aria-hidden="true">
+              {[0.28, 0.45, 0.34, 0.62, 0.85, 0.5, 0.92, 0.68, 1, 0.78, 0.95, 0.56, 0.82, 0.48, 0.64, 0.36, 0.46, 0.28].map(
+                (h, idx) => (
+                  <span
+                    key={idx}
+                    className={`w-[2.5px] rounded-full transition-opacity duration-300 ${
+                      languages.length ? "lc-eq-bar opacity-90" : "opacity-30"
+                    }`}
+                    style={
+                      {
+                        height: `${Math.round(h * 26)}px`,
+                        background:
+                          idx >= 6 && idx <= 11
+                            ? "linear-gradient(180deg, #f5f0e8 0%, #c4b5fd 100%)"
+                            : "linear-gradient(180deg, rgba(245,240,232,0.75) 0%, rgba(196,181,253,0.45) 100%)",
+                        transformOrigin: "center",
+                        "--eq-dur": `${0.75 + (idx % 5) * 0.14}s`,
+                        "--eq-delay": `${(idx % 7) * 0.09}s`,
+                      } as React.CSSProperties
+                    }
+                  />
+                ),
+              )}
             </div>
 
             <button
               onClick={handleDockNext}
               disabled={!canProceed}
-              className="chrome-cta-primary shrink-0 rounded-full px-6 py-2.5 font-display text-xs font-bold uppercase tracking-[0.06em] active:scale-[0.98]"
+              className="shrink-0 rounded-full bg-[#c4b5fd] px-7 py-2.5 font-display text-sm font-bold text-[#0a0a0c] shadow-[0_0_24px_rgba(196,181,253,0.3)] transition hover:bg-[#ddd6fe] active:scale-[0.98] disabled:bg-[#f5f0e8]/10 disabled:text-[#f5f0e8]/30 disabled:shadow-none"
             >
               {step === 2 && shaadiOn ? "Build Set →" : "Next →"}
             </button>
@@ -989,8 +992,230 @@ function StepFrame({
         )}
       </div>
 
-      <div className="mt-8">{children}</div>
+      <div className="mt-7">{children}</div>
     </section>
+  );
+}
+
+const ART_PATTERN_ORDER: Record<string, number> = {
+  hindi: 0,
+  punjabi: 1,
+  english: 2,
+  marathi: 3,
+  haryanvi: 4,
+  bhojpuri: 5,
+  tamil: 6,
+  bengali: 7,
+  gujarati: 8,
+};
+
+function artPatternIndex(id: string): number {
+  const key = id.toLowerCase().trim();
+  if (key in ART_PATTERN_ORDER) return ART_PATTERN_ORDER[key];
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  return hash % 9;
+}
+
+function CategoryArtwork({ id, selected }: { id: string; selected: boolean }) {
+  const pattern = artPatternIndex(id);
+  const uid = id.replace(/[^a-zA-Z0-9]/g, "") || "cat";
+  const glowOpacity = selected ? 0.95 : 0.72;
+
+  return (
+    <div
+      aria-hidden="true"
+      className="relative h-[52px] w-[68px] shrink-0 overflow-hidden rounded-xl border border-white/10 bg-[#120e1c]"
+      style={{
+        boxShadow: selected ? "inset 0 0 18px rgba(196,181,253,0.28)" : undefined,
+      }}
+    >
+      <svg
+        viewBox="0 0 80 60"
+        preserveAspectRatio="xMidYMid slice"
+        className="h-full w-full"
+        style={{ opacity: glowOpacity }}
+      >
+        <defs>
+          <radialGradient id={`g-${uid}`} cx="50%" cy="50%" r="70%">
+            <stop offset="0%" stopColor="#c4b5fd" stopOpacity="0.65" />
+            <stop offset="55%" stopColor="#6d28d9" stopOpacity="0.32" />
+            <stop offset="100%" stopColor="#120e1c" stopOpacity="0" />
+          </radialGradient>
+          <linearGradient id={`l-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#ede9fe" stopOpacity="0.88" />
+            <stop offset="50%" stopColor="#a78bfa" stopOpacity="0.55" />
+            <stop offset="100%" stopColor="#4c1d95" stopOpacity="0.2" />
+          </linearGradient>
+        </defs>
+
+        <rect width="80" height="60" fill="#120e1c" />
+        <ellipse cx={pattern % 2 === 0 ? 48 : 30} cy="30" rx="44" ry="34" fill={`url(#g-${uid})`} />
+
+        {pattern === 0 && (
+          /* Hindi — layered glowing silk sine ribbon */
+          <>
+            <path d="M-4 34 C18 4, 40 58, 84 18 L84 62 L-4 62 Z" fill={`url(#l-${uid})`} opacity="0.35" />
+            <path d="M-4 30 C16 6, 42 54, 84 22" fill="none" stroke="#ede9fe" strokeWidth="1.6" opacity="0.85" />
+            <path d="M-4 38 C20 12, 38 60, 84 28" fill="none" stroke="#a78bfa" strokeWidth="1.2" opacity="0.65" />
+            <path d="M-4 44 C22 18, 36 58, 84 36" fill="none" stroke="#c4b5fd" strokeWidth="0.9" opacity="0.45" />
+          </>
+        )}
+        {pattern === 1 && (
+          /* Punjabi — concentric sonic arcs */
+          <>
+            <circle cx="8" cy="60" r="24" fill="none" stroke="#c4b5fd" strokeWidth="2.4" opacity="0.28" />
+            <circle cx="8" cy="60" r="36" fill="none" stroke="#ede9fe" strokeWidth="1.6" opacity="0.45" />
+            <circle cx="8" cy="60" r="48" fill="none" stroke="#a78bfa" strokeWidth="2.8" opacity="0.32" />
+            <circle cx="8" cy="60" r="60" fill="none" stroke="#c4b5fd" strokeWidth="1.1" opacity="0.55" />
+          </>
+        )}
+        {pattern === 2 && (
+          /* English — dual diagonal flowing waves */
+          <>
+            <path d="M-5 50 Q22 24 44 30 T86 10 L86 64 L-5 64 Z" fill={`url(#l-${uid})`} opacity="0.32" />
+            <path d="M-5 44 Q24 14 48 28 T86 14" fill="none" stroke="#ede9fe" strokeWidth="1.6" opacity="0.75" />
+            <path d="M-5 52 Q26 24 50 38 T86 24" fill="none" stroke="#c4b5fd" strokeWidth="1.2" opacity="0.5" />
+          </>
+        )}
+        {pattern === 3 && (
+          /* Marathi — delicate topographic contour lines */
+          <>
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <path
+                key={i}
+                d={`M-4 ${18 + i * 7} Q20 ${44 + i * 3} 42 ${26 + i * 5} T86 ${16 + i * 6}`}
+                fill="none"
+                stroke="#ede9fe"
+                strokeWidth="0.95"
+                opacity={0.22 + (5 - i) * 0.08}
+              />
+            ))}
+          </>
+        )}
+        {pattern === 4 && (
+          /* Haryanvi — glowing vertical EQ bars */
+          <>
+            {[6, 12, 18, 24, 30, 36, 42, 48, 54, 60, 66, 72].map((x, idx) => {
+              const h = [8, 14, 24, 36, 46, 30, 42, 26, 34, 18, 12, 7][idx];
+              return (
+                <rect
+                  key={x}
+                  x={x}
+                  y={30 - h / 2}
+                  width="2.4"
+                  height={h}
+                  rx="1.2"
+                  fill={idx >= 4 && idx <= 6 ? "#ede9fe" : "#a78bfa"}
+                  opacity={idx >= 3 && idx <= 8 ? 0.92 : 0.45}
+                />
+              );
+            })}
+          </>
+        )}
+        {pattern === 5 && (
+          /* Bhojpuri — luminous horizon planet glow */
+          <>
+            <circle cx="14" cy="74" r="56" fill={`url(#g-${uid})`} opacity="0.7" />
+            <circle cx="14" cy="74" r="56" fill="none" stroke="#ede9fe" strokeWidth="1.5" opacity="0.82" />
+            <circle cx="14" cy="74" r="62" fill="none" stroke="#c4b5fd" strokeWidth="0.7" opacity="0.35" />
+          </>
+        )}
+        {pattern === 6 && (
+          /* Tamil — soft liquid chrome spheres */
+          <>
+            <circle cx="24" cy="40" r="24" fill={`url(#l-${uid})`} opacity="0.45" />
+            <circle cx="54" cy="24" r="18" fill={`url(#l-${uid})`} opacity="0.3" />
+            <circle cx="24" cy="40" r="24" fill="none" stroke="#ede9fe" strokeWidth="0.9" opacity="0.45" />
+            <circle cx="54" cy="24" r="18" fill="none" stroke="#c4b5fd" strokeWidth="0.7" opacity="0.3" />
+          </>
+        )}
+        {pattern === 7 && (
+          /* Bengali — fanned purple ripple arcs */
+          <>
+            <path d="M10 64 Q18 22 68 8" fill="none" stroke="#ede9fe" strokeWidth="1.6" opacity="0.75" />
+            <path d="M22 64 Q30 28 76 18" fill="none" stroke="#c4b5fd" strokeWidth="2.2" opacity="0.48" />
+            <path d="M36 64 Q44 36 82 30" fill="none" stroke="#a78bfa" strokeWidth="1.4" opacity="0.55" />
+            <path d="M52 64 Q58 46 84 44" fill="none" stroke="#ede9fe" strokeWidth="1" opacity="0.38" />
+          </>
+        )}
+        {pattern === 8 && (
+          /* Gujarati — luminous double sine crests */
+          <>
+            <path d="M-4 38 Q18 10 40 32 T86 20 L86 64 L-4 64 Z" fill={`url(#l-${uid})`} opacity="0.38" />
+            <path d="M-4 36 Q18 12 40 32 T86 18" fill="none" stroke="#ede9fe" strokeWidth="1.8" opacity="0.88" />
+            <path d="M-4 44 Q20 22 42 40 T86 28" fill="none" stroke="#c4b5fd" strokeWidth="1.1" opacity="0.55" />
+          </>
+        )}
+      </svg>
+    </div>
+  );
+}
+
+function CategoryCard({
+  id,
+  label,
+  count,
+  selected,
+  badge,
+  onClick,
+}: {
+  id: string;
+  label: string;
+  count: number;
+  selected: boolean;
+  badge?: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      data-stagger
+      onClick={onClick}
+      aria-pressed={selected}
+      className={`group relative flex items-center gap-3.5 rounded-2xl border p-2 pr-4 text-left backdrop-blur-xl transition-all duration-200 active:scale-[0.985] ${
+        selected
+          ? "border-[#c4b5fd]/85 bg-[linear-gradient(135deg,rgba(196,181,253,0.16),rgba(20,18,28,0.88))] shadow-[0_0_26px_rgba(196,181,253,0.18),inset_0_1px_0_rgba(255,255,255,0.14)]"
+          : "border-[#f5f0e8]/10 bg-[linear-gradient(160deg,rgba(24,22,30,0.72),rgba(14,13,18,0.84))] hover:border-[#c4b5fd]/40 hover:bg-[#1c1a25]/85"
+      }`}
+    >
+      <CategoryArtwork id={id} selected={selected} />
+
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <span className="truncate font-display text-sm font-bold leading-tight text-[#f5f0e8] sm:text-[15px]">
+            {label}
+          </span>
+          {badge && !selected && (
+            <span className="new-sticker shrink-0 uppercase" aria-label={badge}>
+              {badge}
+            </span>
+          )}
+        </div>
+        <div className="mt-0.5 text-xs text-[#a19e99]">
+          {count} track{count === 1 ? "" : "s"}
+        </div>
+      </div>
+
+      <span
+        aria-hidden="true"
+        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition ${
+          selected
+            ? "bg-[#c4b5fd] text-[#0a0a0c] shadow-[0_0_14px_rgba(196,181,253,0.5)]"
+            : "border border-[#f5f0e8]/25 bg-transparent text-transparent group-hover:border-[#c4b5fd]/60"
+        }`}
+      >
+        <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none">
+          <path
+            d="M3.5 8.5L6.5 11.5L12.5 5"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </span>
+    </button>
   );
 }
 

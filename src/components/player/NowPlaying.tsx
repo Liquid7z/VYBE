@@ -10,6 +10,7 @@ import type { CategoryRecord, PartyAnswers, SongCue } from "@/lib/domain/types";
 import { ChangeVibeModal } from "./ChangeVibeModal";
 import { CutEditorModal } from "./CutEditorModal";
 import { Deck } from "./Deck";
+import { LikeAuthModal } from "./LikeAuthModal";
 import { PlayNextModal } from "./PlayNextModal";
 
 interface NowPlayingProps {
@@ -24,6 +25,7 @@ interface NowPlayingProps {
   onRetune: (next: PartyAnswers) => Promise<string | null>;
   playedIds: () => string[];
   canEditCuts?: boolean;
+  onAuthChange?: () => void;
 }
 
 function BigActionButton({
@@ -119,10 +121,12 @@ export function NowPlaying({
   onRetune,
   playedIds,
   canEditCuts = true,
+  onAuthChange,
 }: NowPlayingProps) {
   const [vibeOpen, setVibeOpen] = useState(false);
   const [playNextOpen, setPlayNextOpen] = useState(false);
   const [editingCue, setEditingCue] = useState<SongCue | null>(null);
+  const [authModalSong, setAuthModalSong] = useState<SongCue | null>(null);
 
   const [pos, setPos] = useState<{ seconds: number; duration: number } | null>(null);
   const [cutAt, setCutAt] = useState<number | null>(null);
@@ -155,21 +159,8 @@ export function NowPlaying({
 
   const isCurrentLiked = Boolean(activeCue && likedIds.has(activeCue.song_id));
 
-  const toggleLikeCurrent = async () => {
-    if (!activeCue) return;
-    if (!likeAuthed) {
-      setTransient({
-        text: "Sign in required to save songs to your Liked Songs",
-        until: Date.now() + 4500,
-      });
-      setTimeout(() => {
-        window.location.href = "/auth?next=/";
-      }, 650);
-      return;
-    }
-
-    const sid = activeCue.song_id;
-    const nextLiked = !likedIds.has(sid);
+  const persistLike = async (cue: SongCue, nextLiked: boolean) => {
+    const sid = cue.song_id;
 
     setLikedIds((prev) => {
       const copy = new Set(prev);
@@ -188,14 +179,24 @@ export function NowPlaying({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           song_id: sid,
-          title: activeCue.title,
-          artist: activeCue.artist,
+          title: cue.title,
+          artist: cue.artist,
           action: nextLiked ? "like" : "unlike",
         }),
       });
       if (res.status === 401) {
         setLikeAuthed(false);
-        window.location.href = "/auth?next=/";
+        setLikedIds((prev) => {
+          const copy = new Set(prev);
+          copy.delete(sid);
+          return copy;
+        });
+        if (typeof window !== "undefined") window.focus();
+        setAuthModalSong(cue);
+        setTransient({
+          text: "Sign in to save — music keeps playing in background",
+          until: Date.now() + 4500,
+        });
         return;
       }
       if (res.ok) {
@@ -203,8 +204,8 @@ export function NowPlaying({
         if (data.likedIds) setLikedIds(new Set(data.likedIds));
         setTransient({
           text: nextLiked
-            ? `♥ Saved "${activeCue.title}" to your Liked Songs`
-            : `Removed "${activeCue.title}" from Liked Songs`,
+            ? `♥ Saved "${cue.title}" to your Liked Songs`
+            : `Removed "${cue.title}" from Liked Songs`,
           until: Date.now() + 4500,
         });
       }
@@ -214,6 +215,22 @@ export function NowPlaying({
         until: Date.now() + 4000,
       });
     }
+  };
+
+  const toggleLikeCurrent = async () => {
+    if (!activeCue) return;
+    if (!likeAuthed) {
+      if (typeof window !== "undefined") window.focus();
+      setAuthModalSong(activeCue);
+      setTransient({
+        text: "Sign in to save — music keeps playing in background",
+        until: Date.now() + 4500,
+      });
+      return;
+    }
+
+    const nextLiked = !likedIds.has(activeCue.song_id);
+    await persistLike(activeCue, nextLiked);
   };
 
   useEffect(() => {
@@ -728,6 +745,17 @@ export function NowPlaying({
           }}
         />
       )}
+
+      <LikeAuthModal
+        song={authModalSong}
+        onClose={() => setAuthModalSong(null)}
+        onSuccess={(_user, targetSong) => {
+          setAuthModalSong(null);
+          setLikeAuthed(true);
+          onAuthChange?.();
+          void persistLike(targetSong, true);
+        }}
+      />
     </main>
   );
 }

@@ -143,7 +143,7 @@ export function Deck({
                   type="button"
                   onClick={onToggleLike}
                   aria-label={isLiked ? "Unlike song" : "Like song"}
-                  title={isLiked ? "Saved to Liked Songs" : "Like song (sign in required)"}
+                  title={isLiked ? "Saved to Liked Songs" : "Like song"}
                   className={`flex h-9 w-9 items-center justify-center rounded-full border text-base transition active:scale-95 ${
                     isLiked
                       ? "border-rose-400/75 bg-rose-500/20 text-rose-300 shadow-[0_0_16px_rgba(244,63,94,0.3)]"
