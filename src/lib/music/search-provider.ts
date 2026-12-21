@@ -1,9 +1,20 @@
 import { deterministicHeat } from "@/lib/domain/catalog-meta";
 import type { SongCue } from "@/lib/domain/types";
 
+export type PlatformSource =
+  | "catalog"
+  | "youtube"
+  | "spotify"
+  | "itunes"
+  | "deezer"
+  | "url";
+
 export interface LiveMusicSearchResult extends SongCue {
   external: boolean;
   verified_embed: boolean;
+  platform?: PlatformSource;
+  platform_label?: string;
+  platform_url?: string | null;
 }
 
 function slugify(input: string): string {
@@ -27,8 +38,15 @@ function inferLanguageFromText(text: string): string {
   const t = text.toLowerCase();
   if (/punjabi|sidhu|aujla|diljit|ap dhillon|karan|jatt|patiala/.test(t)) return "punjabi";
   if (/tamil|anirudh|kuthu|thalapathy|dhanush/.test(t)) return "tamil";
-  if (/telugu|tollywood|allu|rrr|puspha|thaman/.test(t)) return "telugu";
-  if (/bollywood|arijit|pritam|shreya|hindi|badshah|honey singh|nehakakkar|t-series/.test(t)) {
+  if (/telugu|tollywood|allu|rrr|pushpa|puspha|thaman/.test(t)) return "telugu";
+  if (/marathi|zingaat|ajay-atul|lavani/.test(t)) return "marathi";
+  if (/haryanvi|sapna|renuka|dhanda/.test(t)) return "haryanvi";
+  if (/bhojpuri|pawan singh|khesari/.test(t)) return "bhojpuri";
+  if (/gujarati|garba|falguni|dandiya/.test(t)) return "gujarati";
+  if (/bengali|rabindra|anupam|arjit bangla/.test(t)) return "bengali";
+  if (/kannada|kgf|kantara|puneeth/.test(t)) return "kannada";
+  if (/malayalam|mollywood|sushin|faasil/.test(t)) return "malayalam";
+  if (/bollywood|arijit|pritam|shreya|hindi|badshah|honey singh|neha kakkar|t-series/.test(t)) {
     return "hindi";
   }
   return "english";
@@ -41,7 +59,190 @@ function inferHookWindow(durationSec: number): { entry: number; exit: number } {
   return { entry, exit };
 }
 
-async function searchYouTubeLive(query: string, limit = 10): Promise<LiveMusicSearchResult[]> {
+function normalizeText(input: string): string {
+  return input
+    .toLowerCase()
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, " ")
+    .replace(/[^a-z0-9\s]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function extractYouTubeVideoId(url: string): string | null {
+  try {
+    const u = new URL(url.trim());
+    const host = u.hostname.replace(/^www\./, "").replace(/^m\./, "");
+    if (host === "youtu.be") {
+      const id = u.pathname.replace("/", "").slice(0, 11);
+      return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
+    }
+    if (host === "youtube.com" || host === "music.youtube.com") {
+      const v = u.searchParams.get("v");
+      if (v && /^[A-Za-z0-9_-]{11}$/.test(v)) return v;
+      const parts = u.pathname.split("/").filter(Boolean);
+      const embedIdx = parts.findIndex((p) => p === "embed" || p === "shorts" || p === "live");
+      if (embedIdx >= 0 && /^[A-Za-z0-9_-]{11}$/.test(parts[embedIdx + 1] ?? "")) {
+        return parts[embedIdx + 1];
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 4500): Promise<T | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+        "Accept-Language": "en-US,en;q=0.9",
+      },
+      signal: controller.signal,
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function resolveExternalLink(rawUrl: string): Promise<{
+  query?: string;
+  youtubeResult?: LiveMusicSearchResult;
+  platform?: PlatformSource;
+  platformUrl?: string;
+} | null> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return null;
+  }
+  const host = parsed.hostname.toLowerCase();
+
+  // 1. Direct YouTube / YouTube Music link
+  const ytId = extractYouTubeVideoId(rawUrl);
+  if (ytId) {
+    const info = await verifyYouTubeVideo(ytId);
+    const rawTitle = info.title ?? `YouTube Track (${ytId})`;
+    const cleanTitle = rawTitle
+      .replace(/\((official|music|lyric|audio|video|4k|hd)[^)]*\)/gi, "")
+      .replace(/\[(official|music|lyric|audio|video|4k|hd)[^\]]*\]/gi, "")
+      .trim();
+    const owner = (info.author_name ?? "Artist").replace(/\s*-\s*Topic$/i, "").trim();
+    const { entry, exit } = inferHookWindow(210);
+    const sid = `${slugify(cleanTitle || ytId)}-${ytId}`;
+    const lang = inferLanguageFromText(`${rawTitle} ${owner}`);
+    return {
+      query: `${cleanTitle} ${owner}`.trim(),
+      platform: "youtube",
+      platformUrl: `https://www.youtube.com/watch?v=${ytId}`,
+      youtubeResult: {
+        song_id: sid,
+        title: cleanTitle || rawTitle,
+        artist: owner || "Unknown Artist",
+        youtube_ids: [ytId],
+        artwork_url: info.thumbnail_url ?? `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
+        preview_url: null,
+        duration_sec: 210,
+        entry_sec: entry,
+        exit_sec: exit,
+        play_full: false,
+        era: "post2020",
+        language: lang,
+        subtype: lang === "hindi" ? "dance" : lang === "punjabi" ? "party" : "pop",
+        energy: 8,
+        tags: ["live-search"],
+        style: "pop",
+        unsure: false,
+        fame: 4,
+        heat: deterministicHeat(sid, 8),
+        source: "youtube-url",
+        is_active: true,
+        external: true,
+        verified_embed: true,
+        platform: "youtube",
+        platform_label: host.includes("music.youtube") ? "YT Music Link" : "YouTube Link",
+        platform_url: `https://www.youtube.com/watch?v=${ytId}`,
+      },
+    };
+  }
+
+  // 2. Spotify track link via public oEmbed
+  if (host.includes("spotify.com")) {
+    const data = await fetchJsonWithTimeout<{ title?: string; thumbnail_url?: string }>(
+      `https://open.spotify.com/oembed?url=${encodeURIComponent(rawUrl.trim())}`,
+    );
+    if (data?.title) {
+      return {
+        query: data.title,
+        platform: "spotify",
+        platformUrl: rawUrl.trim(),
+      };
+    }
+  }
+
+  // 3. Deezer track link via public API
+  if (host.includes("deezer.com")) {
+    const m = parsed.pathname.match(/\/track\/(\d+)/);
+    if (m?.[1]) {
+      const dz = await fetchJsonWithTimeout<{
+        title?: string;
+        artist?: { name?: string };
+      }>(`https://api.deezer.com/track/${m[1]}`);
+      if (dz?.title) {
+        return {
+          query: `${dz.title} ${dz.artist?.name ?? ""}`.trim(),
+          platform: "deezer",
+          platformUrl: rawUrl.trim(),
+        };
+      }
+    }
+  }
+
+  // 4. Apple Music link via iTunes lookup
+  if (host.includes("music.apple.com")) {
+    const idParam = parsed.searchParams.get("i") || parsed.pathname.match(/\/(\d+)(?:$|\?)/)?.[1];
+    if (idParam) {
+      const it = await fetchJsonWithTimeout<{
+        results?: { trackName?: string; artistName?: string }[];
+      }>(`https://itunes.apple.com/lookup?id=${encodeURIComponent(idParam)}`);
+      const t = it?.results?.[0];
+      if (t?.trackName) {
+        return {
+          query: `${t.trackName} ${t.artistName ?? ""}`.trim(),
+          platform: "itunes",
+          platformUrl: rawUrl.trim(),
+        };
+      }
+    }
+  }
+
+  // 5. SoundCloud oEmbed
+  if (host.includes("soundcloud.com")) {
+    const sc = await fetchJsonWithTimeout<{ title?: string; author_name?: string }>(
+      `https://soundcloud.com/oembed?format=json&url=${encodeURIComponent(rawUrl.trim())}`,
+    );
+    if (sc?.title) {
+      return {
+        query: sc.title,
+        platform: "url",
+        platformUrl: rawUrl.trim(),
+      };
+    }
+  }
+
+  return null;
+}
+
+async function searchYouTubeLive(query: string, limit = 8): Promise<LiveMusicSearchResult[]> {
   try {
     const q = encodeURIComponent(`${query} official audio`);
     const controller = new AbortController();
@@ -61,7 +262,6 @@ async function searchYouTubeLive(query: string, limit = 10): Promise<LiveMusicSe
 
     const match = html.match(/var ytInitialData\s*=\s*(\{[\s\S]*?\});\s*<\/script>/);
     if (!match?.[1]) {
-      // Lightweight fallback extracting videoId + title runs
       const ids: string[] = [];
       for (const m of html.matchAll(/"videoId":"([A-Za-z0-9_-]{11})"/g)) {
         if (!ids.includes(m[1])) ids.push(m[1]);
@@ -74,7 +274,7 @@ async function searchYouTubeLive(query: string, limit = 10): Promise<LiveMusicSe
         return {
           song_id: sid,
           title: `${query} (Mix ${i + 1})`,
-          artist: "YouTube Live Discovery",
+          artist: "YouTube Discovery",
           youtube_ids: [id],
           artwork_url: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
           preview_url: null,
@@ -95,27 +295,28 @@ async function searchYouTubeLive(query: string, limit = 10): Promise<LiveMusicSe
           is_active: true,
           external: true,
           verified_embed: true,
+          platform: "youtube",
+          platform_label: "YouTube",
+          platform_url: `https://www.youtube.com/watch?v=${id}`,
         };
       });
     }
 
-    const data = JSON.parse(match[1]) as Record<string, unknown>;
-    const contents =
-      (
-        data as {
-          contents?: {
-            twoColumnSearchResultsRenderer?: {
-              primaryContents?: {
-                sectionListRenderer?: {
-                  contents?: {
-                    itemSectionRenderer?: { contents?: Record<string, unknown>[] };
-                  }[];
-                };
-              };
+    const data = JSON.parse(match[1]) as {
+      contents?: {
+        twoColumnSearchResultsRenderer?: {
+          primaryContents?: {
+            sectionListRenderer?: {
+              contents?: {
+                itemSectionRenderer?: { contents?: Record<string, unknown>[] };
+              }[];
             };
           };
-        }
-      )?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer
+        };
+      };
+    };
+    const contents =
+      data?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer
         ?.contents ?? [];
 
     const out: LiveMusicSearchResult[] = [];
@@ -141,7 +342,6 @@ async function searchYouTubeLive(query: string, limit = 10): Promise<LiveMusicSe
           "",
         );
         const dur = parseDurationText(vr.lengthText?.simpleText);
-        // Split "Artist - Title" if formatted that way
         let title = rawTitle
           .replace(/\((official|music|lyric|audio|video|4k|hd)[^)]*\)/gi, "")
           .replace(/\[(official|music|lyric|audio|video|4k|hd)[^\]]*\]/gi, "")
@@ -181,6 +381,9 @@ async function searchYouTubeLive(query: string, limit = 10): Promise<LiveMusicSe
           is_active: true,
           external: true,
           verified_embed: true,
+          platform: "youtube",
+          platform_label: "YouTube",
+          platform_url: `https://www.youtube.com/watch?v=${vr.videoId}`,
         });
         if (out.length >= limit) break;
       }
@@ -193,57 +396,197 @@ async function searchYouTubeLive(query: string, limit = 10): Promise<LiveMusicSe
 }
 
 interface ItunesTrack {
+  trackId?: number;
   trackName?: string;
   artistName?: string;
   previewUrl?: string;
   artworkUrl100?: string;
   trackTimeMillis?: number;
   primaryGenreName?: string;
+  trackViewUrl?: string;
 }
 
-async function searchItunesMetadata(query: string): Promise<ItunesTrack[]> {
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3500);
-    const res = await fetch(
-      `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=6`,
-      { signal: controller.signal, cache: "no-store" },
-    );
-    clearTimeout(timer);
-    if (!res.ok) return [];
-    const data = (await res.json()) as { results?: ItunesTrack[] };
-    return data.results ?? [];
-  } catch {
-    return [];
-  }
+async function searchItunesTracks(query: string, limit = 6): Promise<ItunesTrack[]> {
+  const data = await fetchJsonWithTimeout<{ results?: ItunesTrack[] }>(
+    `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=${limit}`,
+    3800,
+  );
+  return data?.results ?? [];
 }
 
-export async function searchLiveMusic(query: string, limit = 10): Promise<LiveMusicSearchResult[]> {
+interface DeezerTrack {
+  id?: number;
+  title?: string;
+  duration?: number;
+  preview?: string;
+  link?: string;
+  artist?: { name?: string };
+  album?: { cover_medium?: string; cover_big?: string };
+}
+
+async function searchDeezerTracks(query: string, limit = 6): Promise<DeezerTrack[]> {
+  const data = await fetchJsonWithTimeout<{ data?: DeezerTrack[] }>(
+    `https://api.deezer.com/search?q=${encodeURIComponent(query)}&limit=${limit}`,
+    3800,
+  );
+  return data?.data ?? [];
+}
+
+function titlesMatch(a: string, b: string): boolean {
+  const na = normalizeText(a);
+  const nb = normalizeText(b);
+  if (!na || !nb) return false;
+  return na === nb || na.includes(nb) || nb.includes(na);
+}
+
+export async function searchLiveMusic(
+  query: string,
+  limit = 10,
+): Promise<LiveMusicSearchResult[]> {
   const clean = query.trim();
   if (clean.length < 2) return [];
 
-  const [ytResults, itunesResults] = await Promise.all([
-    searchYouTubeLive(clean, limit),
-    searchItunesMetadata(clean),
+  let searchQuery = clean;
+  let linkHint: Awaited<ReturnType<typeof resolveExternalLink>> = null;
+  if (/^https?:\/\//i.test(clean)) {
+    linkHint = await resolveExternalLink(clean);
+    if (linkHint?.query) searchQuery = linkHint.query;
+  }
+
+  const [ytResultsRaw, itunesResults, deezerResults] = await Promise.all([
+    searchYouTubeLive(searchQuery, Math.max(limit, 8)),
+    searchItunesTracks(searchQuery, 6),
+    searchDeezerTracks(searchQuery, 6),
   ]);
 
-  // Enrich YouTube results with iTunes high-res artwork & audio previewUrl when titles match
-  return ytResults.map((item, idx) => {
-    const match =
-      itunesResults.find((it) => {
-        const tn = (it.trackName ?? "").toLowerCase();
-        return tn && (item.title.toLowerCase().includes(tn) || tn.includes(item.title.toLowerCase()));
-      }) ?? (idx === 0 ? itunesResults[0] : undefined);
+  // If the user pasted a direct YouTube link, put it at the top
+  const ytResults: LiveMusicSearchResult[] = linkHint?.youtubeResult
+    ? [
+        linkHint.youtubeResult,
+        ...ytResultsRaw.filter(
+          (y) => !y.youtube_ids.includes(linkHint!.youtubeResult!.youtube_ids[0]),
+        ),
+      ]
+    : ytResultsRaw;
 
-    if (!match) return item;
+  // Enrich YouTube results with iTunes / Deezer high-res artwork & MP3 previewUrl
+  const enrichedYt = ytResults.map((item, idx) => {
+    const itMatch =
+      itunesResults.find((it) => titlesMatch(item.title, it.trackName ?? "")) ??
+      (idx === 0 ? itunesResults[0] : undefined);
+    const dzMatch =
+      deezerResults.find((dz) => titlesMatch(item.title, dz.title ?? "")) ??
+      (idx === 0 ? deezerResults[0] : undefined);
+
+    const preview = itMatch?.previewUrl ?? dzMatch?.preview ?? item.preview_url ?? null;
+    const artwork = itMatch?.artworkUrl100
+      ? itMatch.artworkUrl100.replace("100x100bb", "600x600bb")
+      : dzMatch?.album?.cover_big ?? dzMatch?.album?.cover_medium ?? item.artwork_url;
+
+    const isSpotifyLink = linkHint?.platform === "spotify" && idx === 0;
     return {
       ...item,
-      preview_url: match.previewUrl ?? item.preview_url ?? null,
-      artwork_url: match.artworkUrl100
-        ? match.artworkUrl100.replace("100x100bb", "600x600bb")
-        : item.artwork_url,
+      preview_url: preview,
+      artwork_url: artwork,
+      platform: isSpotifyLink ? "spotify" : item.platform ?? "youtube",
+      platform_label: isSpotifyLink
+        ? "Spotify → YT Audio"
+        : item.platform_label ?? "YouTube",
+      platform_url: isSpotifyLink ? linkHint?.platformUrl : item.platform_url,
     };
   });
+
+  // Also include distinct Deezer & iTunes/Apple Music hits (so search ALWAYS works even if YouTube fails!)
+  const combined: LiveMusicSearchResult[] = [...enrichedYt];
+  const primaryYtId = enrichedYt[0]?.youtube_ids[0] ?? null;
+
+  for (const it of itunesResults) {
+    if (!it.trackName || !it.artistName) continue;
+    const exists = combined.some(
+      (c) =>
+        titlesMatch(c.title, it.trackName!) &&
+        titlesMatch(c.artist, it.artistName!),
+    );
+    if (exists) continue;
+    const dur = Math.round((it.trackTimeMillis ?? 210_000) / 1000);
+    const { entry, exit } = inferHookWindow(dur);
+    const sid = `${slugify(`${it.trackName}-${it.artistName}`)}-am${it.trackId ?? ""}`;
+    const lang = inferLanguageFromText(`${it.trackName} ${it.artistName} ${it.primaryGenreName ?? ""}`);
+    combined.push({
+      song_id: sid,
+      title: it.trackName,
+      artist: it.artistName,
+      youtube_ids: primaryYtId ? [primaryYtId] : [],
+      preview_url: it.previewUrl ?? null,
+      artwork_url: it.artworkUrl100
+        ? it.artworkUrl100.replace("100x100bb", "600x600bb")
+        : null,
+      duration_sec: dur,
+      entry_sec: entry,
+      exit_sec: exit,
+      play_full: false,
+      era: "post2020",
+      language: lang,
+      subtype: lang === "hindi" ? "dance" : lang === "punjabi" ? "party" : "pop",
+      energy: 7,
+      tags: ["live-search"],
+      style: "pop",
+      unsure: false,
+      fame: 4,
+      heat: deterministicHeat(sid, 7),
+      source: "itunes-search",
+      is_active: true,
+      external: true,
+      verified_embed: Boolean(primaryYtId),
+      platform: "itunes",
+      platform_label: "Apple / iTunes",
+      platform_url: it.trackViewUrl ?? null,
+    });
+  }
+
+  for (const dz of deezerResults) {
+    if (!dz.title || !dz.artist?.name) continue;
+    const exists = combined.some(
+      (c) =>
+        titlesMatch(c.title, dz.title!) &&
+        titlesMatch(c.artist, dz.artist!.name!),
+    );
+    if (exists) continue;
+    const dur = dz.duration && dz.duration > 30 ? dz.duration : 210;
+    const { entry, exit } = inferHookWindow(dur);
+    const sid = `${slugify(`${dz.title}-${dz.artist.name}`)}-dz${dz.id ?? ""}`;
+    const lang = inferLanguageFromText(`${dz.title} ${dz.artist.name}`);
+    combined.push({
+      song_id: sid,
+      title: dz.title,
+      artist: dz.artist.name,
+      youtube_ids: primaryYtId ? [primaryYtId] : [],
+      preview_url: dz.preview ?? null,
+      artwork_url: dz.album?.cover_big ?? dz.album?.cover_medium ?? null,
+      duration_sec: dur,
+      entry_sec: entry,
+      exit_sec: exit,
+      play_full: false,
+      era: "post2020",
+      language: lang,
+      subtype: lang === "hindi" ? "dance" : lang === "punjabi" ? "party" : "pop",
+      energy: 7,
+      tags: ["live-search"],
+      style: "pop",
+      unsure: false,
+      fame: 4,
+      heat: deterministicHeat(sid, 7),
+      source: "deezer-search",
+      is_active: true,
+      external: true,
+      verified_embed: Boolean(primaryYtId),
+      platform: "deezer",
+      platform_label: "Deezer",
+      platform_url: dz.link ?? null,
+    });
+  }
+
+  return combined.slice(0, Math.max(limit, 12));
 }
 
 export async function verifyYouTubeVideo(videoId: string): Promise<{

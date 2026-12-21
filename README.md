@@ -1,30 +1,73 @@
-# LIQUID CHROME
+# VYBE
 
-Autonomous liquid-metal party music engine built with **Next.js 15, TypeScript, Tailwind CSS v4, Three.js, GSAP, and Supabase**.
+Autonomous audio-only party DJ and music discovery engine built with **Next.js 15, React 19, TypeScript, Tailwind CSS v4, Three.js, GSAP, and Supabase**.
 
-## Architecture & Features
+---
 
-- **Futuristic Liquid-Metal Visual Engine (`Three.js` + `GSAP`)**: Real-time custom GLSL ray-perturbed liquid mercury ferrofluid sphere with Fresnel iridescence, orbital chrome droplets, pointer magnetic attraction, audio-energy pulse scaling, and crossfade surge ripples (`src/components/chrome/LiquidChromeCanvas.tsx`).
-- **5-Step Party Room Builder + Seasonal/Celebration Modes (`/`)**:
-  - Multi-language selector with live song counts, animated `Just dropped` conic badges, and readiness gating.
-  - Sub-mood filtering, dynamic artist discovery & live artist search, room energy/time of night (`Only bangers`, `Warming up`, `Peak`, `Winding down`), and crowd sizing (`4–6`, `10–20`, `20+`).
-  - **Shaadi Mode** (`Mehendi`, `Haldi`, `Sangeet`, `Cocktail`, `Baraat`, `After-party`) & **Christmas Mode** (`Christmas party`, `Christmas Eve`, `Secret Santa`, `Jingle all the way`) with dynamic theme shifts and ambient particle overlays.
-- **Dual-Deck Equal-Power Crossfade Engine (`src/lib/client/player-engine.ts`)**:
-  - Two synchronized YouTube IFrame decks (`Deck A` & `Deck B`) with 1.5s trigonometric `sin`/`cos` crossfades, hook `IN`/`OUT` cutting, automatic multi-ID failover, single-deck mobile fallback, Screen Wake Lock, and 3-minute live cut-fix sync.
-  - Interactive 88-bar energy heatmap waveform scrubber (`Waveform.tsx`) with pointer drag seeking and learning telemetry.
-- **Real Music Search & Playback (`/api/music/search`)**:
-  - Searches the persisted 165+ track catalog AND live external music discovery (YouTube search + iTunes Search API for high-res artwork and 30s audio previews), allowing users to audition and queue any song worldwide via `"＋ PLAY NEXT"` or auto-fulfill requests in Admin.
-- **AI Party Architect (`/ai`, `/api/ai/party`)**:
-  - Natural-language party synthesis with energy-arc planning, cross-language transition notes, and optional `GEMINI_API_KEY` / `OPENAI_API_KEY` LLM integration (with zero-dependency deterministic NLP + harmonic energy-arc fallback).
-- **Intelligent Playlists & Song Lists (`/playlists`, `/songs`, `/songs/[slug]`)**:
-  - Rule-driven smart playlists (`Chrome Warehouse`, `Diwali & House Party Gold`, `Sangeet & Baraat Nonstop`, `Afterhours Mercury Drift`, `South Mass & Kuthu`, `Regional Heat`) plus custom Smart Playlist Builder.
-- **Crowd-Sourced Hook Tuning (`/tune`)**:
-  - Two-phase listener verification (`1/2 START` & `2/2 END`) with 6-second audition gating and automatic consensus promotion.
-- **Complete Admin Console (`/admin`)**:
-  - KPI telemetry overview, backend health diagnostics, full Song Catalog CRUD with live YouTube/iTunes auto-fill & inline audition player, Hook Consensus approval queue, 1-click Auto-Fulfill Song Requests, Smart Playlists manager, User role management, and Engine settings.
-- **Dual-Mode Persistence (Supabase Cloud + Node 24 SQLite)**:
-  - Automatically uses **Supabase Postgres & Supabase Auth** when `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` are configured (`supabase/migrations/001_initial_schema.sql`, `supabase/seed.sql`).
-  - Runs out-of-the-box with zero external setup using Node 24's built-in `node:sqlite` (`data/liquid-chrome.sqlite`) and HMAC-signed HTTP-only session cookies.
+## Tools & Technologies Used
+
+| Category | Tool / Library | Purpose |
+| --- | --- | --- |
+| **Framework** | Next.js 15 (`App Router`) | Full-stack SSR/SSG pages and serverless API routes |
+| **UI Library** | React 19 | Interactive client state, player UI, and modular components |
+| **Styling** | Tailwind CSS v4 (`@tailwindcss/postcss`) | Utility-first dark chrome design system and responsive layout |
+| **3D Graphics** | Three.js | Custom GLSL liquid-metal ferrofluid background canvas |
+| **Animations** | GSAP | Smooth staggered entrance and UI transitions |
+| **Database & Auth** | Supabase (`@supabase/supabase-js`, `@supabase/ssr`) | Cloud PostgreSQL database and authentication |
+| **Local / Fallback Storage** | Node.js `node:sqlite` + In-Memory Repository | Zero-config local persistence and serverless fallback |
+| **Validation** | Zod | Runtime schema validation for API request payloads |
+| **Icons** | Lucide React | Crisp vector iconography across the interface |
+| **Music & Audio** | YouTube IFrame API & iTunes Search API | Dual-deck equal-power crossfade audio playback and metadata/artwork enrichment |
+| **AI Generation** | Gemini / OpenAI API *(optional)* | Natural-language party arc generation with deterministic NLP fallback |
+| **Deployment** | Vercel | Production hosting and serverless API execution |
+
+---
+
+## Languages Used & Where Each Is Used
+
+### Programming & Styling Languages
+
+| Language | Where It Is Used |
+| --- | --- |
+| **TypeScript (`.ts`, `.tsx`)** | Application logic, React components, App Router pages, API routes (`src/app/**`), database adapters (`src/lib/db/**`), party/recommendation engine (`src/lib/db/party-engine.ts`), audio player engine (`src/lib/client/player-engine.ts`), and authentication/validation |
+| **CSS (`.css`)** | Design tokens, Carbon Noir / Warm Pearl / Lavender-Chrome theme, glassmorphism surfaces, animated conic badges, disc spin, and equalizer keyframes (`src/app/globals.css`) |
+| **SQL (`.sql`)** | Supabase PostgreSQL table schemas, indexes, and initial catalog seed data (`supabase/migrations/001_initial_schema.sql`, `supabase/seed.sql`) |
+| **GLSL (Shaders)** | Custom vertex and fragment shaders for the interactive liquid-metal sphere and iridescence inside `src/components/chrome/LiquidChromeCanvas.tsx` |
+| **JSON** | Project configuration, dependencies, and TypeScript compiler settings (`package.json`, `tsconfig.json`) |
+| **Markdown (`.md`)** | Project documentation (`README.md`) |
+
+### Supported Music Languages & Categories
+
+VYBE ships with multi-language party curation across:
+- **Hindi**, **Punjabi**, **English**, **Marathi**, **Haryanvi**, **Bhojpuri**, **Tamil**, **Telugu**, **Gujarati / Garba**, **Rajasthani**, **Bengali**, **Kannada**, and **Malayalam**
+- Categories and moods can be mixed together in the setup wizard, AI Studio (`/ai`), and Smart Playlists (`/playlists`).
+
+---
+
+## Core Features
+
+- **Autonomous Audio-Only DJ Engine**: Dual-deck equal-power crossfade playback (`Deck A` & `Deck B`) with hook `IN`/`OUT` cutting, animated spinning disc & equalizer visualizers, and mobile single-deck fallback.
+- **Party Room Wizard (`/`)**: Pick categories, refine moods/subtypes, select favorite artists, and choose the energy curve of the night (`Only bangers`, `Warming up`, `Peak`, `Winding down`).
+- **Relatable Next-Track Engine**: Learns from previously played tracks to queue relatable songs next with weighted affinity scoring.
+- **AI Party Architect (`/ai`)**: Describe your vibe in plain English to generate a tailored multi-language energy arc.
+- **Intelligent Playlists (`/playlists`)**: Browse curated and rule-driven smart playlists or build custom rotations filtered by language, energy range, time vibe, and ordering strategy.
+- **Song Lists & Hook Tuning (`/songs`, `/tune`)**: Explore the catalog by category and help crowd-verify song start/end hooks.
+
+---
+
+## Guide: How to Request Songs
+
+If a song you want is missing from a generated set, you can request it directly from the app:
+
+1. Build any party set from the home wizard (`/`) or **AI Studio** (`/ai`).
+2. On the **Tonight's set** review screen, click the **`＋ Missing a song? Request it`** button near the top-right stats bar.
+3. Enter the **song title and artist** (for example: `Tauba Tauba, Karan Aujla`).
+4. Press **Enter** or click **SEND**.
+5. Once submitted, you'll see a confirmation message: *"Got it! Added to our live DJ request queue."*
+
+> Requests are submitted to the `POST /api/requests` endpoint and queued for review so missing tracks can be added to the catalog.
+
+---
 
 ## Local Setup & Running
 
@@ -33,10 +76,15 @@ npm install
 npm run dev
 ```
 
-Visit `http://127.0.0.1:3000` (Admin Console at `http://127.0.0.1:3000/admin`).
+Open `http://localhost:3000` in your browser.
 
-### Connecting Supabase Cloud
+### Optional Environment Variables
 
-1. Create a Supabase project and copy `.env.example` to `.env.local` with your `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY`.
-2. Execute `supabase/migrations/001_initial_schema.sql` and `supabase/seed.sql` in the Supabase SQL Editor.
-3. Enable Google OAuth and Email Auth in Supabase Authentication settings pointing to `/api/auth/callback`.
+Copy `.env.example` to `.env.local` to connect **Supabase Cloud** or optional AI providers:
+
+- `NEXT_PUBLIC_SUPABASE_URL` — Supabase project URL
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY` — Supabase publishable/anon key
+- `SUPABASE_SERVICE_ROLE_KEY` — Supabase service role key (server-side only; never expose publicly)
+- `GEMINI_API_KEY` / `OPENAI_API_KEY` — Optional keys for LLM-powered AI Party generation
+
+When Supabase keys are configured, run `supabase/migrations/001_initial_schema.sql` and `supabase/seed.sql` in the Supabase SQL Editor. Without Supabase keys, the app runs out of the box using the built-in local SQLite / in-memory fallback.

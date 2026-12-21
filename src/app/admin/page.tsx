@@ -111,9 +111,12 @@ export default function AdminDashboardPage() {
 
   // Song Add/Edit modal
   const [editingSong, setEditingSong] = useState<Partial<SongCue> | null>(null);
+  const [autoQuery, setAutoQuery] = useState("");
   const [autoSearching, setAutoSearching] = useState(false);
   const [autoMatches, setAutoMatches] = useState<LiveMusicSearchResult[]>([]);
+  const [autoSearchMsg, setAutoSearchMsg] = useState<string | null>(null);
   const [auditionTrack, setAuditionTrack] = useState<{ ytId: string; title: string; artist: string } | null>(null);
+  const [previewAudioUrl, setPreviewAudioUrl] = useState<string | null>(null);
 
   // Playlist Add/Edit & Song Manager
   const [editingPlId, setEditingPlId] = useState<string | null>(null);
@@ -536,17 +539,58 @@ export default function AdminDashboardPage() {
   };
 
   // Songs CRUD
-  const runLiveMusicLookup = async () => {
-    const q = `${editingSong?.title ?? ""} ${editingSong?.artist ?? ""}`.trim();
-    if (q.length < 2) return;
+  const runLiveMusicLookup = async (overrideQuery?: string) => {
+    const q = (
+      overrideQuery ??
+      autoQuery.trim() ??
+      `${editingSong?.title ?? ""} ${editingSong?.artist ?? ""}`.trim()
+    ).trim();
+    const effectiveQ = q || `${editingSong?.title ?? ""} ${editingSong?.artist ?? ""}`.trim();
+    if (effectiveQ.length < 2) {
+      setAutoSearchMsg("Enter a song name, artist, or paste a YouTube / Spotify / Apple / Deezer link.");
+      return;
+    }
     setAutoSearching(true);
+    setAutoSearchMsg(null);
     try {
-      const res = await fetch(`/api/music/search?q=${encodeURIComponent(q)}&live=1`);
-      const data = (await res.json()) as { combined?: LiveMusicSearchResult[] };
-      setAutoMatches(data.combined ?? []);
+      const res = await fetch(`/api/music/search?q=${encodeURIComponent(effectiveQ)}&live=1`);
+      const data = (await res.json()) as {
+        combined?: LiveMusicSearchResult[];
+        external?: LiveMusicSearchResult[];
+      };
+      const results = data.external?.length ? data.external : data.combined ?? [];
+      setAutoMatches(results);
+      if (!results.length) {
+        setAutoSearchMsg("No matches found across YouTube, Spotify, Apple Music, or Deezer.");
+      }
+    } catch {
+      setAutoSearchMsg("Search failed. Please try again.");
     } finally {
       setAutoSearching(false);
     }
+  };
+
+  const togglePreviewMatch = (m: LiveMusicSearchResult) => {
+    if (m.preview_url) {
+      setAuditionTrack(null);
+      setPreviewAudioUrl((cur) => (cur === m.preview_url ? null : m.preview_url!));
+      return;
+    }
+    const ytId = m.youtube_ids[0];
+    if (ytId) {
+      setPreviewAudioUrl(null);
+      setAuditionTrack((cur) =>
+        cur?.ytId === ytId ? null : { ytId, title: m.title, artist: m.artist },
+      );
+    }
+  };
+
+  const closeSongModal = () => {
+    setEditingSong(null);
+    setAutoMatches([]);
+    setAutoQuery("");
+    setAutoSearchMsg(null);
+    setPreviewAudioUrl(null);
   };
 
   const saveSong = async (e: React.FormEvent) => {
@@ -2490,25 +2534,153 @@ export default function AdminDashboardPage() {
       {editingSong && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-4 backdrop-blur-md"
-          onClick={() => setEditingSong(null)}
+          onClick={closeSongModal}
         >
           <form
             onSubmit={saveSong}
             onClick={(e) => e.stopPropagation()}
             className="chrome-panel lc-scroll max-h-[90dvh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-3xl p-6"
           >
+            {previewAudioUrl && (
+              <audio
+                key={previewAudioUrl}
+                src={previewAudioUrl}
+                autoPlay
+                onEnded={() => setPreviewAudioUrl(null)}
+                className="hidden"
+              />
+            )}
             <div className="flex items-center justify-between">
               <h2 className="font-display text-2xl font-bold text-[#f5f0e8]">
                 {editingSong.song_id ? "Edit Song" : "Add Song to Catalog"}
               </h2>
               <button
                 type="button"
-                onClick={() => setEditingSong(null)}
+                onClick={closeSongModal}
                 className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 text-white/70"
               >
                 ✕
               </button>
             </div>
+
+            <div className="space-y-2 rounded-2xl border border-[#c4b5fd]/30 bg-[#c4b5fd]/[0.06] p-3.5">
+              <p className="font-mono text-[10px] uppercase tracking-wider text-[#ede9fe]">
+                Search Any Platform or Paste Track Link
+              </p>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  value={autoQuery}
+                  onChange={(e) => setAutoQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void runLiveMusicLookup();
+                    }
+                  }}
+                  placeholder="Song name, artist, or YouTube / Spotify / Apple / Deezer URL…"
+                  className="flex-1 rounded-full border border-white/15 bg-black/55 px-4 py-2 text-xs text-white placeholder:text-[#7c7873] focus:border-[#c4b5fd] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => void runLiveMusicLookup()}
+                  disabled={autoSearching}
+                  className="chrome-cta-primary shrink-0 rounded-full px-5 py-2 font-display text-xs font-bold uppercase tracking-wider disabled:opacity-50"
+                >
+                  {autoSearching ? "Searching…" : "🔍 Search All"}
+                </button>
+              </div>
+              <p className="font-mono text-[10px] text-[#a19e99]">
+                Searches YouTube, Apple / iTunes, Deezer, and resolves Spotify / SoundCloud links automatically.
+              </p>
+              {autoSearchMsg && (
+                <p className="text-xs text-amber-300">{autoSearchMsg}</p>
+              )}
+            </div>
+
+            {autoMatches.length > 0 && (
+              <div className="lc-scroll max-h-64 space-y-2 overflow-y-auto rounded-2xl border border-white/15 bg-black/45 p-3">
+                <p className="font-mono text-[10px] uppercase tracking-wider text-[#a19e99]">
+                  {autoMatches.length} result(s) across platforms — play to preview or click Use
+                </p>
+                {autoMatches.map((m) => {
+                  const isPlaying =
+                    (m.preview_url && previewAudioUrl === m.preview_url) ||
+                    (!m.preview_url && m.youtube_ids[0] && auditionTrack?.ytId === m.youtube_ids[0]);
+                  const canPlay = Boolean(m.preview_url || m.youtube_ids[0]);
+                  return (
+                    <div
+                      key={m.song_id}
+                      className="flex items-center gap-3 rounded-xl border border-white/[0.08] bg-black/40 p-2 text-xs"
+                    >
+                      {m.artwork_url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={m.artwork_url}
+                          alt={m.title}
+                          className="h-10 w-10 shrink-0 rounded-lg object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/10 font-mono text-[10px] text-[#a19e99]">
+                          ♪
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-display text-xs font-bold text-[#f5f0e8]">
+                          {m.title}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#a19e99]">
+                          <span className="truncate">{m.artist}</span>
+                          <span>· {fmtTime(m.duration_sec)}</span>
+                          <span className="rounded-full border border-[#c4b5fd]/35 bg-[#c4b5fd]/12 px-2 py-0.5 font-mono text-[9px] text-[#ede9fe]">
+                            {m.platform_label || (m.external ? "Live" : "Catalog")}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {canPlay && (
+                          <button
+                            type="button"
+                            onClick={() => togglePreviewMatch(m)}
+                            className={`rounded-full border px-3 py-1 font-mono text-[10px] transition ${
+                              isPlaying
+                                ? "border-[#c4b5fd] bg-[#c4b5fd] text-[#0a0a0c]"
+                                : "border-[#c4b5fd]/45 text-[#ede9fe] hover:bg-[#c4b5fd]/20"
+                            }`}
+                          >
+                            {isPlaying ? "■ Stop" : "▶ Play"}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingSong({
+                              ...editingSong,
+                              title: m.title,
+                              artist: m.artist,
+                              youtube_ids: m.youtube_ids.length
+                                ? m.youtube_ids
+                                : editingSong.youtube_ids ?? [""],
+                              duration_sec: m.duration_sec,
+                              entry_sec: m.entry_sec,
+                              exit_sec: m.exit_sec,
+                              artwork_url: m.artwork_url,
+                              preview_url: m.preview_url,
+                              language: m.language || editingSong.language || "hindi",
+                            });
+                            if (!m.youtube_ids.length) {
+                              setAutoSearchMsg("Filled metadata & preview. Add a YouTube ID below if needed.");
+                            }
+                          }}
+                          className="chrome-cta-primary rounded-full px-3 py-1 font-mono text-[10px] font-bold uppercase"
+                        >
+                          Use
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="grid gap-3 md:grid-cols-2">
               <input
@@ -2526,46 +2698,6 @@ export default function AdminDashboardPage() {
                 className="rounded-full border border-white/15 bg-black/50 px-5 py-2.5 text-sm text-white"
               />
             </div>
-
-            <button
-              type="button"
-              onClick={() => void runLiveMusicLookup()}
-              disabled={autoSearching}
-              className="rounded-full border border-[#c4b5fd]/50 bg-[#c4b5fd]/12 px-4 py-2 font-mono text-xs text-[#ede9fe]"
-            >
-              {autoSearching ? "Searching…" : "🔍 Auto-Find YouTube Audio ID & Artwork"}
-            </button>
-
-            {autoMatches.length > 0 && (
-              <div className="space-y-1.5 rounded-2xl border border-white/15 bg-black/45 p-3">
-                <p className="font-mono text-[10px] text-[#a19e99]">Select match to auto-fill:</p>
-                {autoMatches.slice(0, 4).map((m) => (
-                  <button
-                    type="button"
-                    key={m.song_id}
-                    onClick={() =>
-                      setEditingSong({
-                        ...editingSong,
-                        title: m.title,
-                        artist: m.artist,
-                        youtube_ids: m.youtube_ids,
-                        duration_sec: m.duration_sec,
-                        entry_sec: m.entry_sec,
-                        exit_sec: m.exit_sec,
-                        artwork_url: m.artwork_url,
-                        preview_url: m.preview_url,
-                      })
-                    }
-                    className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs hover:bg-white/10"
-                  >
-                    <span>
-                      {m.title} — <span className="text-[#a19e99]">{m.artist}</span>
-                    </span>
-                    <span className="font-mono text-[#c4b5fd]">{m.youtube_ids[0]}</span>
-                  </button>
-                ))}
-              </div>
-            )}
 
             <div className="grid gap-3 md:grid-cols-3">
               <label className="text-xs text-[#a19e99]">
