@@ -1,4 +1,5 @@
 import { deterministicHeat } from "@/lib/domain/catalog-meta";
+import { isUnofficialTrackVersion } from "@/lib/domain/track-filter";
 import type { SongCue } from "@/lib/domain/types";
 
 export type PlatformSource =
@@ -348,7 +349,10 @@ async function searchYouTubeLive(query: string, limit = 8): Promise<LiveMusicSea
           /\s*-\s*Topic$/i,
           "",
         );
+        // Restrict slowed, reverb, sped-up, nightcore, 8D, bass-boosted, status clips, etc.
+        if (isUnofficialTrackVersion(rawTitle, owner)) continue;
         const dur = parseDurationText(vr.lengthText?.simpleText);
+        if (dur < 75) continue;
         let title = rawTitle
           .replace(/\((official|music|lyric|audio|video|4k|hd)[^)]*\)/gi, "")
           .replace(/\[(official|music|lyric|audio|video|4k|hd)[^\]]*\]/gi, "")
@@ -477,7 +481,9 @@ export async function searchLiveMusic(
     : ytResultsRaw;
 
   // Enrich YouTube results with iTunes / Deezer high-res artwork & MP3 previewUrl
-  const enrichedYt = ytResults.map((item, idx) => {
+  const enrichedYt = ytResults
+    .filter((item) => !isUnofficialTrackVersion(item.title, item.artist))
+    .map((item, idx) => {
     const itMatch =
       itunesResults.find((it) => titlesMatch(item.title, it.trackName ?? "")) ??
       (idx === 0 ? itunesResults[0] : undefined);
@@ -509,6 +515,7 @@ export async function searchLiveMusic(
 
   for (const it of itunesResults) {
     if (!it.trackName || !it.artistName) continue;
+    if (isUnofficialTrackVersion(it.trackName, it.artistName)) continue;
     const exists = combined.some(
       (c) =>
         titlesMatch(c.title, it.trackName!) &&
@@ -553,6 +560,7 @@ export async function searchLiveMusic(
 
   for (const dz of deezerResults) {
     if (!dz.title || !dz.artist?.name) continue;
+    if (isUnofficialTrackVersion(dz.title, dz.artist.name)) continue;
     const exists = combined.some(
       (c) =>
         titlesMatch(c.title, dz.title!) &&
@@ -593,7 +601,14 @@ export async function searchLiveMusic(
     });
   }
 
-  return combined.slice(0, Math.max(limit, 12));
+  return combined
+    .filter((c) => {
+      if (linkHint?.youtubeResult && c.song_id === linkHint.youtubeResult.song_id) {
+        return true;
+      }
+      return !isUnofficialTrackVersion(c.title, c.artist);
+    })
+    .slice(0, Math.max(limit, 12));
 }
 
 export async function verifyYouTubeVideo(videoId: string): Promise<{

@@ -7,6 +7,7 @@ import {
   occasionOf,
   xmasOf,
 } from "@/lib/domain/catalog-meta";
+import { isUnofficialTrackVersion } from "@/lib/domain/track-filter";
 import type {
   ArtistCount,
   PartyAnswers,
@@ -106,7 +107,12 @@ export function searchSongsInCatalog(
   const tokens = q.split(/\s+/).filter(Boolean);
 
   return songs
-    .filter((s) => s.is_active !== false && s.song_id !== excludeId)
+    .filter(
+      (s) =>
+        s.is_active !== false &&
+        s.song_id !== excludeId &&
+        !isUnofficialTrackVersion(s.title, s.artist),
+    )
     .map((s) => {
       const hay = `${s.title} ${s.artist} ${s.language} ${s.subtype} ${(s.tags ?? []).join(" ")}`.toLowerCase();
       let score = 0;
@@ -510,7 +516,11 @@ export function buildPartySet(
   const rand = seededRand(seed + offset + Math.floor(Math.random() * 997));
 
   const baseActive = allSongs.filter(
-    (s) => s.is_active !== false && !excludeSet.has(s.song_id) && s.youtube_ids.length > 0,
+    (s) =>
+      s.is_active !== false &&
+      !excludeSet.has(s.song_id) &&
+      s.youtube_ids.length > 0 &&
+      !isUnofficialTrackVersion(s.title, s.artist),
   );
 
   // Hard-avoid songs played in the last 24h whenever enough fresh songs exist

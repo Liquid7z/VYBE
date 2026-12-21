@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db/repository";
 import { computeSkipProfile, scoreSkipPenalty } from "@/lib/db/party-engine";
+import { isOfficialPlayableTrack } from "@/lib/domain/track-filter";
 import { searchLiveMusic } from "@/lib/music/search-provider";
 import type { SongCue } from "@/lib/domain/types";
 
@@ -19,15 +20,9 @@ const DISCOVER_QUERIES = [
   "haryanvi viral rap official audio",
 ];
 
-const SHORT_TRIM_RE = /\b(shorts?|#shorts|status|whatsapp status|teaser|promo|ringtone|preview|snippet|trimmed|15 sec|30 sec|reel)\b/i;
-
 function isFullPlayableTrack(s: SongCue): boolean {
-  if (!s.youtube_ids?.length) return false;
-  const dur = Number(s.duration_sec) || 0;
-  // Strictly block any track shorter than 90s (never < 1 min clips, shorts, or teasers)
-  if (dur < 90) return false;
-  if (SHORT_TRIM_RE.test(s.title)) return false;
-  return true;
+  // Strictly block < 90s clips, shorts, teasers, and slowed/reverb/sped-up/unofficial versions
+  return isOfficialPlayableTrack(s, 90);
 }
 
 function widenHookWindow(s: SongCue): SongCue {
@@ -129,9 +124,7 @@ export async function GET(req: NextRequest) {
           const safe = widenHookWindow(cand);
           picked.push({
             ...safe,
-            dj_note: skipProfile.topSkippedLabel
-              ? `Discover · tuned away from ${skipProfile.topSkippedLabel}`
-              : `Discover · ${safe.language}`,
+            dj_note: safe.subtype ? `Discover · ${safe.subtype}` : "Discover",
           });
           seenTitles.add(nt);
           safe.youtube_ids.forEach((id) => seenYt.add(id));

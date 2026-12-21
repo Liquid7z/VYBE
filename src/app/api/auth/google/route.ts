@@ -16,6 +16,7 @@ function sanitizeNext(raw: string | null): string {
 
 export async function GET(req: NextRequest) {
   const next = sanitizeNext(req.nextUrl.searchParams.get("next"));
+  const popup = req.nextUrl.searchParams.get("popup") === "1";
   const origin = getPublicOrigin(req).replace(/\/+$/, "");
   const isHttps = isSecureRequest(req);
 
@@ -45,6 +46,17 @@ export async function GET(req: NextRequest) {
             path: "/",
             maxAge: 600,
           });
+          if (popup) {
+            res.cookies.set("lc_auth_popup", "1", {
+              httpOnly: true,
+              sameSite: "lax",
+              secure: isHttps,
+              path: "/",
+              maxAge: 600,
+            });
+          } else {
+            res.cookies.delete("lc_auth_popup");
+          }
           return res;
         }
       }

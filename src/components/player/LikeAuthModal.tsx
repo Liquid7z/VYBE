@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { GoogleG } from "@/components/party/SetSummary";
 import type { SongCue, UserProfile } from "@/lib/domain/types";
 
 interface LikeAuthModalProps {
@@ -15,21 +16,144 @@ export function LikeAuthModal({ song, onClose, onSuccess }: LikeAuthModalProps) 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [googleEnabled, setGoogleEnabled] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const songRef = useRef<SongCue | null>(song);
+  songRef.current = song;
+  const popupRef = useRef<Window | null>(null);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const stopGoogleWait = () => {
+    if (pollRef.current) {
+      clearInterval(pollRef.current);
+      pollRef.current = null;
+    }
+    setGoogleBusy(false);
+  };
 
   useEffect(() => {
-    if (!song) return;
+    if (!song) {
+      stopGoogleWait();
+      return;
+    }
     setError(null);
     setNotice(null);
+
+    let active = true;
+    fetch("/api/auth/providers", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d: { google?: boolean }) => {
+        if (active) setGoogleEnabled(Boolean(d.google));
+      })
+      .catch(() => {
+        if (active) setGoogleEnabled(false);
+      });
+
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      active = false;
+      window.removeEventListener("keydown", onKey);
+    };
   }, [song, onClose]);
 
+  useEffect(() => {
+    if (!song) return;
+
+    const completeFromSession = async () => {
+      try {
+        const res = await fetch("/api/me", { cache: "no-store" });
+        const data = (await res.json()) as { user?: UserProfile | null };
+        if (data.user && songRef.current) {
+          stopGoogleWait();
+          onSuccess(data.user, songRef.current);
+          return true;
+        }
+      } catch {
+        // ignore transient errors
+      }
+      return false;
+    };
+
+    const onMessage = (ev: MessageEvent) => {
+      if (ev.origin !== window.location.origin) return;
+      const type = (ev.data as { type?: string; error?: string } | null)?.type;
+      if (type === "vybe:auth-success") {
+        void completeFromSession();
+      } else if (type === "vybe:auth-error") {
+        stopGoogleWait();
+        setError(
+          (ev.data as { error?: string })?.error ||
+            "Google sign-in could not be completed. Please try again.",
+        );
+      }
+    };
+
+    const onFocus = () => {
+      if (googleBusy) void completeFromSession();
+    };
+
+    window.addEventListener("message", onMessage);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [song, googleBusy, onSuccess]);
+
+  useEffect(() => {
+    return () => stopGoogleWait();
+  }, []);
+
   if (!song) return null;
+
+  const handleGoogleSignIn = () => {
+    if (googleBusy) return;
+    setError(null);
+    setNotice(null);
+    const width = 500;
+    const height = 640;
+    const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
+    const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
+    const popup = window.open(
+      "/api/auth/google?popup=1&next=/",
+      "vybe_google_auth",
+      `popup=yes,width=${width},height=${height},left=${left},top=${top}`,
+    );
+    if (!popup) {
+      setError("Pop-up blocked by browser. Allow pop-ups or sign in with email below.");
+      return;
+    }
+    popupRef.current = popup;
+    setGoogleBusy(true);
+
+    if (pollRef.current) clearInterval(pollRef.current);
+    pollRef.current = setInterval(async () => {
+      try {
+        const res = await fetch("/api/me", { cache: "no-store" });
+        const data = (await res.json()) as { user?: UserProfile | null };
+        if (data.user && songRef.current) {
+          stopGoogleWait();
+          try {
+            popupRef.current?.close();
+          } catch {
+            // ignore
+          }
+          onSuccess(data.user, songRef.current);
+          return;
+        }
+      } catch {
+        // ignore transient network check
+      }
+      if (popupRef.current?.closed) {
+        stopGoogleWait();
+      }
+    }, 1200);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -136,8 +260,29 @@ export function LikeAuthModal({ song, onClose, onSuccess }: LikeAuthModalProps) 
           </span>
         </div>
 
+        {/* Google OAuth popup (keeps background audio playing uninterrupted) */}
+        {googleEnabled && (
+          <>
+            <button
+              type="button"
+              disabled={googleBusy || busy}
+              onClick={handleGoogleSignIn}
+              className="mt-4 flex h-11 w-full items-center justify-center gap-2.5 rounded-full border border-white/80 bg-[#f5f0e8] font-display text-xs font-bold uppercase tracking-wider text-[#0a0a0c] shadow-[0_6px_24px_rgba(245,240,232,0.16)] transition hover:bg-white active:scale-[0.985] disabled:opacity-60"
+            >
+              <GoogleG className="h-4 w-4" />
+              {googleBusy ? "Waiting for Google…" : "Continue with Google"}
+            </button>
+
+            <div className="my-4 flex items-center gap-3 font-mono text-[10px] uppercase tracking-widest text-[#7c7873]">
+              <div className="h-px flex-1 bg-white/12" />
+              <span>or use email</span>
+              <div className="h-px flex-1 bg-white/12" />
+            </div>
+          </>
+        )}
+
         {/* Mode toggle */}
-        <div className="mt-4 flex gap-1.5 rounded-full border border-[#f5f0e8]/10 bg-black/40 p-1">
+        <div className={`${googleEnabled ? "" : "mt-4"} flex gap-1.5 rounded-full border border-[#f5f0e8]/10 bg-black/40 p-1`}>
           <button
             type="button"
             onClick={() => {
