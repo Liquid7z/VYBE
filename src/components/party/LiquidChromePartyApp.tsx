@@ -130,6 +130,8 @@ export function LiquidChromePartyApp() {
   const moreCursorRef = useRef<string | null>(null);
   const moreBackoffRef = useRef(0);
   const fetchingMoreRef = useRef(false);
+  const discoverModeRef = useRef(false);
+  const discoverSeenIdsRef = useRef<Set<string>>(new Set());
   const cleanupPlaybackRef = useRef<(() => void)[]>([]);
   const playedLogRef = useRef<SavedSongEntry[]>([]);
   const partyStartedAtRef = useRef(0);
@@ -314,9 +316,30 @@ export function LiquidChromePartyApp() {
     const timer = setInterval(() => {
       const eng = engineRef.current;
       const cursor = moreCursorRef.current;
-      if (!eng || !cursor || fetchingMoreRef.current || Date.now() < moreBackoffRef.current) return;
+      if (!eng || fetchingMoreRef.current || Date.now() < moreBackoffRef.current) return;
       if (eng.upcoming().length >= 10) return;
 
+      if (discoverModeRef.current || cursor === "discover") {
+        fetchingMoreRef.current = true;
+        const exclude = [...discoverSeenIdsRef.current].slice(-120).join(",");
+        fetch(`/api/discover?count=16&exclude=${encodeURIComponent(exclude)}`, { cache: "no-store" })
+          .then((r) => r.json())
+          .then((data: { cues?: SongCue[] }) => {
+            const fresh = (data.cues ?? []).filter((c) => !discoverSeenIdsRef.current.has(c.song_id));
+            if (!fresh.length) return;
+            fresh.forEach((c) => discoverSeenIdsRef.current.add(c.song_id));
+            engineRef.current?.append(fresh);
+          })
+          .catch(() => {
+            moreBackoffRef.current = Date.now() + 15000;
+          })
+          .finally(() => {
+            fetchingMoreRef.current = false;
+          });
+        return;
+      }
+
+      if (!cursor) return;
       fetchingMoreRef.current = true;
       fetchMore(cursor)
         .then((res) => {
@@ -354,6 +377,8 @@ export function LiquidChromePartyApp() {
     }
     setAnswers(null);
     setBuildResult(null);
+    discoverModeRef.current = false;
+    discoverSeenIdsRef.current.clear();
     setShaadi({ on: false, occasion: null });
     setChristmas({ on: false, kind: null });
     setFunnelKey((k) => k + 1);
@@ -402,6 +427,46 @@ export function LiquidChromePartyApp() {
     [engineReady, me.user, buildResult?.more, answers],
   );
 
+  const launchDiscover = useCallback(() => {
+    setFunnelErr(null);
+    setStage("building");
+    discoverModeRef.current = true;
+    discoverSeenIdsRef.current.clear();
+    fetch("/api/discover?count=20", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((data: { cues?: SongCue[] }) => {
+        const cues = data.cues ?? [];
+        if (!cues.length) {
+          discoverModeRef.current = false;
+          setFunnelErr("Could not load Discover tracks right now.");
+          setStage("funnel");
+          return;
+        }
+        cues.forEach((c) => discoverSeenIdsRef.current.add(c.song_id));
+        const a: PartyAnswers = {
+          languages: ["hindi", "punjabi", "english"],
+          subtypes: [],
+          time: "peak",
+          crowd: "medium",
+          ai_prompt: "Discover Unlimited Radio",
+        };
+        setAnswers(a);
+        setBuildResult({
+          cues,
+          fillers: [],
+          fillersSet: new Set(),
+          note: "∞ Unlimited Discover · fresh random tracks with zero repeats",
+          more: "discover",
+        });
+        setStage("review");
+      })
+      .catch(() => {
+        discoverModeRef.current = false;
+        setFunnelErr("Couldn't start Discover mode right now.");
+        setStage("funnel");
+      });
+  }, []);
+
   const handleRetune = async (next: PartyAnswers) => {
     const played = new Set(playedLogRef.current.map((s) => s.song_id));
     const res = await fetchSet(next, [...played], moreCursorRef.current);
@@ -436,6 +501,11 @@ export function LiquidChromePartyApp() {
     const params = new URLSearchParams(window.location.search);
 
     const playlistSlug = params.get("playlist");
+    if (params.get("discover") === "1") {
+      window.history.replaceState(null, "", "/");
+      launchDiscover();
+      return;
+    }
     if (playlistSlug) {
       window.history.replaceState(null, "", "/");
       setStage("building");
@@ -600,6 +670,7 @@ export function LiquidChromePartyApp() {
         error={funnelErr}
         me={me}
         onHome={resetHome}
+        onDiscover={launchDiscover}
         onShaadi={handleShaadi}
         onChristmas={handleChristmas}
         onAiGenerated={({ answers: aiAnswers, cues, arc_summary }) => {

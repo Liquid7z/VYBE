@@ -93,6 +93,9 @@ export default function SmartPlaylistsPage() {
             </span>
           </Link>
           <div className="flex items-center gap-1.5 text-xs font-medium text-[#a19e99]">
+            <Link href="/?discover=1" className="rounded-full border border-[#c4b5fd]/30 bg-[#c4b5fd]/10 px-3 py-1.5 font-semibold text-[#ede9fe] transition hover:bg-[#c4b5fd]/20">
+              ∞ Discover
+            </Link>
             <Link href="/ai" className="rounded-full px-3 py-1.5 transition hover:bg-[#f5f0e8]/[0.06] hover:text-white">
               AI Studio
             </Link>

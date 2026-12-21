@@ -211,15 +211,31 @@ export async function POST(req: NextRequest) {
   if (!auth.ok) return auth.response;
 
   try {
-    const body = (await req.json().catch(() => ({}))) as { focus?: string };
+    const body = (await req.json().catch(() => ({}))) as {
+      focus?: string;
+      avoid_duplicates?: boolean;
+      discover_new?: boolean;
+    };
     const focus = body.focus?.trim() ?? "";
+    const avoidDuplicates = body.avoid_duplicates !== false;
 
     const db = await getDb();
-    const [allSongs, events, requests] = await Promise.all([
+    const [allSongs, events, requests, existingPlaylists] = await Promise.all([
       db.listSongs({ includeInactive: false }),
       db.listPlaybackEvents(500),
       db.listSongRequests(),
+      db.listSmartPlaylists(true),
     ]);
+
+    // Track songs already pinned in existing playlists so AI avoids repeating the same songs
+    const usedInOtherPlaylists = new Set<string>();
+    const playlistUsageCount = new Map<string, number>();
+    for (const pl of existingPlaylists) {
+      for (const sid of pl.pinned_song_ids ?? []) {
+        usedInOtherPlaylists.add(sid);
+        playlistUsageCount.set(sid, (playlistUsageCount.get(sid) ?? 0) + 1);
+      }
+    }
 
     const songMap = new Map(allSongs.map((s) => [s.song_id, s]));
     const playCounts = new Map<string, number>();
@@ -261,7 +277,7 @@ export async function POST(req: NextRequest) {
       .split(" ")
       .filter((w) => w.length >= 3);
 
-    // Score catalog songs by VYBE listener plays + skip health + external chart match + focus match
+    // Score catalog songs by VYBE listener plays + skip health + external chart match + focus match + anti-duplicate penalty
     const scored = allSongs
       .map((s) => {
         const plays = playCounts.get(s.song_id) ?? 0;
@@ -275,27 +291,34 @@ export async function POST(req: NextRequest) {
             s.title.toLowerCase().includes(w) ||
             s.artist.toLowerCase().includes(w) ||
             s.language.toLowerCase().includes(w) ||
-            s.subtype.toLowerCase().includes(w),
+            s.subtype.toLowerCase().includes(w) ||
+            (s.tags ?? []).some((t) => t.toLowerCase().includes(w)),
         )
-          ? 18
+          ? 24
           : 0;
-        const langBoost = effectiveTopLangs.includes(s.language) ? 6 : 0;
+        const langBoost = effectiveTopLangs.includes(s.language) ? 5 : 0;
         const eraBoost = s.era === "post2020" ? 5 : 0;
         const energyBoost = Math.max(0, 6 - Math.abs(s.energy - avgEnergy));
+        const dupPenalty = avoidDuplicates ? (playlistUsageCount.get(s.song_id) ?? 0) * 18 : 0;
         const score =
-          plays * 15 -
+          plays * 14 -
           skips * 4 +
           chartBoost +
           focusBoost +
           langBoost +
           eraBoost +
           energyBoost +
-          (s.fame ?? 3) * 2.5;
+          (s.fame ?? 3) * 2.5 -
+          dupPenalty;
         return { song: s, score, plays, chartBoost };
       })
       .sort((a, b) => b.score - a.score);
 
-    const candidates = scored.slice(0, 50).map((x) => x.song);
+    const freshPool = avoidDuplicates
+      ? scored.filter((x) => !usedInOtherPlaylists.has(x.song.song_id))
+      : scored;
+    const candidateSource = freshPool.length >= 12 ? freshPool : scored;
+    const candidates = candidateSource.slice(0, 50).map((x) => x.song);
 
     const topPlayedSummary =
       topPlayedSongs
@@ -308,7 +331,9 @@ export async function POST(req: NextRequest) {
     ].join("; ");
 
     const llmResult = await tryLlmCurate({
-      focus,
+      focus: focus
+        ? `${focus} (IMPORTANT: avoid songs already overused in other playlists)`
+        : "Unique fresh blend of VYBE most-listened songs & global/India trending hits",
       topPlayedSummary,
       topLanguages: effectiveTopLangs,
       avgEnergy,
@@ -316,24 +341,30 @@ export async function POST(req: NextRequest) {
       candidates,
     });
 
-    const selectedIds = (
+    const uniquePick: string[] = [];
+    const rawPicked =
       llmResult?.selected_ids.filter((id) => songMap.has(id)) ??
-      scored.slice(0, 15).map((x) => x.song.song_id)
-    ).slice(0, 20);
+      candidateSource.slice(0, 15).map((x) => x.song.song_id);
+    for (const id of rawPicked) {
+      if (!uniquePick.includes(id)) uniquePick.push(id);
+      if (uniquePick.length >= 16) break;
+    }
+    const selectedIds = uniquePick;
 
+    const freshCount = selectedIds.filter((id) => !usedInOtherPlaylists.has(id)).length;
     const title =
       llmResult?.title ||
-      (focus ? `AI Pulse: ${focus.slice(0, 36)}` : "AI Pulse: VYBE Most Played & Trending");
+      (focus ? `AI Mix: ${focus.slice(0, 38)}` : "AI Pulse: VYBE Fresh & Trending");
     const subtitle =
       llmResult?.subtitle ||
-      `Analyzed ${events.length} VYBE listener events + ${chartHits.length + youtubeTrending.length} live chart/YouTube hits`;
+      `${freshCount}/${selectedIds.length} unique tracks · ${events.length} listener events + ${chartHits.length + youtubeTrending.length} live chart hits`;
     const description =
       llmResult?.description ||
-      `Private AI draft blending top VYBE listener favorites (${effectiveTopLangs.join(", ")}) with live trending songs. Review & publish when ready.`;
+      `Private AI draft blending unique VYBE catalog tracks with live YouTube/streaming trends. Review & publish when ready.`;
 
     const analysisSummary =
       llmResult?.analysis_summary ||
-      `Analyzed ${events.length} playback events across ${allSongs.length} tracks. Top listener categories: ${effectiveTopLangs.join(", ")} (avg energy ${avgEnergy.toFixed(1)}/10). Cross-referenced ${chartHits.length} India/Global streaming chart hits and ${youtubeTrending.length} YouTube trending results.${requests.filter((r) => r.status === "pending").length ? ` (${requests.filter((r) => r.status === "pending").length} pending user request(s) noted.)` : ""}`;
+      `Analyzed ${events.length} playback events across ${allSongs.length} tracks (${freshCount}/${selectedIds.length} tracks are fresh & unused in other playlists). Top listener categories: ${effectiveTopLangs.join(", ")} (avg energy ${avgEnergy.toFixed(1)}/10). Cross-referenced ${chartHits.length} India/Global streaming chart hits and ${youtubeTrending.length} YouTube trending results.${requests.filter((r) => r.status === "pending").length ? ` (${requests.filter((r) => r.status === "pending").length} pending user request(s) noted.)` : ""}`;
 
     // Collect trending external tracks not yet in the VYBE catalog so admin can 1-click import & pin them
     const catalogTitles = new Set(allSongs.map((s) => norm(s.title)));

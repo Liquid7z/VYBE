@@ -40,6 +40,7 @@ interface PartyWizardProps {
   me: { loaded: boolean; enabled: boolean; user: UserProfile | null };
   onDone: (answers: PartyAnswers) => void;
   onAiGenerated: (payload: { answers: PartyAnswers; cues: SongCue[]; arc_summary: string }) => void;
+  onDiscover?: () => void;
   onHome: () => void;
   onShaadi: (on: boolean, occasion: OccasionId | null) => void;
   onChristmas: (on: boolean, kind: XmasKindId | null) => void;
@@ -53,6 +54,7 @@ export function PartyWizard({
   me,
   onDone,
   onAiGenerated,
+  onDiscover,
   onHome,
   onShaadi,
   onChristmas,
@@ -314,6 +316,15 @@ export function PartyWizard({
         </button>
 
         <nav className="hidden items-center gap-1 md:flex">
+          {onDiscover && (
+            <button
+              type="button"
+              onClick={onDiscover}
+              className="rounded-full border border-[#c4b5fd]/35 bg-[#c4b5fd]/12 px-3 py-1.5 text-xs font-semibold text-[#ede9fe] transition hover:bg-[#c4b5fd]/25"
+            >
+              ∞ Discover
+            </button>
+          )}
           {[
             { href: "/ai", label: "AI Studio" },
             { href: "/playlists", label: "Playlists" },
@@ -495,6 +506,15 @@ export function PartyWizard({
             {!shaadiOn ? (
               modeList.length > 0 && (
                 <div className="mx-auto mb-7 flex w-fit flex-wrap items-center justify-center gap-1.5 rounded-full border border-[#f5f0e8]/10 bg-[#121116]/80 p-1.5 backdrop-blur-xl">
+                  {onDiscover && (
+                    <button
+                      type="button"
+                      onClick={onDiscover}
+                      className="rounded-full border border-[#c4b5fd]/40 bg-[#c4b5fd]/15 px-4 py-1.5 text-xs font-semibold text-[#ede9fe] transition hover:bg-[#c4b5fd]/25"
+                    >
+                      ∞ Discover
+                    </button>
+                  )}
                   {modeList.map((m) => {
                     if (m.kind === "link") {
                       return (

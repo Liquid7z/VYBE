@@ -136,6 +136,7 @@ export default function AdminDashboardPage() {
   const [managingPlaylist, setManagingPlaylist] = useState<SmartPlaylist | null>(null);
   const [plSongSearch, setPlSongSearch] = useState("");
   const [aiPlFocus, setAiPlFocus] = useState("");
+  const [aiPlAvoidDups, setAiPlAvoidDups] = useState(true);
   const [aiPlBusy, setAiPlBusy] = useState(false);
   const [aiPlReport, setAiPlReport] = useState<{
     draft: SmartPlaylist;
@@ -2413,11 +2414,43 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
 
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  "Pop Hits",
+                  "Hard Bass & Drops",
+                  "Chill & Lo-Fi",
+                  "Friends & Roadtrip",
+                  "Workout & Gym",
+                  "Retro 90s/2000s",
+                  "Late Night Sad",
+                  "Global Viral",
+                ].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setAiPlFocus(preset)}
+                    className="rounded-full border border-[#f5f0e8]/15 bg-black/35 px-3 py-1 font-mono text-[10px] text-[#d6d0c7] transition hover:border-[#c4b5fd]/55 hover:text-white"
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+
+              <label className="flex items-center gap-2 text-xs text-[#d6d0c7]">
+                <input
+                  type="checkbox"
+                  checked={aiPlAvoidDups}
+                  onChange={(e) => setAiPlAvoidDups(e.target.checked)}
+                  className="h-4 w-4 accent-[#c4b5fd]"
+                />
+                Avoid songs already used in other playlists
+              </label>
+
               <div className="flex flex-col gap-2.5 sm:flex-row">
                 <input
                   value={aiPlFocus}
                   onChange={(e) => setAiPlFocus(e.target.value)}
-                  placeholder="Optional focus (e.g. YouTube & Spotify trending + VYBE most-played late night)"
+                  placeholder="Optional focus (e.g. Pop, Hard Bass, Chill, Friends roadtrip, Gym…)"
                   className="flex-1 rounded-full border border-white/15 bg-black/50 px-5 py-2.5 text-sm text-white placeholder:text-[#7c7873] focus:border-[#c4b5fd] focus:outline-none"
                 />
                 <button
@@ -2429,7 +2462,10 @@ export default function AdminDashboardPage() {
                       const res = await fetch("/api/admin/playlists/ai-draft", {
                         method: "POST",
                         headers: { "content-type": "application/json" },
-                        body: JSON.stringify({ focus: aiPlFocus.trim() }),
+                        body: JSON.stringify({
+                          focus: aiPlFocus.trim(),
+                          avoid_duplicates: aiPlAvoidDups,
+                        }),
                       });
                       const data = (await res.json()) as {
                         ok?: boolean;
