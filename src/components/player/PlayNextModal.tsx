@@ -19,7 +19,7 @@ export function PlayNextModal({ playedIds, liveId, onPick, onClose }: PlayNextMo
   const [searchedQuery, setSearchedQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [requestedFor, setRequestedFor] = useState<string | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [playingId, setPlayingId] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const playedTonight = useMemo(
@@ -69,29 +69,38 @@ export function PlayNextModal({ playedIds, liveId, onPick, onClose }: PlayNextMo
     };
   }, []);
 
-  const togglePreview = (url: string | null | undefined) => {
-    if (!url) return;
-    if (previewUrl === url) {
+  const togglePreview = (item: LiveMusicSearchResult) => {
+    if (!item.preview_url) return;
+    if (playingId === item.song_id) {
       audioRef.current?.pause();
-      setPreviewUrl(null);
+      setPlayingId(null);
       return;
     }
     if (audioRef.current) audioRef.current.pause();
-    const audio = new Audio(url);
+    const audio = new Audio(item.preview_url);
     audio.volume = 0.65;
-    audio.onended = () => setPreviewUrl(null);
+    audio.onended = () => setPlayingId(null);
     audio.play().catch(() => {});
     audioRef.current = audio;
-    setPreviewUrl(url);
+    setPlayingId(item.song_id);
   };
 
-  const handleSelect = async (item: SongCue & { external?: boolean }) => {
+  const handleSelect = async (item: LiveMusicSearchResult | SongCue) => {
     audioRef.current?.pause();
-    if (item.external) {
+    setPlayingId(null);
+    const isExt = "external" in item && Boolean(item.external);
+    if (isExt || (query.trim().length >= 2 && item.youtube_ids?.length)) {
+      const payload = {
+        ...item,
+        platform_label: "platform_label" in item ? item.platform_label : "YouTube",
+        query: query.trim() || null,
+        session_id: sessionId(),
+        from_user_play_next: true,
+      };
       fetch("/api/music/search", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(item),
+        body: JSON.stringify(payload),
       }).catch(() => {});
     }
     onPick(item);
@@ -122,7 +131,7 @@ export function PlayNextModal({ playedIds, liveId, onPick, onClose }: PlayNextMo
                 Play next
               </p>
               <p className="mt-0.5 font-mono text-[10px] uppercase tracking-wider text-[#c4b5fd]/85">
-                Audio-Only Live Search · Catalog + YouTube &amp; iTunes
+                Search YouTube, Spotify/Apple/Deezer Links &amp; Library
               </p>
             </div>
             <button
@@ -137,7 +146,7 @@ export function PlayNextModal({ playedIds, liveId, onPick, onClose }: PlayNextMo
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             autoFocus
-            placeholder="Search any song or artist worldwide…"
+            placeholder="Search YouTube / any song, or paste a YouTube / Spotify link…"
             aria-label="Search songs"
             className="mt-3.5 h-11 w-full rounded-full border border-[#f5f0e8]/15 bg-black/45 px-5 text-sm text-white placeholder:text-[#7c7873] focus:border-[#c4b5fd]/70 focus:outline-none"
           />
@@ -146,65 +155,75 @@ export function PlayNextModal({ playedIds, liveId, onPick, onClose }: PlayNextMo
         <div className="lc-scroll mt-3 min-h-0 flex-1 overflow-y-auto px-3 pb-5 md:px-5">
           {query.trim() ? (
             loading && results.length === 0 ? (
-              <p className="px-4 py-6 text-[#a19e99]">Searching library &amp; audio streams…</p>
+              <p className="px-4 py-6 text-[#a19e99]">Searching YouTube &amp; audio streams…</p>
             ) : results.length > 0 ? (
               <ul className="space-y-1">
-                {results.map((item) => (
-                  <li
-                    key={item.song_id}
-                    className="flex items-center gap-3 rounded-2xl px-3 py-2.5 transition hover:bg-[#f5f0e8]/[0.04]"
-                  >
-                    {item.artwork_url ? (
-                      <img
-                        src={item.artwork_url}
-                        alt=""
-                        className="h-12 w-12 shrink-0 rounded-xl border border-white/15 object-cover"
-                      />
-                    ) : (
-                      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#c4b5fd]/15 font-display text-sm text-[#c4b5fd]">
-                        LC
-                      </div>
-                    )}
-                    <button
-                      onClick={() => void handleSelect(item)}
-                      className="min-w-0 flex-1 text-left"
+                {results.map((item) => {
+                  const canQueue = Boolean(item.youtube_ids?.length);
+                  const isPlaying = playingId === item.song_id;
+                  return (
+                    <li
+                      key={item.song_id}
+                      className="flex items-center gap-3 rounded-2xl px-3 py-2.5 transition hover:bg-[#f5f0e8]/[0.04]"
                     >
-                      <div className="flex items-center gap-2">
-                        <span className="truncate font-display text-sm font-semibold text-[#f5f0e8] sm:text-base">
-                          {item.title}
-                        </span>
-                        {item.external ? (
-                          <span className="shrink-0 rounded-full border border-[#c4b5fd]/35 bg-[#c4b5fd]/12 px-2 py-0.5 font-mono text-[9px] uppercase text-[#ede9fe]">
-                            LIVE
+                      {item.artwork_url ? (
+                        <img
+                          src={item.artwork_url}
+                          alt=""
+                          className="h-12 w-12 shrink-0 rounded-xl border border-white/15 object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#c4b5fd]/15 font-display text-sm text-[#c4b5fd]">
+                          ♪
+                        </div>
+                      )}
+                      <button
+                        disabled={!canQueue}
+                        onClick={() => canQueue && void handleSelect(item)}
+                        className="min-w-0 flex-1 text-left disabled:opacity-60"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="truncate font-display text-sm font-semibold text-[#f5f0e8] sm:text-base">
+                            {item.title}
                           </span>
-                        ) : (
-                          <span className="shrink-0 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-2 py-0.5 font-mono text-[9px] uppercase text-emerald-300">
-                            HOOKED
+                          <span
+                            className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[9px] uppercase ${
+                              item.external
+                                ? "border-[#c4b5fd]/35 bg-[#c4b5fd]/12 text-[#ede9fe]"
+                                : "border-emerald-400/30 bg-emerald-400/10 text-emerald-300"
+                            }`}
+                          >
+                            {item.external ? item.platform_label || "YouTube" : "Library"}
                           </span>
-                        )}
-                      </div>
-                      <div className="truncate text-xs text-[#a19e99]">
-                        {item.artist}
-                      </div>
-                    </button>
-                    {item.preview_url && (
+                        </div>
+                        <div className="truncate text-xs text-[#a19e99]">
+                          {item.artist}
+                        </div>
+                      </button>
+                      {item.preview_url && (
+                        <button
+                          type="button"
+                          onClick={() => togglePreview(item)}
+                          className={`shrink-0 rounded-full border px-3 py-1.5 font-mono text-[10px] transition ${
+                            isPlaying
+                              ? "border-[#c4b5fd] bg-[#c4b5fd] text-[#0a0a0c]"
+                              : "border-[#f5f0e8]/15 bg-[#f5f0e8]/[0.04] text-[#f5f0e8] hover:border-[#c4b5fd]/50"
+                          }`}
+                        >
+                          {isPlaying ? "STOP" : "▶"}
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={() => togglePreview(item.preview_url)}
-                        className="shrink-0 rounded-full border border-[#f5f0e8]/15 bg-[#f5f0e8]/[0.04] px-3 py-1.5 font-mono text-[10px] text-[#f5f0e8] hover:border-[#c4b5fd]/50"
+                        disabled={!canQueue}
+                        onClick={() => void handleSelect(item)}
+                        className="shrink-0 rounded-full border border-[#c4b5fd]/40 bg-[#c4b5fd]/14 px-3.5 py-1.5 font-mono text-[11px] font-semibold text-[#ede9fe] transition hover:bg-[#f5f0e8] hover:text-[#0a0a0c] disabled:opacity-35"
                       >
-                        {previewUrl === item.preview_url ? "STOP" : "30S"}
+                        {canQueue ? "PLAY NEXT" : "NO AUDIO"}
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => void handleSelect(item)}
-                      className="shrink-0 rounded-full border border-[#c4b5fd]/40 bg-[#c4b5fd]/14 px-3.5 py-1.5 font-mono text-[11px] font-semibold text-[#ede9fe] transition hover:bg-[#f5f0e8] hover:text-[#0a0a0c]"
-                    >
-                      PLAY NEXT
-                    </button>
-                  </li>
-                ))}
+                    </li>
+                  );
+                })}
               </ul>
             ) : requestedFor === query.trim() ? (
               <p className="px-3 py-6 text-[var(--color-lime)]">
@@ -251,7 +270,7 @@ export function PlayNextModal({ playedIds, liveId, onPick, onClose }: PlayNextMo
             </>
           ) : (
             <p className="px-3 py-6 text-white/50">
-              Search any song in our library or live across YouTube &amp; iTunes to cue it next.
+              Search any YouTube song, paste a Spotify/YouTube link, or pick from the catalog to queue next.
             </p>
           )}
         </div>

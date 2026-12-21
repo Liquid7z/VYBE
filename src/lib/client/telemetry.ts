@@ -5,13 +5,24 @@ import { INSTANT_LEARN_LANGUAGES } from "@/lib/domain/catalog-meta";
 export const FROM_PARAM = "lc_from";
 export const SHOW_PLAYER_TILE = false;
 const RECENT_PLAYED_KEY = "lc.recentPlayed";
+const RECENT_PLAYED_V2_KEY = "lc.recentPlayedV2";
+const RECENT_TTL_MS = 24 * 60 * 60 * 1000; // 24h anti-repeat window
+const SKIP_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7-day skip preference window
 
 export function recordRecentlyPlayed(song: { song_id: string }): void {
   if (!song?.song_id) return;
   try {
-    const raw = JSON.parse(localStorage.getItem(RECENT_PLAYED_KEY) ?? "[]") as string[];
-    const next = [song.song_id, ...raw.filter((id) => id !== song.song_id)].slice(0, 60);
-    localStorage.setItem(RECENT_PLAYED_KEY, JSON.stringify(next));
+    const now = Date.now();
+    const rawV2 = JSON.parse(localStorage.getItem(RECENT_PLAYED_V2_KEY) ?? "[]") as {
+      id: string;
+      at: number;
+    }[];
+    const freshV2 = (Array.isArray(rawV2) ? rawV2 : []).filter(
+      (x) => x?.id && typeof x.at === "number" && now - x.at < RECENT_TTL_MS && x.id !== song.song_id,
+    );
+    const nextV2 = [{ id: song.song_id, at: now }, ...freshV2].slice(0, 150);
+    localStorage.setItem(RECENT_PLAYED_V2_KEY, JSON.stringify(nextV2));
+    localStorage.setItem(RECENT_PLAYED_KEY, JSON.stringify(nextV2.map((x) => x.id).slice(0, 120)));
   } catch {
     // ignore
   }
@@ -19,9 +30,42 @@ export function recordRecentlyPlayed(song: { song_id: string }): void {
 
 export function getRecentlyPlayedIds(): string[] {
   try {
+    const now = Date.now();
+    const rawV2 = JSON.parse(localStorage.getItem(RECENT_PLAYED_V2_KEY) ?? "[]") as unknown;
+    if (Array.isArray(rawV2) && rawV2.length) {
+      const ids = rawV2
+        .filter(
+          (x): x is { id: string; at: number } =>
+            Boolean(x && typeof x === "object" && "id" in x && "at" in x && typeof (x as { at: unknown }).at === "number" && now - (x as { at: number }).at < RECENT_TTL_MS),
+        )
+        .map((x) => x.id);
+      if (ids.length) return [...new Set(ids)].slice(0, 120);
+    }
     const raw = JSON.parse(localStorage.getItem(RECENT_PLAYED_KEY) ?? "[]") as unknown;
     if (!Array.isArray(raw)) return [];
-    return raw.filter((id): id is string => typeof id === "string").slice(0, 30);
+    return raw.filter((id): id is string => typeof id === "string").slice(0, 120);
+  } catch {
+    return [];
+  }
+}
+
+export function getRecentlySkippedIds(): string[] {
+  try {
+    const now = Date.now();
+    const raw = JSON.parse(localStorage.getItem("lc.skips") ?? "[]") as unknown;
+    if (!Array.isArray(raw)) return [];
+    const ids = raw
+      .filter((x): x is { song_id: string; ts?: string } => {
+        if (!x || typeof x !== "object" || !("song_id" in x)) return false;
+        const ts = (x as { ts?: string }).ts;
+        if (ts) {
+          const parsed = Date.parse(ts);
+          if (Number.isFinite(parsed) && now - parsed > SKIP_TTL_MS) return false;
+        }
+        return true;
+      })
+      .map((x) => x.song_id);
+    return [...new Set(ids)].slice(0, 100);
   } catch {
     return [];
   }

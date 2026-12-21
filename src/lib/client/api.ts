@@ -14,7 +14,7 @@ import type {
 } from "@/lib/domain/types";
 import type { LiveMusicSearchResult } from "@/lib/music/search-provider";
 import type { AiPartyGenerationResult } from "@/lib/ai/party-architect";
-import { getRecentlyPlayedIds, savePass, sessionId } from "./telemetry";
+import { getRecentlyPlayedIds, getRecentlySkippedIds, savePass, sessionId } from "./telemetry";
 
 export const REPLAY_STORAGE_KEY = "lc.replay";
 const PENDING_SET_KEY = "lc.pendingSet";
@@ -71,11 +71,13 @@ export async function fetchSet(
   from: string | null = null,
 ): Promise<SetBuildResponse & { fillersSet: Set<string> }> {
   const recentPlayed = getRecentlyPlayedIds();
+  const skippedIds = getRecentlySkippedIds();
   const data = (await postSet({
     answers,
     exclude,
     from,
     recentPlayed,
+    skippedIds,
     session: sessionId(),
   })) as SetBuildResponse;
   if (data.pass) savePass(data.pass);
@@ -91,6 +93,7 @@ export async function fetchMore(more: string): Promise<{ cues: SongCue[]; more: 
     more,
     have: [...cueCache.keys()].slice(-2000),
     recentPlayed: getRecentlyPlayedIds(),
+    skippedIds: getRecentlySkippedIds(),
     session: sessionId(),
   })) as { cues?: SongCue[]; more: string | null };
   return {

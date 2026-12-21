@@ -26,6 +26,8 @@ import {
 import { PlayerEngine, type EngineEvent, type EngineState } from "@/lib/client/player-engine";
 import {
   captureSource,
+  getRecentlyPlayedIds,
+  getRecentlySkippedIds,
   isIOS,
   keepAwake,
   logJump,
@@ -442,8 +444,9 @@ export function LiquidChromePartyApp() {
 
       if (discoverModeRef.current || cursor === "discover") {
         fetchingMoreRef.current = true;
-        const exclude = [...discoverSeenIdsRef.current].slice(-120).join(",");
-        fetch(`/api/discover?count=16&exclude=${encodeURIComponent(exclude)}`, { cache: "no-store" })
+        const exclude = [...new Set([...discoverSeenIdsRef.current, ...getRecentlyPlayedIds()])].slice(-140).join(",");
+        const skipped = getRecentlySkippedIds().slice(0, 60).join(",");
+        fetch(`/api/discover?count=16&exclude=${encodeURIComponent(exclude)}&skipped=${encodeURIComponent(skipped)}`, { cache: "no-store" })
           .then((r) => r.json())
           .then((data: { cues?: SongCue[] }) => {
             const fresh = (data.cues ?? []).filter((c) => !discoverSeenIdsRef.current.has(c.song_id));
@@ -553,7 +556,13 @@ export function LiquidChromePartyApp() {
     setStage("building");
     discoverModeRef.current = true;
     discoverSeenIdsRef.current.clear();
-    fetch(`/api/discover?count=20&fresh=1&t=${Date.now()}`, { cache: "no-store" })
+    const recent = getRecentlyPlayedIds().slice(0, 100);
+    const skipped = getRecentlySkippedIds().slice(0, 60);
+    recent.forEach((id) => discoverSeenIdsRef.current.add(id));
+    fetch(
+      `/api/discover?count=20&fresh=1&exclude=${encodeURIComponent(recent.join(","))}&skipped=${encodeURIComponent(skipped.join(","))}&t=${Date.now()}`,
+      { cache: "no-store" },
+    )
       .then((r) => r.json())
       .then((data: { cues?: SongCue[] }) => {
         const cues = data.cues ?? [];
@@ -667,7 +676,12 @@ export function LiquidChromePartyApp() {
     if (playlistSlug) {
       window.history.replaceState(null, "", "/");
       setStage("building");
-      fetch(`/api/playlists?slug=${encodeURIComponent(playlistSlug)}`)
+      const recent = getRecentlyPlayedIds().slice(0, 100).join(",");
+      const skipped = getRecentlySkippedIds().slice(0, 60).join(",");
+      fetch(
+        `/api/playlists?slug=${encodeURIComponent(playlistSlug)}&recent=${encodeURIComponent(recent)}&skipped=${encodeURIComponent(skipped)}&t=${Date.now()}`,
+        { cache: "no-store" },
+      )
         .then((r) => r.json())
         .then((data: { playlist?: { title: string; rules?: { languages?: string[]; subtypes?: string[]; time?: TimeVibe; crowd?: CrowdSize } }; cues?: SongCue[] }) => {
           if (!data.cues?.length) return setStage("funnel");

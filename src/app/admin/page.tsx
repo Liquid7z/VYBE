@@ -31,8 +31,22 @@ type AdminTab =
   | "songs"
   | "tuning"
   | "requests"
+  | "searches"
   | "playlists"
   | "users";
+
+interface AdminUserSearchItem {
+  song_id: string;
+  title: string;
+  artist: string;
+  youtube_id: string;
+  artwork_url?: string | null;
+  platform_label?: string | null;
+  query?: string | null;
+  session_id?: string | null;
+  count: number;
+  last_queued_at: string;
+}
 
 function relativeTime(iso?: string | null): string {
   if (!iso) return "Never";
@@ -73,6 +87,7 @@ export default function AdminDashboardPage() {
   const [consensus, setConsensus] = useState<TuneConsensusItem[]>([]);
   const [unsureSongs, setUnsureSongs] = useState<SongCue[]>([]);
   const [requests, setRequests] = useState<SongRequestRecord[]>([]);
+  const [userSearches, setUserSearches] = useState<AdminUserSearchItem[]>([]);
   const [playlists, setPlaylists] = useState<SmartPlaylist[]>([]);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [activeSessions, setActiveSessions] = useState<ActiveSessionRecord[]>([]);
@@ -291,6 +306,14 @@ export default function AdminDashboardPage() {
     }
   }, []);
 
+  const loadUserSearches = useCallback(async () => {
+    const res = await fetch("/api/admin/user-searches", { cache: "no-store" });
+    if (res.ok) {
+      const data = (await res.json()) as { searches?: AdminUserSearchItem[] };
+      setUserSearches(data.searches ?? []);
+    }
+  }, []);
+
   useEffect(() => {
     void loadOverview().then((ok) => {
       if (ok) {
@@ -301,12 +324,13 @@ export default function AdminDashboardPage() {
           loadAllSongs(),
           loadTuning(),
           loadRequests(),
+          loadUserSearches(),
           loadPlaylists(),
           loadUsers(),
         ]);
       }
     });
-  }, [loadOverview, loadPartyModes, loadCategories, loadSongs, loadAllSongs, loadTuning, loadRequests, loadPlaylists, loadUsers]);
+  }, [loadOverview, loadPartyModes, loadCategories, loadSongs, loadAllSongs, loadTuning, loadRequests, loadUserSearches, loadPlaylists, loadUsers]);
 
   useEffect(() => {
     if (authState === "ready") void loadSongs();
@@ -1205,6 +1229,7 @@ export default function AdminDashboardPage() {
               { id: "users", label: `Active Users (${userMetrics.onlineUsersCount + userMetrics.onlineSessionsCount})` },
               { id: "tuning", label: `Hook Tuning (${consensus.length})` },
               { id: "requests", label: `Requests (${stats?.pendingRequests ?? 0})` },
+              { id: "searches", label: `User Searches (${userSearches.length})` },
               { id: "playlists", label: `Playlists (${playlists.length})` },
             ] as const
           ).map((t) => (
@@ -2419,6 +2444,137 @@ export default function AdminDashboardPage() {
                 </div>
               ))}
             </div>
+          </div>
+        )}
+
+        {/* TAB: USER SEARCHED SONGS (FROM PLAY NEXT) */}
+        {tab === "searches" && (
+          <div className="chrome-panel mt-7 rounded-3xl p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-2xl font-bold text-[#f5f0e8]">
+                  User Searched &amp; Queued Music ({userSearches.length})
+                </h2>
+                <p className="mt-1 text-xs text-[#a19e99]">
+                  Every YouTube / streaming song listeners search and queue through &ldquo;Play Next&rdquo; is saved here automatically so you can preview, organize into playlists, or remove it.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadUserSearches()}
+                className="rounded-full border border-white/20 px-4 py-1.5 font-mono text-xs text-[#d6d0c7] hover:text-white"
+              >
+                ↻ Refresh
+              </button>
+            </div>
+
+            {userSearches.length === 0 ? (
+              <p className="mt-6 text-sm text-[#a19e99]">
+                No user-searched Play Next tracks recorded yet.
+              </p>
+            ) : (
+              <div className="mt-5 space-y-2.5">
+                {userSearches.map((item) => (
+                  <div
+                    key={item.song_id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/35 p-3.5"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      {item.artwork_url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={item.artwork_url}
+                          alt={item.title}
+                          className="h-11 w-11 shrink-0 rounded-xl object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/10 font-mono text-xs text-[#c4b5fd]">
+                          ♪
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="truncate font-display text-sm font-bold text-[#f5f0e8]">
+                            {item.title}
+                          </span>
+                          <span className="rounded-full border border-[#c4b5fd]/35 bg-[#c4b5fd]/12 px-2 py-0.5 font-mono text-[9px] uppercase text-[#ede9fe]">
+                            {item.platform_label || "YouTube"}
+                          </span>
+                          <span className="rounded-full bg-white/10 px-2 py-0.5 font-mono text-[9px] text-[#d6d0c7]">
+                            {item.count}× queued
+                          </span>
+                        </div>
+                        <p className="mt-0.5 truncate font-mono text-[11px] text-[#a19e99]">
+                          {item.artist} · {item.youtube_id}
+                          {item.query ? ` · query: "${item.query}"` : ""} · {relativeTime(item.last_queued_at)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAuditionTrack({
+                            ytId: item.youtube_id,
+                            title: item.title,
+                            artist: item.artist,
+                          })
+                        }
+                        className="rounded-full border border-[#c4b5fd]/40 px-3 py-1 text-[11px] text-[#ede9fe] hover:bg-[#c4b5fd]/20"
+                      >
+                        ▶ Audio
+                      </button>
+                      {playlists.length > 0 && (
+                        <select
+                          aria-label={`Add ${item.title} to playlist`}
+                          defaultValue=""
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            e.target.value = "";
+                            if (val) {
+                              void fetch("/api/admin/playlists", {
+                                method: "PATCH",
+                                headers: { "content-type": "application/json" },
+                                body: JSON.stringify({ id: val, add_song_id: item.song_id }),
+                              }).then(async (r) => {
+                                if (r.ok) {
+                                  const plName = playlists.find((p) => p.id === val)?.title ?? "playlist";
+                                  notify(`Added "${item.title}" to "${plName}"`);
+                                  await loadPlaylists();
+                                }
+                              });
+                            }
+                          }}
+                          className="rounded-full border border-[#c4b5fd]/35 bg-black/60 px-2.5 py-1 text-[11px] text-[#ede9fe]"
+                        >
+                          <option value="">＋ Playlist</option>
+                          {playlists.map((pl) => (
+                            <option key={pl.id} value={pl.id}>
+                              {pl.title}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await fetch(
+                            `/api/admin/user-searches?song_id=${encodeURIComponent(item.song_id)}`,
+                            { method: "DELETE" },
+                          );
+                          notify(`Removed "${item.title}" from user searches log`);
+                          await loadUserSearches();
+                        }}
+                        className="rounded-full border border-rose-500/40 px-3 py-1 text-[11px] text-rose-300 hover:bg-rose-500/20"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 

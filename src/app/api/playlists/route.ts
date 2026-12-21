@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getActiveSessionIdentity } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/repository";
-import { resolveSmartPlaylistSongs } from "@/lib/db/party-engine";
+import { resolveSmartPlaylistSongs, computeSkipProfile, scoreSkipPenalty } from "@/lib/db/party-engine";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +26,39 @@ export async function GET(req: NextRequest) {
     if (!pl) {
       return NextResponse.json({ error: "Playlist not found" }, { status: 404 });
     }
-    const cues = resolveSmartPlaylistSongs(allSongs, pl, playCounts);
+    const recentSet = new Set(
+      (req.nextUrl.searchParams.get("recent") ?? "")
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean),
+    );
+    const skippedIds = (req.nextUrl.searchParams.get("skipped") ?? "")
+      .split(",")
+      .map((x) => x.trim())
+      .filter(Boolean);
+    const skipProfile = computeSkipProfile(allSongs, skippedIds);
+    const baseCues = resolveSmartPlaylistSongs(allSongs, pl, playCounts);
+
+    // Every time user opens/logs in: adapt playlist order by skip-analysis taste
+    // and push already-played songs to the back so fresh songs play first.
+    const cues =
+      recentSet.size > 0 || skipProfile.hasSkips
+        ? baseCues
+            .map((c) => {
+              const playedPen = recentSet.has(c.song_id) ? 1000 : 0;
+              const skipPen = scoreSkipPenalty(c, skipProfile);
+              return {
+                cue:
+                  skipProfile.topSkippedLabel && !playedPen && skipPen === 0
+                    ? { ...c, dj_note: c.dj_note || `Matched to your taste` }
+                    : c,
+                sortScore: playedPen + skipPen - Math.random() * 6,
+              };
+            })
+            .sort((a, b) => a.sortScore - b.sortScore)
+            .map((x) => x.cue)
+        : baseCues;
+
     return NextResponse.json(
       { playlist: { ...pl, song_count: cues.length }, cues },
       { headers: { "Cache-Control": "no-store, max-age=0" } },

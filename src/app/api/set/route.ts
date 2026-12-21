@@ -133,12 +133,22 @@ export async function POST(req: NextRequest) {
         ? body.have.filter((x): x is string => typeof x === "string")
         : [];
       const clientRecent = Array.isArray(body.recentPlayed)
-        ? body.recentPlayed.filter((x): x is string => typeof x === "string").slice(0, 30)
+        ? body.recentPlayed.filter((x): x is string => typeof x === "string").slice(0, 120)
+        : [];
+      const clientSkipped = Array.isArray(body.skippedIds)
+        ? body.skippedIds.filter((x): x is string => typeof x === "string").slice(0, 100)
         : [];
       const sessionKey = typeof body.session === "string" ? body.session : "anon";
-      const serverRecent = await db.getRecentPlayedSongIds(sessionKey, 20).catch(() => []);
-      const recentIds = [...new Set([...clientRecent, ...serverRecent])].slice(0, 30);
-      const res = buildPartySet(allSongs, parsed.a, have, body.more, recentIds);
+      const [serverRecent, recentEvents] = await Promise.all([
+        db.getRecentPlayedSongIds(sessionKey, 60).catch(() => []),
+        db.listPlaybackEvents(250).catch(() => []),
+      ]);
+      const serverSkipped = recentEvents
+        .filter((e) => e.type === "skip" && e.song_id && (e.session_id === sessionKey || sessionKey === "anon"))
+        .map((e) => e.song_id!);
+      const recentIds = [...new Set([...clientRecent, ...serverRecent])].slice(0, 120);
+      const skippedIds = [...new Set([...clientSkipped, ...serverSkipped])].slice(0, 100);
+      const res = buildPartySet(allSongs, parsed.a, have, body.more, recentIds, skippedIds);
       return NextResponse.json({ cues: res.cues, more: res.more });
     }
 
@@ -153,12 +163,22 @@ export async function POST(req: NextRequest) {
         : [];
       const from = typeof body.from === "string" ? body.from : null;
       const clientRecent = Array.isArray(body.recentPlayed)
-        ? body.recentPlayed.filter((x): x is string => typeof x === "string").slice(0, 30)
+        ? body.recentPlayed.filter((x): x is string => typeof x === "string").slice(0, 120)
+        : [];
+      const clientSkipped = Array.isArray(body.skippedIds)
+        ? body.skippedIds.filter((x): x is string => typeof x === "string").slice(0, 100)
         : [];
       const sessionKey = typeof body.session === "string" ? body.session : "anon";
-      const serverRecent = await db.getRecentPlayedSongIds(sessionKey, 20).catch(() => []);
-      const recentIds = [...new Set([...clientRecent, ...serverRecent, ...(parsed.data.recent_played ?? [])])].slice(0, 30);
-      const result = buildPartySet(allSongs, parsed.data as PartyAnswers, exclude, from, recentIds);
+      const [serverRecent, recentEvents] = await Promise.all([
+        db.getRecentPlayedSongIds(sessionKey, 60).catch(() => []),
+        db.listPlaybackEvents(250).catch(() => []),
+      ]);
+      const serverSkipped = recentEvents
+        .filter((e) => e.type === "skip" && e.song_id && (e.session_id === sessionKey || sessionKey === "anon"))
+        .map((e) => e.song_id!);
+      const recentIds = [...new Set([...clientRecent, ...serverRecent, ...(parsed.data.recent_played ?? [])])].slice(0, 120);
+      const skippedIds = [...new Set([...clientSkipped, ...serverSkipped])].slice(0, 100);
+      const result = buildPartySet(allSongs, parsed.data as PartyAnswers, exclude, from, recentIds, skippedIds);
       return NextResponse.json(result);
     }
 
