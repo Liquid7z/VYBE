@@ -539,6 +539,23 @@ export function resolveSmartPlaylistSongs(
     .filter((s): s is SongCue => Boolean(s && s.is_active !== false));
   const pinnedIds = new Set(pinned.map((s) => s.song_id));
 
+  const hasRuleFilters = Boolean(
+    rules.languages?.length ||
+      rules.subtypes?.length ||
+      rules.tags?.length ||
+      rules.energy_min !== undefined ||
+      rules.energy_max !== undefined ||
+      rules.era,
+  );
+
+  // Curated playlists only return pinned songs unless seeded with explicit rule filters and 0 pins
+  if (playlist.mode === "curated" && (pinned.length > 0 || !hasRuleFilters)) {
+    return pinned.map(withHeat);
+  }
+  if (!hasRuleFilters) {
+    return pinned.map(withHeat);
+  }
+
   let matched = allSongs.filter((s) => {
     if (s.is_active === false || pinnedIds.has(s.song_id)) return false;
     if (rules.languages?.length && !rules.languages.includes(s.language)) return false;

@@ -132,11 +132,18 @@ async function resolveExternalLink(rawUrl: string): Promise<{
   if (ytId) {
     const info = await verifyYouTubeVideo(ytId);
     const rawTitle = info.title ?? `YouTube Track (${ytId})`;
-    const cleanTitle = rawTitle
+    let cleanTitle = rawTitle
       .replace(/\((official|music|lyric|audio|video|4k|hd)[^)]*\)/gi, "")
       .replace(/\[(official|music|lyric|audio|video|4k|hd)[^\]]*\]/gi, "")
       .trim();
-    const owner = (info.author_name ?? "Artist").replace(/\s*-\s*Topic$/i, "").trim();
+    let owner = (info.author_name ?? "Artist").replace(/\s*-\s*Topic$/i, "").trim();
+    if (cleanTitle.includes(" - ")) {
+      const [left, ...rest] = cleanTitle.split(" - ");
+      if (left && rest.length) {
+        owner = left.trim();
+        cleanTitle = rest.join(" - ").trim();
+      }
+    }
     const { entry, exit } = inferHookWindow(210);
     const sid = `${slugify(cleanTitle || ytId)}-${ytId}`;
     const lang = inferLanguageFromText(`${rawTitle} ${owner}`);

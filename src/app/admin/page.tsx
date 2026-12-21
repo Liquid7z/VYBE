@@ -117,13 +117,17 @@ export default function AdminDashboardPage() {
   const [autoSearchMsg, setAutoSearchMsg] = useState<string | null>(null);
   const [auditionTrack, setAuditionTrack] = useState<{ ytId: string; title: string; artist: string } | null>(null);
   const [previewAudioUrl, setPreviewAudioUrl] = useState<string | null>(null);
+  const [playingMatchId, setPlayingMatchId] = useState<string | null>(null);
+  const [customCatOpen, setCustomCatOpen] = useState(false);
+  const [customCatName, setCustomCatName] = useState("");
+  const [targetPlaylistId, setTargetPlaylistId] = useState("");
 
   // Playlist Add/Edit & Song Manager
   const [editingPlId, setEditingPlId] = useState<string | null>(null);
   const [newPlTitle, setNewPlTitle] = useState("");
   const [newPlSub, setNewPlSub] = useState("");
   const [newPlDesc, setNewPlDesc] = useState("");
-  const [newPlMode, setNewPlMode] = useState<"smart" | "curated" | "ai">("smart");
+  const [newPlMode, setNewPlMode] = useState<"smart" | "curated" | "ai">("curated");
   const [newPlAccent, setNewPlAccent] = useState("#c4b5fd");
   const [newPlLangs, setNewPlLangs] = useState<string[]>(["hindi", "punjabi"]);
   const [newPlEnergyMin, setNewPlEnergyMin] = useState(6);
@@ -571,17 +575,30 @@ export default function AdminDashboardPage() {
   };
 
   const togglePreviewMatch = (m: LiveMusicSearchResult) => {
-    if (m.preview_url) {
+    if (playingMatchId === m.song_id) {
+      setPlayingMatchId(null);
+      setPreviewAudioUrl(null);
       setAuditionTrack(null);
-      setPreviewAudioUrl((cur) => (cur === m.preview_url ? null : m.preview_url!));
       return;
     }
     const ytId = m.youtube_ids[0];
+    const preferYt = Boolean(ytId && m.platform !== "itunes" && m.platform !== "deezer");
+    if (preferYt && ytId) {
+      setPreviewAudioUrl(null);
+      setAuditionTrack({ ytId, title: m.title, artist: m.artist });
+      setPlayingMatchId(m.song_id);
+      return;
+    }
+    if (m.preview_url) {
+      setAuditionTrack(null);
+      setPreviewAudioUrl(m.preview_url);
+      setPlayingMatchId(m.song_id);
+      return;
+    }
     if (ytId) {
       setPreviewAudioUrl(null);
-      setAuditionTrack((cur) =>
-        cur?.ytId === ytId ? null : { ytId, title: m.title, artist: m.artist },
-      );
+      setAuditionTrack({ ytId, title: m.title, artist: m.artist });
+      setPlayingMatchId(m.song_id);
     }
   };
 
@@ -591,14 +608,72 @@ export default function AdminDashboardPage() {
     setAutoQuery("");
     setAutoSearchMsg(null);
     setPreviewAudioUrl(null);
+    setAuditionTrack(null);
+    setPlayingMatchId(null);
+    setCustomCatOpen(false);
+    setCustomCatName("");
+    setTargetPlaylistId("");
   };
 
-  const saveSong = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingSong?.title || !editingSong?.artist) return;
+  const ensureCategoryAndSubtype = async (rawCategory: string, rawSubtype: string): Promise<{ language: string; subtype: string }> => {
+    const cleanSubLabel = rawSubtype.trim() || "party";
+    const cleanSubId =
+      cleanSubLabel
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "") || "party";
+
+    if (customCatOpen && customCatName.trim()) {
+      const catLabelTrim = customCatName.trim();
+      const res = await fetch("/api/admin/categories", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          label: catLabelTrim,
+          description: "Custom admin category",
+          accent: "#c4b5fd",
+          subtypes: [{ id: cleanSubId, label: cleanSubLabel }],
+          is_active: true,
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { category?: CategoryRecord };
+        if (data.category) {
+          return { language: data.category.id, subtype: cleanSubId };
+        }
+      }
+    }
+
+    const existingCat = categoryOptions.find((c) => c.id === rawCategory);
+    if (existingCat && !existingCat.subtypes.some((s) => s.id === cleanSubId)) {
+      await fetch("/api/admin/categories", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          id: existingCat.id,
+          subtypes: [...existingCat.subtypes, { id: cleanSubId, label: cleanSubLabel }],
+        }),
+      });
+    }
+    return { language: rawCategory || "hindi", subtype: cleanSubId };
+  };
+
+  const persistSongPayload = async (songInput: Partial<SongCue>, closeOnSuccess: boolean) => {
+    if (!songInput.title || !songInput.artist) return;
+    const ytId = songInput.youtube_ids?.[0]?.trim();
+    if (!ytId) {
+      setAutoSearchMsg("This result has no YouTube Audio ID yet — click Use and paste a YouTube ID.");
+      return;
+    }
+
+    const { language, subtype } = await ensureCategoryAndSubtype(
+      songInput.language || "hindi",
+      songInput.subtype || "dance",
+    );
+
     const slug =
-      editingSong.song_id ||
-      `${editingSong.title}-${editingSong.artist}`
+      songInput.song_id ||
+      `${songInput.title}-${songInput.artist}`
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-+|-+$/g, "")
@@ -606,31 +681,28 @@ export default function AdminDashboardPage() {
 
     const payload = {
       song_id: slug,
-      title: editingSong.title,
-      artist: editingSong.artist,
-      youtube_ids:
-        editingSong.youtube_ids && editingSong.youtube_ids.length
-          ? editingSong.youtube_ids
-          : ["dQw4w9WgXcQ"],
-      preview_url: editingSong.preview_url ?? null,
-      artwork_url: editingSong.artwork_url ?? null,
-      duration_sec: Number(editingSong.duration_sec) || 210,
-      entry_sec: Number(editingSong.entry_sec) || 0,
-      exit_sec: editingSong.play_full
+      title: songInput.title,
+      artist: songInput.artist,
+      youtube_ids: songInput.youtube_ids?.length ? songInput.youtube_ids : [ytId],
+      preview_url: songInput.preview_url ?? null,
+      artwork_url: songInput.artwork_url ?? null,
+      duration_sec: Number(songInput.duration_sec) || 210,
+      entry_sec: Number(songInput.entry_sec) || 0,
+      exit_sec: songInput.play_full
         ? null
-        : editingSong.exit_sec !== undefined && editingSong.exit_sec !== null
-          ? Number(editingSong.exit_sec)
+        : songInput.exit_sec !== undefined && songInput.exit_sec !== null
+          ? Number(songInput.exit_sec)
           : 110,
-      play_full: Boolean(editingSong.play_full),
-      era: editingSong.era || "post2020",
-      language: editingSong.language || "hindi",
-      subtype: editingSong.subtype || "dance",
-      energy: Number(editingSong.energy) || 7,
-      tags: editingSong.tags ?? [],
-      style: editingSong.style || "film",
-      unsure: Boolean(editingSong.unsure),
-      fame: Number(editingSong.fame) || 3,
-      is_active: editingSong.is_active !== false,
+      play_full: Boolean(songInput.play_full),
+      era: songInput.era || "post2020",
+      language,
+      subtype,
+      energy: Number(songInput.energy) || 7,
+      tags: songInput.tags ?? [],
+      style: songInput.style || "film",
+      unsure: Boolean(songInput.unsure),
+      fame: Number(songInput.fame) || 3,
+      is_active: songInput.is_active !== false,
     };
 
     const res = await fetch("/api/admin/songs", {
@@ -639,14 +711,35 @@ export default function AdminDashboardPage() {
       body: JSON.stringify(payload),
     });
     if (res.ok) {
-      setEditingSong(null);
-      setAutoMatches([]);
-      notify(`Saved track "${payload.title}"`);
-      await Promise.all([loadSongs(), loadAllSongs(), loadCategories(), loadOverview(), loadTuning()]);
+      const savedData = (await res.json().catch(() => ({}))) as { song?: SongCue };
+      const savedId = savedData.song?.song_id ?? payload.song_id;
+      let plNote = "";
+      if (targetPlaylistId) {
+        const plRes = await fetch("/api/admin/playlists", {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id: targetPlaylistId, add_song_id: savedId }),
+        });
+        if (plRes.ok) {
+          const plTitle = playlists.find((p) => p.id === targetPlaylistId)?.title ?? "playlist";
+          plNote = ` & added to "${plTitle}"`;
+        }
+      }
+      if (closeOnSuccess) {
+        closeSongModal();
+      }
+      notify(`Saved "${payload.title}"${plNote}`);
+      await Promise.all([loadSongs(), loadAllSongs(), loadCategories(), loadPlaylists(), loadOverview(), loadTuning()]);
     } else {
       const err = (await res.json().catch(() => ({}))) as { error?: string };
       notify(`Error: ${err.error ?? "Failed to save"}`);
     }
+  };
+
+  const saveSong = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingSong) return;
+    await persistSongPayload(editingSong, true);
   };
 
   const toggleSongActive = async (song: SongCue) => {
@@ -764,7 +857,7 @@ export default function AdminDashboardPage() {
     setNewPlTitle("");
     setNewPlSub("");
     setNewPlDesc("");
-    setNewPlMode("smart");
+    setNewPlMode("curated");
     setNewPlAccent("#c4b5fd");
     setNewPlLangs(["hindi", "punjabi"]);
     setNewPlEnergyMin(6);
@@ -776,22 +869,26 @@ export default function AdminDashboardPage() {
     e.preventDefault();
     if (!newPlTitle.trim()) return;
     const existingPl = editingPlId ? playlists.find((p) => p.id === editingPlId) : null;
+    const rules =
+      newPlMode === "curated"
+        ? {}
+        : {
+            ...(existingPl?.rules ?? {}),
+            languages: newPlLangs,
+            energy_min: newPlEnergyMin,
+            energy_max: existingPl?.rules?.energy_max ?? 10,
+            sort_strategy: existingPl?.rules?.sort_strategy ?? "energy_arc",
+            max_tracks: existingPl?.rules?.max_tracks ?? 35,
+          };
     const payload = {
       id: existingPl?.id,
       slug: existingPl?.slug,
       title: newPlTitle.trim(),
-      subtitle: newPlSub.trim() || "Admin Smart Rotation",
+      subtitle: newPlSub.trim() || (newPlMode === "curated" ? "Curated Playlist" : "Admin Smart Rotation"),
       description: newPlDesc.trim(),
       mode: newPlMode,
       accent: newPlAccent,
-      rules: {
-        ...(existingPl?.rules ?? {}),
-        languages: newPlLangs,
-        energy_min: newPlEnergyMin,
-        energy_max: existingPl?.rules?.energy_max ?? 10,
-        sort_strategy: existingPl?.rules?.sort_strategy ?? "energy_arc",
-        max_tracks: existingPl?.rules?.max_tracks ?? 35,
-      },
+      rules,
       pinned_song_ids: existingPl?.pinned_song_ids ?? [],
       is_featured: newPlIsFeatured,
       is_new: newPlIsNew,
@@ -2329,8 +2426,8 @@ export default function AdminDashboardPage() {
                   onChange={(e) => setNewPlMode(e.target.value as "smart" | "curated" | "ai")}
                   className="rounded-full border border-white/15 bg-black/60 px-4 py-2.5 text-xs text-white"
                 >
-                  <option value="smart">Mode: Smart Rules</option>
-                  <option value="curated">Mode: Curated / Pinned</option>
+                  <option value="curated">Mode: Curated (Only Songs You Add)</option>
+                  <option value="smart">Mode: Smart Rules (Auto-Fill)</option>
                   <option value="ai">Mode: AI Rotation</option>
                 </select>
                 <div className="flex items-center gap-3 rounded-full border border-white/15 bg-black/40 px-4 py-1.5">
@@ -2343,19 +2440,26 @@ export default function AdminDashboardPage() {
                   />
                   <span className="font-mono text-xs text-[#d6d0c7]">{newPlAccent}</span>
                 </div>
-                <label className="flex items-center gap-3 text-xs text-[#d6d0c7]">
-                  Min Energy ({newPlEnergyMin})
-                  <input
-                    type="range"
-                    min={1}
-                    max={10}
-                    value={newPlEnergyMin}
-                    onChange={(e) => setNewPlEnergyMin(Number(e.target.value))}
-                    className="flex-1 accent-[#c4b5fd]"
-                  />
-                </label>
+                {newPlMode !== "curated" ? (
+                  <label className="flex items-center gap-3 text-xs text-[#d6d0c7]">
+                    Min Energy ({newPlEnergyMin})
+                    <input
+                      type="range"
+                      min={1}
+                      max={10}
+                      value={newPlEnergyMin}
+                      onChange={(e) => setNewPlEnergyMin(Number(e.target.value))}
+                      className="flex-1 accent-[#c4b5fd]"
+                    />
+                  </label>
+                ) : (
+                  <div className="flex items-center rounded-full border border-[#c4b5fd]/25 bg-[#c4b5fd]/10 px-4 py-2 font-mono text-[10px] text-[#ede9fe]">
+                    Plays only the exact tracks you add
+                  </div>
+                )}
               </div>
 
+              {newPlMode !== "curated" && (
               <div className="flex flex-wrap gap-2">
                 {categoryOptions.slice(0, 14).map((c) => {
                   const on = newPlLangs.includes(c.id);
@@ -2379,6 +2483,7 @@ export default function AdminDashboardPage() {
                   );
                 })}
               </div>
+              )}
 
               <div className="flex flex-wrap items-center gap-6 text-xs text-[#d6d0c7]">
                 <label className="flex items-center gap-2">
@@ -2603,9 +2708,7 @@ export default function AdminDashboardPage() {
                   {autoMatches.length} result(s) across platforms — play to preview or click Use
                 </p>
                 {autoMatches.map((m) => {
-                  const isPlaying =
-                    (m.preview_url && previewAudioUrl === m.preview_url) ||
-                    (!m.preview_url && m.youtube_ids[0] && auditionTrack?.ytId === m.youtube_ids[0]);
+                  const isPlaying = playingMatchId === m.song_id;
                   const canPlay = Boolean(m.preview_url || m.youtube_ids[0]);
                   return (
                     <div
@@ -2666,15 +2769,44 @@ export default function AdminDashboardPage() {
                               artwork_url: m.artwork_url,
                               preview_url: m.preview_url,
                               language: m.language || editingSong.language || "hindi",
+                              subtype: m.subtype || editingSong.subtype || "dance",
                             });
                             if (!m.youtube_ids.length) {
                               setAutoSearchMsg("Filled metadata & preview. Add a YouTube ID below if needed.");
                             }
                           }}
-                          className="chrome-cta-primary rounded-full px-3 py-1 font-mono text-[10px] font-bold uppercase"
+                          className="rounded-full border border-white/20 px-3 py-1 font-mono text-[10px] text-[#f5f0e8] hover:border-[#c4b5fd]"
                         >
                           Use
                         </button>
+                        {m.youtube_ids[0] && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void persistSongPayload(
+                                {
+                                  ...editingSong,
+                                  title: m.title,
+                                  artist: m.artist,
+                                  youtube_ids: m.youtube_ids,
+                                  duration_sec: m.duration_sec,
+                                  entry_sec: m.entry_sec,
+                                  exit_sec: m.exit_sec,
+                                  artwork_url: m.artwork_url,
+                                  preview_url: m.preview_url,
+                                  language: customCatOpen
+                                    ? editingSong.language
+                                    : editingSong.language || m.language || "hindi",
+                                  subtype: editingSong.subtype || m.subtype || "dance",
+                                },
+                                false,
+                              )
+                            }
+                            className="chrome-cta-primary rounded-full px-3 py-1 font-mono text-[10px] font-bold uppercase"
+                          >
+                            ＋ Add
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -2714,34 +2846,64 @@ export default function AdminDashboardPage() {
                   className="mt-1 w-full rounded-full border border-white/15 bg-black/50 px-4 py-2 font-mono text-xs text-white"
                 />
               </label>
-              <label className="text-xs text-[#a19e99]">
-                Category
-                <select
-                  value={editingSong.language ?? "hindi"}
-                  onChange={(e) => {
-                    const nextCat = categoryOptions.find((c) => c.id === e.target.value);
-                    setEditingSong({
-                      ...editingSong,
-                      language: e.target.value,
-                      subtype: nextCat?.subtypes[0]?.id ?? "party",
-                    });
-                  }}
-                  className="mt-1 w-full rounded-full border border-white/15 bg-black/60 px-4 py-2 text-xs text-white"
-                >
-                  {categoryOptions.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="text-xs text-[#a19e99]">
-                Subtype / Mood
+
+              <div className="text-xs text-[#a19e99]">
+                <div className="flex items-center justify-between">
+                  <span>Category</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomCatOpen((v) => !v);
+                      setCustomCatName("");
+                    }}
+                    className="font-mono text-[10px] text-[#c4b5fd] hover:underline"
+                  >
+                    {customCatOpen ? "Use Existing" : "＋ Custom"}
+                  </button>
+                </div>
+                {customCatOpen ? (
+                  <input
+                    required
+                    value={customCatName}
+                    onChange={(e) => setCustomCatName(e.target.value)}
+                    placeholder="New category (e.g. Rock)"
+                    className="mt-1 w-full rounded-full border border-[#c4b5fd]/50 bg-black/60 px-4 py-2 text-xs text-white focus:border-[#c4b5fd] focus:outline-none"
+                  />
+                ) : (
+                  <select
+                    value={editingSong.language ?? "hindi"}
+                    onChange={(e) => {
+                      if (e.target.value === "__custom__") {
+                        setCustomCatOpen(true);
+                        return;
+                      }
+                      const nextCat = categoryOptions.find((c) => c.id === e.target.value);
+                      setEditingSong({
+                        ...editingSong,
+                        language: e.target.value,
+                        subtype: nextCat?.subtypes[0]?.id ?? "party",
+                      });
+                    }}
+                    className="mt-1 w-full rounded-full border border-white/15 bg-black/60 px-4 py-2 text-xs text-white"
+                  >
+                    {categoryOptions.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.label}
+                      </option>
+                    ))}
+                    <option value="__custom__">＋ Create Custom Category…</option>
+                  </select>
+                )}
+              </div>
+
+              <div className="text-xs text-[#a19e99]">
+                <span>Subtype / Mood (type any custom)</span>
                 <input
                   list="lc-subtypes-list"
                   value={editingSong.subtype ?? "dance"}
                   onChange={(e) => setEditingSong({ ...editingSong, subtype: e.target.value })}
-                  className="mt-1 w-full rounded-full border border-white/15 bg-black/50 px-4 py-2 text-xs text-white"
+                  placeholder="e.g. acoustic, riffs, gym"
+                  className="mt-1 w-full rounded-full border border-white/15 bg-black/50 px-4 py-2 text-xs text-white focus:border-[#c4b5fd] focus:outline-none"
                 />
                 <datalist id="lc-subtypes-list">
                   {(selectedCatForModal?.subtypes ?? []).map((sub) => (
@@ -2750,8 +2912,44 @@ export default function AdminDashboardPage() {
                     </option>
                   ))}
                 </datalist>
-              </label>
+                {!customCatOpen && selectedCatForModal?.subtypes?.length ? (
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {selectedCatForModal.subtypes.slice(0, 5).map((sub) => (
+                      <button
+                        type="button"
+                        key={sub.id}
+                        onClick={() => setEditingSong({ ...editingSong, subtype: sub.id })}
+                        className={`rounded-full px-2 py-0.5 font-mono text-[9px] transition ${
+                          editingSong.subtype === sub.id
+                            ? "bg-[#c4b5fd] text-[#0a0a0c]"
+                            : "bg-white/10 text-[#d6d0c7] hover:bg-white/20"
+                        }`}
+                      >
+                        {sub.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
             </div>
+
+            {playlists.length > 0 && (
+              <label className="block text-xs text-[#a19e99]">
+                Also Add to Playlist (optional)
+                <select
+                  value={targetPlaylistId}
+                  onChange={(e) => setTargetPlaylistId(e.target.value)}
+                  className="mt-1 w-full rounded-full border border-white/15 bg-black/60 px-4 py-2 text-xs text-white focus:border-[#c4b5fd] focus:outline-none"
+                >
+                  <option value="">Catalog only (don&apos;t pin to a playlist)</option>
+                  {playlists.map((pl) => (
+                    <option key={pl.id} value={pl.id}>
+                      {pl.title} ({pl.mode})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
 
             <div className="grid gap-3 md:grid-cols-4">
               <label className="text-xs text-[#a19e99]">
