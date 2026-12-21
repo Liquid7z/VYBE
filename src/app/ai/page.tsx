@@ -20,6 +20,7 @@ const PROMPT_PRESETS = [
 
 export default function AiPartyStudioPage() {
   const router = useRouter();
+  const [presets, setPresets] = useState<string[]>(PROMPT_PRESETS);
   const [prompt, setPrompt] = useState(PROMPT_PRESETS[0]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,6 +38,16 @@ export default function AiPartyStudioPage() {
     fetch("/api/ai/party")
       .then((r) => r.json())
       .then((d: { sessions?: AiPartySessionRecord[] }) => setHistory(d.sessions ?? []))
+      .catch(() => {});
+    fetch("/api/modes", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d: { modes?: { id: string; kind: string; ai_presets?: string[] }[] }) => {
+        const aiMode = d.modes?.find((m) => m.kind === "ai" && m.ai_presets?.length);
+        if (aiMode?.ai_presets?.length) {
+          setPresets(aiMode.ai_presets);
+          setPrompt(aiMode.ai_presets[0]);
+        }
+      })
       .catch(() => {});
   }, []);
 
@@ -128,7 +139,7 @@ export default function AiPartyStudioPage() {
           />
 
           <div className="mt-3 flex flex-wrap gap-2">
-            {PROMPT_PRESETS.map((preset, i) => (
+            {presets.map((preset, i) => (
               <button
                 key={i}
                 type="button"

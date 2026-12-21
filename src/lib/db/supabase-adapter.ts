@@ -5,6 +5,9 @@ import type {
   AppSettings,
   CategoryRecord,
   CategorySubtype,
+  PartyModeKind,
+  PartyModeOption,
+  PartyModeRecord,
   PlaybackEventRecord,
   SavedSet,
   SavedSongEntry,
@@ -22,6 +25,7 @@ import type {
   DatabaseRepository,
   TuneConsensusItem,
 } from "./repository";
+import { SEED_PARTY_MODES } from "./seed-modes";
 import { SEED_SMART_PLAYLISTS } from "./seed-playlists";
 import { SEED_SONGS } from "./seed-songs";
 
@@ -150,6 +154,114 @@ export class SupabaseRepository implements DatabaseRepository {
   async deleteCategory(id: string): Promise<boolean> {
     const { error } = await this.client().from("categories").delete().eq("id", id);
     return !error;
+  }
+
+  private async readFallbackModes(): Promise<PartyModeRecord[]> {
+    const { data } = await this.client()
+      .from("app_settings")
+      .select("value")
+      .eq("key", "party_modes")
+      .maybeSingle();
+    if (Array.isArray(data?.value)) {
+      return data.value as PartyModeRecord[];
+    }
+    return SEED_PARTY_MODES.map((m) => ({
+      ...m,
+      ai_presets: [...m.ai_presets],
+      options: m.options.map((o) => ({ ...o, languages: [...o.languages] })),
+    }));
+  }
+
+  private async writeFallbackModes(modes: PartyModeRecord[]): Promise<void> {
+    await this.client()
+      .from("app_settings")
+      .upsert(
+        { key: "party_modes", value: modes, updated_at: new Date().toISOString() },
+        { onConflict: "key" },
+      );
+  }
+
+  async listPartyModes(includeInactive = false): Promise<PartyModeRecord[]> {
+    const sb = this.client();
+    let q = sb.from("party_modes").select("*");
+    if (!includeInactive) q = q.eq("is_active", true);
+    const { data, error } = await q.order("sort_order", { ascending: true }).order("label", { ascending: true });
+    if (!error) {
+      if (!data?.length && !includeInactive) {
+        const { count } = await sb.from("party_modes").select("id", { count: "exact", head: true });
+        if ((count ?? 0) === 0) {
+          await sb.from("party_modes").upsert(SEED_PARTY_MODES, { onConflict: "id" });
+          return SEED_PARTY_MODES.filter((m) => m.is_active);
+        }
+      }
+      return (data ?? []) as PartyModeRecord[];
+    }
+    // Zero-migration persistence fallback using existing app_settings table
+    const fallback = await this.readFallbackModes();
+    return fallback
+      .filter((m) => includeInactive || m.is_active)
+      .sort((a, b) => a.sort_order - b.sort_order || a.label.localeCompare(b.label));
+  }
+
+  async upsertPartyMode(input: {
+    id: string;
+    label: string;
+    kind: PartyModeKind;
+    description?: string;
+    accent?: string;
+    href?: string | null;
+    ai_presets?: string[];
+    options?: PartyModeOption[];
+    is_active?: boolean;
+    sort_order?: number;
+  }): Promise<PartyModeRecord> {
+    const cleanId = input.id
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40);
+    if (!cleanId) throw new Error("Mode ID cannot be empty.");
+    const ts = new Date().toISOString();
+    const payload = {
+      id: cleanId,
+      label: input.label.trim(),
+      kind: input.kind,
+      description: input.description?.trim() ?? "",
+      accent: input.accent?.trim() || "#c4b5fd",
+      href: input.href ?? null,
+      ai_presets: input.ai_presets ?? [],
+      options: input.options ?? [],
+      is_active: input.is_active ?? true,
+      sort_order: input.sort_order ?? 100,
+      updated_at: ts,
+    };
+    const { data, error } = await this.client()
+      .from("party_modes")
+      .upsert(payload, { onConflict: "id" })
+      .select()
+      .single();
+    if (!error && data) return data as PartyModeRecord;
+
+    const list = await this.readFallbackModes();
+    const idx = list.findIndex((m) => m.id === cleanId);
+    const saved: PartyModeRecord = {
+      ...payload,
+      created_at: idx >= 0 ? list[idx].created_at : ts,
+    };
+    if (idx >= 0) list[idx] = saved;
+    else list.push(saved);
+    await this.writeFallbackModes(list);
+    return saved;
+  }
+
+  async deletePartyMode(id: string): Promise<boolean> {
+    const { error } = await this.client().from("party_modes").delete().eq("id", id);
+    if (!error) return true;
+    const list = await this.readFallbackModes();
+    const next = list.filter((m) => m.id !== id);
+    if (next.length === list.length) return false;
+    await this.writeFallbackModes(next);
+    return true;
   }
 
   async listSongs(opts?: {

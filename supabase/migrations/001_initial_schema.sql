@@ -31,6 +31,22 @@ CREATE TABLE IF NOT EXISTS public.categories (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- 1c. Dynamic party modes (AI Architect, Christmas, Shaadi, Smart Lists, Custom)
+CREATE TABLE IF NOT EXISTS public.party_modes (
+  id TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'preset' CHECK (kind IN ('ai', 'preset', 'occasion', 'link')),
+  description TEXT NOT NULL DEFAULT '',
+  accent TEXT NOT NULL DEFAULT '#c4b5fd',
+  href TEXT,
+  ai_presets JSONB NOT NULL DEFAULT '[]'::jsonb,
+  options JSONB NOT NULL DEFAULT '[]'::jsonb,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  sort_order INTEGER NOT NULL DEFAULT 100,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- 2. Master song library with hook cue metadata & energy heatmaps
 CREATE TABLE IF NOT EXISTS public.songs (
   song_id TEXT PRIMARY KEY,
@@ -175,6 +191,7 @@ CREATE TABLE IF NOT EXISTS public.admin_audit_logs (
 -- Row Level Security (RLS)
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.categories ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.party_modes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.songs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.saved_sets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.smart_playlists ENABLE ROW LEVEL SECURITY;
@@ -187,6 +204,7 @@ ALTER TABLE public.admin_audit_logs ENABLE ROW LEVEL SECURITY;
 
 -- Public read access for active songs & playlists
 CREATE POLICY "Public read active categories" ON public.categories FOR SELECT USING (is_active = TRUE);
+CREATE POLICY "Public read active party modes" ON public.party_modes FOR SELECT USING (is_active = TRUE);
 CREATE POLICY "Public read active songs" ON public.songs FOR SELECT USING (is_active = TRUE);
 CREATE POLICY "Public read smart playlists" ON public.smart_playlists FOR SELECT USING (TRUE);
 

@@ -8,6 +8,9 @@ import type {
   CategoryRecord,
   CategorySubtype,
   PartyAnswers,
+  PartyModeKind,
+  PartyModeOption,
+  PartyModeRecord,
   PlaybackEventRecord,
   SavedSet,
   SavedSongEntry,
@@ -22,6 +25,7 @@ import type {
   DatabaseRepository,
   TuneConsensusItem,
 } from "./repository";
+import { SEED_PARTY_MODES } from "./seed-modes";
 import { SEED_SMART_PLAYLISTS } from "./seed-playlists";
 import { SEED_SONGS } from "./seed-songs";
 
@@ -49,6 +53,7 @@ const DEFAULT_SETTINGS: AppSettings = {
 export class MemoryRepository implements DatabaseRepository {
   readonly driver = "memory" as const;
   private categories = new Map<string, CategoryRecord>();
+  private partyModes = new Map<string, PartyModeRecord>();
   private songs = new Map<string, SongCue>();
   private profiles = new Map<string, UserProfile>();
   private savedSets = new Map<string, SavedSet>();
@@ -89,6 +94,16 @@ export class MemoryRepository implements DatabaseRepository {
 
     for (const pl of SEED_SMART_PLAYLISTS) {
       this.playlists.set(pl.id, { ...pl, created_at: ts, updated_at: ts });
+    }
+
+    for (const m of SEED_PARTY_MODES) {
+      this.partyModes.set(m.id, {
+        ...m,
+        ai_presets: [...m.ai_presets],
+        options: m.options.map((o) => ({ ...o, languages: [...o.languages] })),
+        created_at: ts,
+        updated_at: ts,
+      });
     }
 
     const adminEmail = (process.env.ADMIN_EMAIL || "admin@liquidchrome.party").toLowerCase();
@@ -169,6 +184,54 @@ export class MemoryRepository implements DatabaseRepository {
 
   async deleteCategory(id: string): Promise<boolean> {
     return this.categories.delete(id);
+  }
+
+  async listPartyModes(includeInactive = false): Promise<PartyModeRecord[]> {
+    return [...this.partyModes.values()]
+      .filter((m) => includeInactive || m.is_active)
+      .sort((a, b) => a.sort_order - b.sort_order || a.label.localeCompare(b.label));
+  }
+
+  async upsertPartyMode(input: {
+    id: string;
+    label: string;
+    kind: PartyModeKind;
+    description?: string;
+    accent?: string;
+    href?: string | null;
+    ai_presets?: string[];
+    options?: PartyModeOption[];
+    is_active?: boolean;
+    sort_order?: number;
+  }): Promise<PartyModeRecord> {
+    const cleanId = input.id
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40);
+    if (!cleanId) throw new Error("Mode ID cannot be empty.");
+    const existing = this.partyModes.get(cleanId);
+    const ts = nowIso();
+    const record: PartyModeRecord = {
+      id: cleanId,
+      label: input.label.trim() || existing?.label || cleanId,
+      kind: input.kind,
+      description: input.description ?? existing?.description ?? "",
+      accent: input.accent?.trim() || existing?.accent || "#c4b5fd",
+      href: input.href !== undefined ? input.href : existing?.href ?? null,
+      ai_presets: input.ai_presets ?? existing?.ai_presets ?? [],
+      options: input.options ?? existing?.options ?? [],
+      is_active: input.is_active ?? existing?.is_active ?? true,
+      sort_order: input.sort_order ?? existing?.sort_order ?? (this.partyModes.size + 1) * 10,
+      created_at: existing?.created_at ?? ts,
+      updated_at: ts,
+    };
+    this.partyModes.set(cleanId, record);
+    return record;
+  }
+
+  async deletePartyMode(id: string): Promise<boolean> {
+    return this.partyModes.delete(id);
   }
 
   async listSongs(opts?: {

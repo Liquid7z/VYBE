@@ -12,16 +12,21 @@ import type {
   AiPartySessionRecord,
   AppSettings,
   CategoryRecord,
+  PartyModeKind,
+  PartyModeOption,
+  PartyModeRecord,
   PlaybackEventRecord,
   SmartPlaylist,
   SongCue,
   SongRequestRecord,
+  TimeVibe,
   UserProfile,
 } from "@/lib/domain/types";
 import type { LiveMusicSearchResult } from "@/lib/music/search-provider";
 
 type AdminTab =
   | "overview"
+  | "modes"
   | "categories"
   | "songs"
   | "tuning"
@@ -58,6 +63,7 @@ export default function AdminDashboardPage() {
   const [settings, setSettings] = useState<AppSettings | null>(null);
 
   const [categories, setCategories] = useState<CategoryRecord[]>([]);
+  const [partyModes, setPartyModes] = useState<PartyModeRecord[]>([]);
   const [songs, setSongs] = useState<SongCue[]>([]);
   const [songQuery, setSongQuery] = useState("");
   const [songLangFilter, setSongLangFilter] = useState("");
@@ -74,6 +80,24 @@ export default function AdminDashboardPage() {
     onlineSessionsCount: 0,
     totalActiveUsers: 0,
   });
+
+  // Party Modes Form State (AI Architect, Christmas, Shaadi, Custom)
+  const [modeEditingId, setModeEditingId] = useState<string | null>(null);
+  const [modeId, setModeId] = useState("");
+  const [modeLabel, setModeLabel] = useState("");
+  const [modeKind, setModeKind] = useState<PartyModeKind>("preset");
+  const [modeDesc, setModeDesc] = useState("");
+  const [modeAccent, setModeAccent] = useState("#c4b5fd");
+  const [modeHref, setModeHref] = useState("");
+  const [modeAiPresetsText, setModeAiPresetsText] = useState("");
+  const [modeOptions, setModeOptions] = useState<PartyModeOption[]>([]);
+  const [modeSortOrder, setModeSortOrder] = useState(50);
+  // Inline sub-option builder inside Mode form
+  const [optLabel, setOptLabel] = useState("");
+  const [optHint, setOptHint] = useState("");
+  const [optTime, setOptTime] = useState<TimeVibe>("peak");
+  const [optLangs, setOptLangs] = useState("hindi, punjabi");
+  const [optAccent, setOptAccent] = useState("#c4b5fd");
 
   // Category Form State
   const [catEditingId, setCatEditingId] = useState<string | null>(null);
@@ -158,6 +182,14 @@ export default function AdminDashboardPage() {
     }
   }, []);
 
+  const loadPartyModes = useCallback(async () => {
+    const res = await fetch("/api/admin/modes", { cache: "no-store" });
+    if (res.ok) {
+      const data = (await res.json()) as { modes: PartyModeRecord[] };
+      setPartyModes(data.modes ?? []);
+    }
+  }, []);
+
   const loadSongs = useCallback(async () => {
     const params = new URLSearchParams();
     if (songQuery.trim()) params.set("q", songQuery.trim());
@@ -222,6 +254,7 @@ export default function AdminDashboardPage() {
     void loadOverview().then((ok) => {
       if (ok) {
         void Promise.all([
+          loadPartyModes(),
           loadCategories(),
           loadSongs(),
           loadTuning(),
@@ -231,7 +264,7 @@ export default function AdminDashboardPage() {
         ]);
       }
     });
-  }, [loadOverview, loadCategories, loadSongs, loadTuning, loadRequests, loadPlaylists, loadUsers]);
+  }, [loadOverview, loadPartyModes, loadCategories, loadSongs, loadTuning, loadRequests, loadPlaylists, loadUsers]);
 
   useEffect(() => {
     if (authState === "ready") void loadSongs();
@@ -252,6 +285,7 @@ export default function AdminDashboardPage() {
       const ok = await loadOverview();
       if (!ok) throw new Error("Account does not have admin privileges");
       await Promise.all([
+        loadPartyModes(),
         loadCategories(),
         loadSongs(),
         loadTuning(),
@@ -263,6 +297,107 @@ export default function AdminDashboardPage() {
       setLoginErr(err instanceof Error ? err.message : "Authentication failed");
     } finally {
       setLoginBusy(false);
+    }
+  };
+
+  // Party Modes CRUD
+  const resetModeForm = () => {
+    setModeEditingId(null);
+    setModeId("");
+    setModeLabel("");
+    setModeKind("preset");
+    setModeDesc("");
+    setModeAccent("#c4b5fd");
+    setModeHref("");
+    setModeAiPresetsText("");
+    setModeOptions([]);
+    setModeSortOrder((partyModes.length + 1) * 10);
+    setOptLabel("");
+    setOptHint("");
+    setOptTime("peak");
+    setOptLangs("hindi, punjabi");
+    setOptAccent("#c4b5fd");
+  };
+
+  const addModeOption = () => {
+    if (!optLabel.trim()) return;
+    const slug = optLabel
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40) || `opt-${modeOptions.length + 1}`;
+    const languages = optLangs
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    setModeOptions((prev) => [
+      ...prev.filter((o) => o.id !== slug),
+      {
+        id: slug,
+        label: optLabel.trim(),
+        hint: optHint.trim() || "Curated hooks queued for the room.",
+        time: optTime,
+        languages: languages.length ? languages : ["hindi", "punjabi"],
+        accent: optAccent,
+      },
+    ]);
+    setOptLabel("");
+    setOptHint("");
+  };
+
+  const savePartyMode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!modeLabel.trim()) return;
+    const aiPresets = modeAiPresetsText
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const res = await fetch("/api/admin/modes", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        id: (modeEditingId || modeId || modeLabel).trim(),
+        label: modeLabel.trim(),
+        kind: modeKind,
+        description: modeDesc.trim(),
+        accent: modeAccent,
+        href: modeKind === "link" ? modeHref.trim() || "/playlists" : modeKind === "ai" ? "/ai" : null,
+        ai_presets: modeKind === "ai" ? aiPresets : [],
+        options: modeKind === "preset" || modeKind === "occasion" ? modeOptions : [],
+        sort_order: Number(modeSortOrder) || 50,
+        is_active: true,
+      }),
+    });
+    if (res.ok) {
+      notify(modeEditingId ? `Updated mode "${modeLabel.trim()}"` : `Created mode "${modeLabel.trim()}"`);
+      resetModeForm();
+      await loadPartyModes();
+    } else {
+      const err = (await res.json().catch(() => ({}))) as { error?: string };
+      notify(`Error: ${err.error ?? "Could not save party mode"}`);
+    }
+  };
+
+  const togglePartyModeActive = async (m: PartyModeRecord) => {
+    const res = await fetch("/api/admin/modes", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: m.id, is_active: !m.is_active }),
+    });
+    if (res.ok) {
+      notify(`${m.label} is now ${!m.is_active ? "visible" : "hidden"}`);
+      await loadPartyModes();
+    }
+  };
+
+  const deletePartyMode = async (m: PartyModeRecord) => {
+    const res = await fetch(`/api/admin/modes?id=${encodeURIComponent(m.id)}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      notify(`Deleted mode "${m.label}"`);
+      if (modeEditingId === m.id) resetModeForm();
+      await loadPartyModes();
     }
   };
 
@@ -684,6 +819,7 @@ export default function AdminDashboardPage() {
           {(
             [
               { id: "overview", label: "Overview" },
+              { id: "modes", label: `Modes (${partyModes.length})` },
               { id: "categories", label: `Categories (${categoryOptions.length})` },
               { id: "songs", label: `Songs (${stats?.totalSongs ?? songs.length})` },
               { id: "users", label: `Active Users (${userMetrics.onlineUsersCount + userMetrics.onlineSessionsCount})` },
@@ -785,6 +921,323 @@ export default function AdminDashboardPage() {
                   ))}
                 </div>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB: PARTY MODES CRUD (AI Architect, Christmas, Shaadi, Smart Lists, Custom) */}
+        {tab === "modes" && (
+          <div className="mt-7 grid gap-6 lg:grid-cols-[410px_minmax(0,1fr)]">
+            <form onSubmit={savePartyMode} className="chrome-panel h-fit space-y-4 rounded-3xl p-6">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-xl font-bold text-[#f5f0e8]">
+                  {modeEditingId ? "Edit Mode" : "Create Mode"}
+                </h2>
+                {modeEditingId && (
+                  <button
+                    type="button"
+                    onClick={resetModeForm}
+                    className="font-mono text-xs text-[#a19e99] hover:text-white"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
+
+              <div>
+                <label className="font-mono text-[10px] uppercase tracking-wider text-[#a19e99]">
+                  Button Label
+                </label>
+                <input
+                  required
+                  value={modeLabel}
+                  onChange={(e) => {
+                    setModeLabel(e.target.value);
+                    if (!modeEditingId) {
+                      setModeId(
+                        e.target.value
+                          .toLowerCase()
+                          .replace(/[^a-z0-9]+/g, "-")
+                          .replace(/^-+|-+$/g, "")
+                          .slice(0, 40),
+                      );
+                    }
+                  }}
+                  placeholder="e.g. New Year's Eve"
+                  className="mt-1 w-full rounded-full border border-[#f5f0e8]/15 bg-black/45 px-4 py-2.5 text-sm text-white focus:border-[#c4b5fd] focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-mono text-[10px] uppercase tracking-wider text-[#a19e99]">
+                    Slug ID
+                  </label>
+                  <input
+                    required
+                    disabled={Boolean(modeEditingId)}
+                    value={modeId}
+                    onChange={(e) => setModeId(e.target.value)}
+                    placeholder="new-years-eve"
+                    className="mt-1 w-full rounded-full border border-[#f5f0e8]/15 bg-black/45 px-4 py-2.5 font-mono text-xs text-white disabled:opacity-50"
+                  />
+                </div>
+                <div>
+                  <label className="font-mono text-[10px] uppercase tracking-wider text-[#a19e99]">
+                    Order
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={999}
+                    value={modeSortOrder}
+                    onChange={(e) => setModeSortOrder(Number(e.target.value))}
+                    className="mt-1 w-full rounded-full border border-[#f5f0e8]/15 bg-black/45 px-4 py-2.5 font-mono text-xs text-white"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="font-mono text-[10px] uppercase tracking-wider text-[#a19e99]">
+                  Mode Type
+                </label>
+                <select
+                  value={modeKind}
+                  onChange={(e) => setModeKind(e.target.value as PartyModeKind)}
+                  className="mt-1 w-full rounded-full border border-[#f5f0e8]/15 bg-black/60 px-4 py-2.5 text-sm text-white"
+                >
+                  <option value="preset">1-Step Preset (e.g. Christmas)</option>
+                  <option value="occasion">Multi-Step Occasion (e.g. Shaadi)</option>
+                  <option value="ai">AI Prompt Drawer (e.g. AI Architect)</option>
+                  <option value="link">Navigation Link (e.g. Smart Lists)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="font-mono text-[10px] uppercase tracking-wider text-[#a19e99]">
+                  Description
+                </label>
+                <input
+                  value={modeDesc}
+                  onChange={(e) => setModeDesc(e.target.value)}
+                  placeholder="Shown as the subtitle when this mode opens"
+                  className="mt-1 w-full rounded-full border border-[#f5f0e8]/15 bg-black/45 px-4 py-2.5 text-sm text-white focus:border-[#c4b5fd] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="font-mono text-[10px] uppercase tracking-wider text-[#a19e99]">
+                  Pill Accent Color
+                </label>
+                <div className="mt-1 flex items-center gap-3">
+                  <input
+                    type="color"
+                    value={modeAccent}
+                    onChange={(e) => setModeAccent(e.target.value)}
+                    className="h-9 w-12 cursor-pointer rounded-lg border border-white/15 bg-transparent"
+                  />
+                  <span className="font-mono text-xs text-[#d6d0c7]">{modeAccent}</span>
+                </div>
+              </div>
+
+              {modeKind === "link" && (
+                <div>
+                  <label className="font-mono text-[10px] uppercase tracking-wider text-[#a19e99]">
+                    Target URL
+                  </label>
+                  <input
+                    value={modeHref}
+                    onChange={(e) => setModeHref(e.target.value)}
+                    placeholder="/playlists"
+                    className="mt-1 w-full rounded-full border border-[#f5f0e8]/15 bg-black/45 px-4 py-2.5 font-mono text-xs text-white"
+                  />
+                </div>
+              )}
+
+              {modeKind === "ai" && (
+                <div>
+                  <label className="font-mono text-[10px] uppercase tracking-wider text-[#a19e99]">
+                    AI Prompt Presets (one per line)
+                  </label>
+                  <textarea
+                    rows={5}
+                    value={modeAiPresetsText}
+                    onChange={(e) => setModeAiPresetsText(e.target.value)}
+                    placeholder="Rooftop sunset into peak Bollywood bangers"
+                    className="mt-1 w-full rounded-2xl border border-[#f5f0e8]/15 bg-black/45 p-3.5 text-xs text-white focus:border-[#c4b5fd] focus:outline-none"
+                  />
+                </div>
+              )}
+
+              {(modeKind === "preset" || modeKind === "occasion") && (
+                <div className="space-y-3 rounded-2xl border border-white/10 bg-black/30 p-3.5">
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-[#c4b5fd]">
+                    Sub-Options ({modeOptions.length})
+                  </p>
+                  {modeOptions.length > 0 && (
+                    <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1">
+                      {modeOptions.map((o) => (
+                        <div
+                          key={o.id}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <span className="inline-block h-2 w-2 rounded-full mr-2" style={{ background: o.accent }} />
+                            <span className="font-semibold text-[#f5f0e8]">{o.label}</span>
+                            <span className="ml-2 font-mono text-[10px] text-[#7c7873]">
+                              {o.time} · {o.languages.join(", ")}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setModeOptions((prev) => prev.filter((x) => x.id !== o.id))}
+                            className="shrink-0 text-rose-300 hover:text-rose-200"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="grid gap-2 border-t border-white/10 pt-3">
+                    <input
+                      value={optLabel}
+                      onChange={(e) => setOptLabel(e.target.value)}
+                      placeholder="Option name (e.g. Reception)"
+                      className="w-full rounded-full border border-white/15 bg-black/50 px-3.5 py-2 text-xs text-white"
+                    />
+                    <input
+                      value={optHint}
+                      onChange={(e) => setOptHint(e.target.value)}
+                      placeholder="Short hint (optional)"
+                      className="w-full rounded-full border border-white/15 bg-black/50 px-3.5 py-2 text-xs text-white"
+                    />
+                    <div className="grid grid-cols-[1fr_1fr_auto] gap-2">
+                      <select
+                        value={optTime}
+                        onChange={(e) => setOptTime(e.target.value as TimeVibe)}
+                        className="rounded-full border border-white/15 bg-black/60 px-3 py-2 text-xs text-white"
+                      >
+                        <option value="bangers">Bangers</option>
+                        <option value="warmup">Warmup</option>
+                        <option value="peak">Peak</option>
+                        <option value="winddown">Winddown</option>
+                      </select>
+                      <input
+                        value={optLangs}
+                        onChange={(e) => setOptLangs(e.target.value)}
+                        placeholder="hindi, punjabi"
+                        className="rounded-full border border-white/15 bg-black/50 px-3 py-2 text-xs text-white"
+                      />
+                      <input
+                        type="color"
+                        value={optAccent}
+                        onChange={(e) => setOptAccent(e.target.value)}
+                        className="h-8 w-10 cursor-pointer rounded-lg border border-white/15 bg-transparent"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={addModeOption}
+                      className="rounded-full border border-[#c4b5fd]/45 bg-[#c4b5fd]/12 py-1.5 font-mono text-[11px] text-[#ede9fe] hover:bg-[#c4b5fd]/20"
+                    >
+                      ＋ Add Sub-Option
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                className="chrome-cta-primary h-11 w-full rounded-full font-display text-xs font-bold uppercase tracking-wider"
+              >
+                {modeEditingId ? "Update Mode" : "＋ Create Mode"}
+              </button>
+            </form>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              {partyModes.map((m) => (
+                <div key={m.id} className="chrome-panel flex flex-col justify-between rounded-3xl p-5">
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <span className="h-3 w-3 rounded-full" style={{ background: m.accent }} />
+                        <h3 className="font-display text-lg font-bold text-[#f5f0e8]">{m.label}</h3>
+                      </div>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 font-mono text-[9px] uppercase ${
+                          m.is_active
+                            ? "bg-emerald-400/15 text-emerald-300"
+                            : "bg-white/10 text-[#a19e99]"
+                        }`}
+                      >
+                        {m.is_active ? "Visible" : "Hidden"}
+                      </span>
+                    </div>
+                    <p className="mt-1 font-mono text-[11px] text-[#7c7873]">
+                      /{m.id} · {m.kind} · order {m.sort_order}
+                    </p>
+                    {m.description && (
+                      <p className="mt-2 text-xs text-[#a19e99]">{m.description}</p>
+                    )}
+                    {m.kind === "ai" && (
+                      <p className="mt-2 font-mono text-[10px] text-[#c4b5fd]">
+                        {m.ai_presets.length} prompt preset(s)
+                      </p>
+                    )}
+                    {m.kind === "link" && (
+                      <p className="mt-2 font-mono text-[10px] text-[#c4b5fd]">
+                        Links to {m.href || "/playlists"}
+                      </p>
+                    )}
+                    {m.options.length > 0 && (
+                      <div className="mt-3 flex flex-wrap gap-1.5">
+                        {m.options.map((opt) => (
+                          <span
+                            key={opt.id}
+                            className="rounded-full border border-[#f5f0e8]/12 bg-[#f5f0e8]/[0.04] px-2.5 py-0.5 font-mono text-[10px] text-[#d6d0c7]"
+                          >
+                            {opt.label}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap gap-2 border-t border-white/10 pt-3">
+                    <button
+                      onClick={() => {
+                        setModeEditingId(m.id);
+                        setModeId(m.id);
+                        setModeLabel(m.label);
+                        setModeKind(m.kind);
+                        setModeDesc(m.description);
+                        setModeAccent(m.accent);
+                        setModeHref(m.href ?? "");
+                        setModeAiPresetsText((m.ai_presets ?? []).join("\n"));
+                        setModeOptions(m.options ?? []);
+                        setModeSortOrder(m.sort_order);
+                      }}
+                      className="rounded-full border border-white/20 px-3 py-1 text-xs text-white hover:border-[#c4b5fd]"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      onClick={() => void togglePartyModeActive(m)}
+                      className="rounded-full border border-white/20 px-3 py-1 text-xs text-[#d6d0c7] hover:text-white"
+                    >
+                      {m.is_active ? "Hide" : "Show"}
+                    </button>
+                    <button
+                      onClick={() => void deletePartyMode(m)}
+                      className="rounded-full border border-rose-500/40 px-3 py-1 text-xs text-rose-300 hover:bg-rose-500/20"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         )}

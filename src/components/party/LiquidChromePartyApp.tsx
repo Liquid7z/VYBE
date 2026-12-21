@@ -11,6 +11,7 @@ import {
   fetchCategories,
   fetchCutFixes,
   fetchMore,
+  fetchPartyModes,
   fetchSet,
   fetchSongsByIds,
   freeSetsUsed,
@@ -34,7 +35,7 @@ import {
   warnBeforeUnload,
 } from "@/lib/client/telemetry";
 import { expandLanguages, expandSubtypes, LANGUAGES, occasionOf, xmasOf } from "@/lib/domain/catalog-meta";
-import type { CategoryRecord, CrowdSize, OccasionId, PartyAnswers, SavedSongEntry, SetBuildResponse, SongCue, TimeVibe, XmasKindId } from "@/lib/domain/types";
+import type { CategoryRecord, CrowdSize, OccasionId, PartyAnswers, PartyModeRecord, SavedSongEntry, SetBuildResponse, SongCue, TimeVibe, XmasKindId } from "@/lib/domain/types";
 import { FreeLimitPaywall, WelcomeOnboarding } from "./OnboardingAndPaywall";
 import { PartyWizard } from "./PartyWizard";
 import { SetReview } from "./SetReview";
@@ -119,6 +120,7 @@ export function LiquidChromePartyApp() {
 
   const [catalog, setCatalog] = useState<{ counts: Record<string, number>; unsure: number } | null>(null);
   const [categories, setCategories] = useState<CategoryRecord[]>([]);
+  const [partyModes, setPartyModes] = useState<PartyModeRecord[]>([]);
   const [catalogErr, setCatalogErr] = useState<string | null>(null);
 
   const [funnelErr, setFunnelErr] = useState<string | null>(null);
@@ -151,15 +153,16 @@ export function LiquidChromePartyApp() {
 
   useEffect(captureSource, []);
 
-  // Load initial catalog counts & dynamic categories
+  // Load initial catalog counts, dynamic categories & dynamic party modes
   useEffect(() => {
     let cancelled = false;
     const load = (attempt: number) => {
-      Promise.all([fetchCatalog(), fetchCategories()])
-        .then(([res, cats]) => {
+      Promise.all([fetchCatalog(), fetchCategories(), fetchPartyModes()])
+        .then(([res, cats, modes]) => {
           if (!cancelled) {
             setCatalog(res);
             setCategories(cats);
+            setPartyModes(modes);
           }
         })
         .catch((err) => {
@@ -593,6 +596,7 @@ export function LiquidChromePartyApp() {
         key={`funnel-${funnelKey}`}
         counts={catalog.counts}
         categories={categories}
+        partyModes={partyModes}
         error={funnelErr}
         me={me}
         onHome={resetHome}

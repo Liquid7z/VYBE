@@ -18,11 +18,14 @@ import {
   XMAS_KINDS,
   xmasOf,
 } from "@/lib/domain/catalog-meta";
+import { SEED_PARTY_MODES } from "@/lib/db/seed-modes";
 import type {
   ArtistCount,
   CategoryRecord,
   OccasionId,
   PartyAnswers,
+  PartyModeOption,
+  PartyModeRecord,
   SongCue,
   TimeVibe,
   UserProfile,
@@ -32,6 +35,7 @@ import type {
 interface PartyWizardProps {
   counts: Record<string, number>;
   categories?: CategoryRecord[];
+  partyModes?: PartyModeRecord[];
   error: string | null;
   me: { loaded: boolean; enabled: boolean; user: UserProfile | null };
   onDone: (answers: PartyAnswers) => void;
@@ -44,6 +48,7 @@ interface PartyWizardProps {
 export function PartyWizard({
   counts,
   categories,
+  partyModes,
   error,
   me,
   onDone,
@@ -52,7 +57,7 @@ export function PartyWizard({
   onShaadi,
   onChristmas,
 }: PartyWizardProps) {
-  const [step, setStep] = useState(0); // -2 xmas, -1 shaadi, 0..3 normal wizard (no crowd step)
+  const [step, setStep] = useState(0); // -2 preset mode, -1 occasion mode, 0..3 normal wizard (no crowd step)
   const [languages, setLanguages] = useState<string[]>([]);
   const [subtypes, setSubtypes] = useState<string[]>([]);
   const [shaadiOn, setShaadiOn] = useState(false);
@@ -61,6 +66,13 @@ export function PartyWizard({
 
   const [xmasOn, setXmasOn] = useState(false);
   const [xmasKind, setXmasKind] = useState<XmasKindId | null>(null);
+
+  // Active dynamic mode from admin-managed party_modes
+  const modeList = partyModes?.length ? partyModes : SEED_PARTY_MODES;
+  const [activePresetMode, setActivePresetMode] = useState<PartyModeRecord | null>(null);
+  const [activeOccasionMode, setActiveOccasionMode] = useState<PartyModeRecord | null>(null);
+  const [activeOccasionOpt, setActiveOccasionOpt] = useState<PartyModeOption | null>(null);
+  const [activeAiMode, setActiveAiMode] = useState<PartyModeRecord | null>(null);
 
   const [time, setTime] = useState<TimeVibe | null>(null);
   const [artists, setArtists] = useState<string[]>([]);
@@ -214,28 +226,33 @@ export function PartyWizard({
 
   const finishWithTime = (pickedTime: TimeVibe) => {
     const occ = shaadiOn ? occasionOf(occasion) : null;
-    onDone(
-      occ
-        ? {
-            languages,
-            subtypes,
-            time: occ.time,
-            crowd: "medium",
-            occasion: occ.id,
-            ...(artists.length ? { artists } : {}),
-          }
-        : {
-            languages,
-            subtypes,
-            time: pickedTime,
-            crowd: "medium",
-            ...(artists.length ? { artists } : {}),
-          },
-    );
+    if (occ) {
+      onDone({
+        languages,
+        subtypes,
+        time: occ.time,
+        crowd: "medium",
+        occasion: occ.id,
+        ...(artists.length ? { artists } : {}),
+      });
+      return;
+    }
+    const customLabel =
+      shaadiOn && activeOccasionOpt && activeOccasionMode
+        ? `${activeOccasionMode.label}: ${activeOccasionOpt.label}`
+        : null;
+    onDone({
+      languages,
+      subtypes,
+      time: activeOccasionOpt?.time ?? pickedTime,
+      crowd: "medium",
+      ...(customLabel ? { ai_prompt: customLabel } : {}),
+      ...(artists.length ? { artists } : {}),
+    });
   };
 
-  // Normal: 4 steps (0->1->2->3); Shaadi: 4 steps (-1->0->1->2->Build); Christmas: 1 step (-2->Build)
-  const totalSteps = xmasOn ? 1 : 4;
+  // Normal: 4 steps (0->1->2->3); Occasion (Shaadi/custom): 4 steps (-1->0->1->2->Build); Preset (Christmas/custom): 1 step (-2->Build)
+  const totalSteps = xmasOn || step === -2 ? 1 : 4;
   const currentStepNum = xmasOn
     ? 1
     : shaadiOn
@@ -360,132 +377,172 @@ export function PartyWizard({
       <div ref={sectionRef} className="mt-8 flex-1">
         {step === -2 && (
           <StepFrame
-            eyebrow="Christmas Edition"
-            title="Pick the holiday mood"
-            sub="Seamless audio-only holiday sets fused straight into the drop."
+            eyebrow={activePresetMode?.label ?? "Christmas Edition"}
+            title={activePresetMode ? `Pick your ${activePresetMode.label} vibe` : "Pick the holiday mood"}
+            sub={activePresetMode?.description || "Seamless audio-only sets fused straight into the drop."}
             onBack={() => {
               setXmasOn(false);
               setXmasKind(null);
+              setActivePresetMode(null);
               setLanguages([]);
               setStep(0);
             }}
           >
             <div className="mx-auto grid max-w-3xl gap-3.5 sm:grid-cols-2">
-              {XMAS_KINDS.map((k) => (
-                <OptionTile
-                  key={k.id}
-                  selected={xmasKind === k.id}
-                  label={k.label}
-                  hint={k.hint}
-                  accent={k.accent}
-                  tall
-                  onClick={() => {
-                    setXmasKind(k.id);
-                    onDone({
-                      languages: k.languages,
-                      subtypes: [],
-                      time: k.time,
-                      crowd: "medium",
-                      christmas: k.id,
-                    });
-                  }}
-                />
-              ))}
+              {(activePresetMode?.options?.length ? activePresetMode.options : XMAS_KINDS).map((k) => {
+                const isXmas = !activePresetMode || activePresetMode.id === "christmas";
+                return (
+                  <OptionTile
+                    key={k.id}
+                    selected={xmasKind === k.id}
+                    label={k.label}
+                    hint={k.hint}
+                    accent={k.accent}
+                    tall
+                    onClick={() => {
+                      if (isXmas) setXmasKind(k.id as XmasKindId);
+                      onDone({
+                        languages: k.languages?.length ? k.languages : ["hindi", "punjabi", "english"],
+                        subtypes: [],
+                        time: k.time,
+                        crowd: "medium",
+                        ...(isXmas ? { christmas: k.id } : { ai_prompt: `${activePresetMode.label}: ${k.label}` }),
+                      });
+                    }}
+                  />
+                );
+              })}
             </div>
           </StepFrame>
         )}
 
         {step === -1 && (
           <StepFrame
-            eyebrow="Shaadi Mode"
-            title="Which celebration?"
-            sub="Tailored energy curve & wedding hooks queued automatically."
+            eyebrow={activeOccasionMode?.label ?? "Shaadi Mode"}
+            title={activeOccasionMode?.id === "shaadi" || !activeOccasionMode ? "Which celebration?" : `Pick your ${activeOccasionMode.label} vibe`}
+            sub={activeOccasionMode?.description || "Tailored energy curve & hooks queued automatically."}
             onBack={() => {
               setShaadiOn(false);
               setOccasion(null);
+              setActiveOccasionMode(null);
+              setActiveOccasionOpt(null);
               setStep(0);
             }}
           >
             <div className="mx-auto grid max-w-4xl gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {OCCASIONS.map((occ) => (
-                <OptionTile
-                  key={occ.id}
-                  selected={occasion === occ.id}
-                  label={occ.label}
-                  hint={occ.hint}
-                  accent={occ.accent}
-                  onClick={() => {
-                    setOccasion(occ.id);
-                    setSubtypesEdited(false);
-                    if (!languages.length) {
-                      setLanguages([
+              {(activeOccasionMode?.options?.length ? activeOccasionMode.options : OCCASIONS).map((occ) => {
+                const isBuiltInShaadi = OCCASIONS.some((o) => o.id === occ.id);
+                const occLangs =
+                  "languages" in occ && Array.isArray(occ.languages) && occ.languages.length
+                    ? occ.languages
+                    : [
                         "hindi",
                         "punjabi",
                         ...(occ.id === "cocktail" || occ.id === "afterparty" ? ["english"] : []),
-                      ]);
-                    }
-                    setStep(0);
-                  }}
-                />
-              ))}
+                      ];
+                return (
+                  <OptionTile
+                    key={occ.id}
+                    selected={(activeOccasionOpt?.id ?? occasion) === occ.id}
+                    label={occ.label}
+                    hint={occ.hint}
+                    accent={occ.accent}
+                    onClick={() => {
+                      if (isBuiltInShaadi) setOccasion(occ.id as OccasionId);
+                      else setOccasion(null);
+                      setActiveOccasionOpt({
+                        id: occ.id,
+                        label: occ.label,
+                        hint: occ.hint,
+                        time: occ.time,
+                        languages: occLangs,
+                        accent: occ.accent,
+                      });
+                      setSubtypesEdited(false);
+                      if (!languages.length) {
+                        setLanguages(occLangs);
+                      }
+                      setStep(0);
+                    }}
+                  />
+                );
+              })}
             </div>
           </StepFrame>
         )}
 
         {step === 0 && (
           <StepFrame
-            eyebrow={shaadiOn ? `Shaadi · ${occasionOf(occasion)?.label ?? "Wedding"}` : "Audio-Only Autonomous DJ"}
+            eyebrow={
+              shaadiOn
+                ? `${activeOccasionMode?.label ?? "Shaadi"} · ${activeOccasionOpt?.label ?? occasionOf(occasion)?.label ?? "Event"}`
+                : "Audio-Only Autonomous DJ"
+            }
             title="What are we spinning?"
             sub="Pick your categories. We learn from your previous plays to queue relatable bangers next."
             onBack={shaadiOn ? () => setStep(-1) : undefined}
           >
-            {/* Segmented Mode Pill Bar */}
+            {/* Dynamic Segmented Mode Pill Bar (managed via Admin Modes) */}
             {!shaadiOn ? (
-              <div className="mx-auto mb-7 flex w-fit flex-wrap items-center justify-center gap-1.5 rounded-full border border-[#f5f0e8]/10 bg-[#121116]/80 p-1.5 backdrop-blur-xl">
-                <button
-                  onClick={() => setAiOpen((v) => !v)}
-                  className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
-                    aiOpen
-                      ? "bg-[#f5f0e8] text-[#0a0a0c]"
-                      : "text-[#ede9fe] hover:bg-[#c4b5fd]/15"
-                  }`}
-                >
-                  ✦ AI Architect
-                </button>
-                <button
-                  onClick={() => {
-                    setXmasOn(true);
-                    setXmasKind(null);
-                    setStep(-2);
-                  }}
-                  className="rounded-full px-4 py-1.5 text-xs font-medium text-[#fda4af] transition hover:bg-rose-500/15"
-                >
-                  Christmas
-                </button>
-                <button
-                  onClick={() => {
-                    setShaadiOn(true);
-                    setOccasion(null);
-                    setStep(-1);
-                  }}
-                  className="rounded-full px-4 py-1.5 text-xs font-medium text-[#fcd34d] transition hover:bg-amber-400/15"
-                >
-                  Shaadi
-                </button>
-                <Link
-                  href="/playlists"
-                  className="rounded-full px-4 py-1.5 text-xs font-medium text-[#a19e99] transition hover:bg-[#f5f0e8]/[0.06] hover:text-white"
-                >
-                  Smart Lists
-                </Link>
-              </div>
+              modeList.length > 0 && (
+                <div className="mx-auto mb-7 flex w-fit flex-wrap items-center justify-center gap-1.5 rounded-full border border-[#f5f0e8]/10 bg-[#121116]/80 p-1.5 backdrop-blur-xl">
+                  {modeList.map((m) => {
+                    if (m.kind === "link") {
+                      return (
+                        <Link
+                          key={m.id}
+                          href={m.href || "/playlists"}
+                          className="rounded-full px-4 py-1.5 text-xs font-medium transition hover:bg-[#f5f0e8]/[0.06] hover:text-white"
+                          style={{ color: m.accent || "#a19e99" }}
+                        >
+                          {m.label}
+                        </Link>
+                      );
+                    }
+                    const isAiActive = m.kind === "ai" && aiOpen && (activeAiMode?.id === m.id || !activeAiMode);
+                    return (
+                      <button
+                        key={m.id}
+                        onClick={() => {
+                          if (m.kind === "ai") {
+                            if (aiOpen && activeAiMode?.id === m.id) {
+                              setAiOpen(false);
+                              setActiveAiMode(null);
+                            } else {
+                              setActiveAiMode(m);
+                              setAiOpen(true);
+                            }
+                          } else if (m.kind === "preset") {
+                            setActivePresetMode(m);
+                            setXmasOn(m.id === "christmas");
+                            setXmasKind(null);
+                            setStep(-2);
+                          } else if (m.kind === "occasion") {
+                            setActiveOccasionMode(m);
+                            setActiveOccasionOpt(null);
+                            setShaadiOn(true);
+                            setOccasion(null);
+                            setStep(-1);
+                          }
+                        }}
+                        className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+                          isAiActive ? "bg-[#f5f0e8] text-[#0a0a0c]" : "hover:bg-white/[0.08]"
+                        }`}
+                        style={isAiActive ? undefined : { color: m.accent || "#ede9fe" }}
+                      >
+                        {m.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )
             ) : (
               <div className="mb-6 flex justify-center">
                 <button
                   onClick={() => setStep(-1)}
                   className="rounded-full border border-amber-400/35 bg-amber-400/10 px-4 py-1.5 font-mono text-xs uppercase tracking-wider text-amber-200 transition hover:bg-amber-400/20"
                 >
-                  {(occasionOf(occasion)?.label ?? "Wedding").toUpperCase()} · CHANGE
+                  {(activeOccasionOpt?.label ?? occasionOf(occasion)?.label ?? activeOccasionMode?.label ?? "Event").toUpperCase()} · CHANGE
                 </button>
               </div>
             )}
@@ -498,7 +555,7 @@ export function PartyWizard({
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="font-display text-sm font-semibold text-[#ede9fe]">
-                    Describe the vibe in your own words
+                    {activeAiMode?.description || "Describe the vibe in your own words"}
                   </p>
                   <Link
                     href="/ai"
@@ -523,6 +580,20 @@ export function PartyWizard({
                   </button>
                 </div>
                 {aiErr && <p className="mt-2 text-xs text-rose-400">{aiErr}</p>}
+                {activeAiMode?.ai_presets?.length ? (
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {activeAiMode.ai_presets.slice(0, 6).map((preset, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setAiPrompt(preset)}
+                        className="rounded-full border border-[#f5f0e8]/12 bg-black/30 px-3 py-1 text-[11px] text-[#a19e99] transition hover:border-[#c4b5fd]/50 hover:text-white"
+                      >
+                        {preset.length > 48 ? `${preset.slice(0, 48)}…` : preset}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
               </form>
             )}
 

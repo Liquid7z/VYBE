@@ -9,6 +9,9 @@ import type {
   CategoryRecord,
   CategorySubtype,
   PartyAnswers,
+  PartyModeKind,
+  PartyModeOption,
+  PartyModeRecord,
   PlaybackEventRecord,
   SavedSet,
   SavedSongEntry,
@@ -25,6 +28,7 @@ import type {
   DatabaseRepository,
   TuneConsensusItem,
 } from "./repository";
+import { SEED_PARTY_MODES } from "./seed-modes";
 import { SEED_SMART_PLAYLISTS } from "./seed-playlists";
 import { SEED_SONGS } from "./seed-songs";
 
@@ -116,6 +120,20 @@ export class SqliteRepository implements DatabaseRepository {
         description TEXT NOT NULL DEFAULT '',
         accent TEXT NOT NULL DEFAULT '#c4b5fd',
         subtypes TEXT NOT NULL DEFAULT '[]',
+        is_active INTEGER NOT NULL DEFAULT 1,
+        sort_order INTEGER NOT NULL DEFAULT 100,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS party_modes (
+        id TEXT PRIMARY KEY,
+        label TEXT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'preset',
+        description TEXT NOT NULL DEFAULT '',
+        accent TEXT NOT NULL DEFAULT '#c4b5fd',
+        href TEXT,
+        ai_presets TEXT NOT NULL DEFAULT '[]',
+        options TEXT NOT NULL DEFAULT '[]',
         is_active INTEGER NOT NULL DEFAULT 1,
         sort_order INTEGER NOT NULL DEFAULT 100,
         created_at TEXT NOT NULL,
@@ -318,6 +336,32 @@ export class SqliteRepository implements DatabaseRepository {
       });
     }
 
+    const modeRow = this.db.prepare("SELECT COUNT(*) as c FROM party_modes").get();
+    if (Number(modeRow?.c ?? 0) === 0) {
+      const insertMode = this.db.prepare(`
+        INSERT OR IGNORE INTO party_modes (
+          id, label, kind, description, accent, href, ai_presets, options,
+          is_active, sort_order, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const m of SEED_PARTY_MODES) {
+        insertMode.run(
+          m.id,
+          m.label,
+          m.kind,
+          m.description,
+          m.accent,
+          m.href ?? null,
+          JSON.stringify(m.ai_presets ?? []),
+          JSON.stringify(m.options ?? []),
+          m.is_active ? 1 : 0,
+          m.sort_order,
+          ts,
+          ts,
+        );
+      }
+    }
+
     const plRow = this.db.prepare("SELECT COUNT(*) as c FROM smart_playlists").get();
     if (Number(plRow?.c ?? 0) === 0) {
       const insertPl = this.db.prepare(`
@@ -471,6 +515,101 @@ export class SqliteRepository implements DatabaseRepository {
 
   async deleteCategory(id: string): Promise<boolean> {
     const res = this.db.prepare("DELETE FROM categories WHERE id = ?").run(id);
+    return res.changes > 0;
+  }
+
+  private rowToPartyMode(row: Record<string, unknown>): PartyModeRecord {
+    return {
+      id: String(row.id),
+      label: String(row.label),
+      kind: (String(row.kind) as PartyModeKind) || "preset",
+      description: String(row.description ?? ""),
+      accent: String(row.accent || "#c4b5fd"),
+      href: row.href ? String(row.href) : null,
+      ai_presets: parseJson<string[]>(row.ai_presets, []),
+      options: parseJson<PartyModeOption[]>(row.options, []),
+      is_active: Boolean(row.is_active),
+      sort_order: Number(row.sort_order ?? 100),
+      created_at: String(row.created_at),
+      updated_at: String(row.updated_at),
+    };
+  }
+
+  async listPartyModes(includeInactive = false): Promise<PartyModeRecord[]> {
+    const sql = includeInactive
+      ? "SELECT * FROM party_modes ORDER BY sort_order ASC, label ASC"
+      : "SELECT * FROM party_modes WHERE is_active = 1 ORDER BY sort_order ASC, label ASC";
+    return this.db.prepare(sql).all().map((r) => this.rowToPartyMode(r));
+  }
+
+  async upsertPartyMode(input: {
+    id: string;
+    label: string;
+    kind: PartyModeKind;
+    description?: string;
+    accent?: string;
+    href?: string | null;
+    ai_presets?: string[];
+    options?: PartyModeOption[];
+    is_active?: boolean;
+    sort_order?: number;
+  }): Promise<PartyModeRecord> {
+    const cleanId = input.id
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40);
+    if (!cleanId) throw new Error("Mode ID cannot be empty.");
+    const existing = this.db.prepare("SELECT * FROM party_modes WHERE id = ?").get(cleanId);
+    const ts = nowIso();
+    if (existing) {
+      this.db
+        .prepare(
+          `UPDATE party_modes SET label = ?, kind = ?, description = ?, accent = ?, href = ?, ai_presets = ?, options = ?, is_active = ?, sort_order = ?, updated_at = ? WHERE id = ?`,
+        )
+        .run(
+          input.label.trim() || String(existing.label),
+          input.kind,
+          input.description ?? String(existing.description ?? ""),
+          input.accent ?? String(existing.accent || "#c4b5fd"),
+          input.href !== undefined ? input.href : existing.href ?? null,
+          JSON.stringify(input.ai_presets ?? parseJson<string[]>(existing.ai_presets, [])),
+          JSON.stringify(input.options ?? parseJson<PartyModeOption[]>(existing.options, [])),
+          input.is_active === undefined ? Number(existing.is_active) : input.is_active ? 1 : 0,
+          input.sort_order ?? Number(existing.sort_order ?? 100),
+          ts,
+          cleanId,
+        );
+    } else {
+      const nextSort =
+        input.sort_order ??
+        Number(this.db.prepare("SELECT COALESCE(MAX(sort_order), 0) + 10 as m FROM party_modes").get()?.m ?? 100);
+      this.db
+        .prepare(
+          `INSERT INTO party_modes (id, label, kind, description, accent, href, ai_presets, options, is_active, sort_order, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          cleanId,
+          input.label.trim(),
+          input.kind,
+          input.description?.trim() ?? "",
+          input.accent?.trim() || "#c4b5fd",
+          input.href ?? null,
+          JSON.stringify(input.ai_presets ?? []),
+          JSON.stringify(input.options ?? []),
+          input.is_active === false ? 0 : 1,
+          nextSort,
+          ts,
+          ts,
+        );
+    }
+    const row = this.db.prepare("SELECT * FROM party_modes WHERE id = ?").get(cleanId)!;
+    return this.rowToPartyMode(row);
+  }
+
+  async deletePartyMode(id: string): Promise<boolean> {
+    const res = this.db.prepare("DELETE FROM party_modes WHERE id = ?").run(id);
     return res.changes > 0;
   }
 

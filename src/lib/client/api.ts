@@ -6,6 +6,7 @@ import type {
   ArtistCount,
   CategoryRecord,
   PartyAnswers,
+  PartyModeRecord,
   SavedSongEntry,
   SetBuildResponse,
   SongCue,
@@ -55,6 +56,13 @@ export async function fetchCategories(): Promise<CategoryRecord[]> {
   if (!res.ok) return [];
   const data = (await res.json()) as { categories?: CategoryRecord[] };
   return data.categories ?? [];
+}
+
+export async function fetchPartyModes(): Promise<PartyModeRecord[]> {
+  const res = await fetch("/api/modes", { cache: "no-store" });
+  if (!res.ok) return [];
+  const data = (await res.json()) as { modes?: PartyModeRecord[] };
+  return data.modes ?? [];
 }
 
 export async function fetchSet(

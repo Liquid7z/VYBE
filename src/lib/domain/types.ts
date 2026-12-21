@@ -54,6 +54,36 @@ export interface CategoryRecord {
   song_count?: number;
 }
 
+export type PartyModeKind = "ai" | "preset" | "occasion" | "link";
+
+export interface PartyModeOption {
+  id: string;
+  label: string;
+  hint: string;
+  time: TimeVibe;
+  languages: string[];
+  subtypes?: string[];
+  accent: string;
+  target?: number;
+  share?: number;
+  tags?: string[];
+}
+
+export interface PartyModeRecord {
+  id: string;
+  label: string;
+  kind: PartyModeKind;
+  description: string;
+  accent: string;
+  href?: string | null;
+  ai_presets: string[];
+  options: PartyModeOption[];
+  is_active: boolean;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface ActiveSessionRecord {
   session_id: string;
   events_count: number;

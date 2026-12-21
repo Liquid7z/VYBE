@@ -6,6 +6,9 @@ import type {
   CategoryRecord,
   CategorySubtype,
   PartyAnswers,
+  PartyModeKind,
+  PartyModeOption,
+  PartyModeRecord,
   PlaybackEventRecord,
   SavedSet,
   SavedSongEntry,
@@ -69,6 +72,22 @@ export interface DatabaseRepository {
     sort_order?: number;
   }): Promise<CategoryRecord>;
   deleteCategory(id: string): Promise<boolean>;
+
+  // Party Modes (AI Architect, Christmas, Shaadi, Smart Lists, Custom)
+  listPartyModes(includeInactive?: boolean): Promise<PartyModeRecord[]>;
+  upsertPartyMode(input: {
+    id: string;
+    label: string;
+    kind: PartyModeKind;
+    description?: string;
+    accent?: string;
+    href?: string | null;
+    ai_presets?: string[];
+    options?: PartyModeOption[];
+    is_active?: boolean;
+    sort_order?: number;
+  }): Promise<PartyModeRecord>;
+  deletePartyMode(id: string): Promise<boolean>;
 
   // Songs
   listSongs(opts?: {
