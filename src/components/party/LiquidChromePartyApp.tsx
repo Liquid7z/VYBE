@@ -12,6 +12,7 @@ import {
   fetchCategories,
   fetchCutFixes,
   fetchMore,
+  fetchNavItems,
   fetchPartyModes,
   fetchSet,
   fetchSongsByIds,
@@ -38,7 +39,7 @@ import {
   warnBeforeUnload,
 } from "@/lib/client/telemetry";
 import { expandLanguages, expandSubtypes, LANGUAGES, occasionOf, xmasOf } from "@/lib/domain/catalog-meta";
-import type { CategoryRecord, CrowdSize, OccasionId, PartyAnswers, PartyModeRecord, SavedSongEntry, SetBuildResponse, SongCue, TimeVibe, XmasKindId } from "@/lib/domain/types";
+import type { CategoryRecord, CrowdSize, NavItemRecord, OccasionId, PartyAnswers, PartyModeRecord, SavedSongEntry, SetBuildResponse, SongCue, TimeVibe, XmasKindId } from "@/lib/domain/types";
 import { FreeLimitPaywall, WelcomeOnboarding } from "./OnboardingAndPaywall";
 import { PartyWizard } from "./PartyWizard";
 import { SetReview } from "./SetReview";
@@ -264,7 +265,9 @@ export function LiquidChromePartyApp() {
 
   const [catalog, setCatalog] = useState<{ counts: Record<string, number>; unsure: number } | null>(null);
   const [categories, setCategories] = useState<CategoryRecord[]>([]);
+  const [categoriesLoaded, setCategoriesLoaded] = useState(false);
   const [partyModes, setPartyModes] = useState<PartyModeRecord[]>([]);
+  const [navItems, setNavItems] = useState<NavItemRecord[] | undefined>(undefined);
   const [catalogErr, setCatalogErr] = useState<string | null>(null);
 
   const [funnelErr, setFunnelErr] = useState<string | null>(null);
@@ -299,16 +302,18 @@ export function LiquidChromePartyApp() {
 
   useEffect(captureSource, []);
 
-  // Load initial catalog counts, dynamic categories & dynamic party modes
+  // Load initial catalog counts, dynamic categories, party modes & navbar items
   useEffect(() => {
     let cancelled = false;
     const load = (attempt: number) => {
-      Promise.all([fetchCatalog(), fetchCategories(), fetchPartyModes()])
-        .then(([res, cats, modes]) => {
+      Promise.all([fetchCatalog(), fetchCategories(), fetchPartyModes(), fetchNavItems()])
+        .then(([res, cats, modes, nav]) => {
           if (!cancelled) {
             setCatalog(res);
             setCategories(cats);
+            setCategoriesLoaded(true);
             setPartyModes(modes);
+            if (nav !== null) setNavItems(nav);
           }
         })
         .catch((err) => {
@@ -860,7 +865,9 @@ export function LiquidChromePartyApp() {
         key={`funnel-${funnelKey}`}
         counts={catalog.counts}
         categories={categories}
+        categoriesLoaded={categoriesLoaded}
         partyModes={partyModes}
+        navItems={navItems}
         error={funnelErr}
         me={me}
         onHome={resetHome}

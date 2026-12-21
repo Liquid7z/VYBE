@@ -132,7 +132,7 @@ export class SupabaseRepository implements DatabaseRepository {
     ]);
     const counts: Record<string, number> = {};
     for (const r of songLangRes.data ?? []) counts[r.language] = (counts[r.language] ?? 0) + 1;
-    if (catRes.error || !catRes.data?.length) {
+    if (catRes.error || (!catRes.data?.length && includeInactive)) {
       const ts = new Date().toISOString();
       return LANGUAGES.map((l, idx) => ({
         id: l.id,

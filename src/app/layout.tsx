@@ -22,7 +22,7 @@ const jetbrains = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "VYBE · Autonomous Audio Atelier",
+  title: "VYBE",
   description:
     "Tell VYBE the room and it plays the set: Bollywood, Punjabi, EDM, Hip-Hop & global party tracks that drop straight into the hook and crossfade seamlessly.",
 };

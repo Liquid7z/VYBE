@@ -12,6 +12,7 @@ import type {
   AiPartySessionRecord,
   AppSettings,
   CategoryRecord,
+  NavItemRecord,
   PartyModeKind,
   PartyModeOption,
   PartyModeRecord,
@@ -26,6 +27,7 @@ import type { LiveMusicSearchResult } from "@/lib/music/search-provider";
 
 type AdminTab =
   | "overview"
+  | "nav"
   | "modes"
   | "categories"
   | "songs"
@@ -78,6 +80,13 @@ export default function AdminDashboardPage() {
 
   const [categories, setCategories] = useState<CategoryRecord[]>([]);
   const [partyModes, setPartyModes] = useState<PartyModeRecord[]>([]);
+  const [navItems, setNavItems] = useState<NavItemRecord[]>([]);
+  const [navEditingId, setNavEditingId] = useState<string | null>(null);
+  const [navLabel, setNavLabel] = useState("");
+  const [navHref, setNavHref] = useState("");
+  const [navIcon, setNavIcon] = useState("");
+  const [navKind, setNavKind] = useState<"discover" | "link">("link");
+  const [navActive, setNavActive] = useState(true);
   const [songs, setSongs] = useState<SongCue[]>([]);
   const [allSongs, setAllSongs] = useState<SongCue[]>([]);
   const [songQuery, setSongQuery] = useState("");
@@ -238,6 +247,96 @@ export default function AdminDashboardPage() {
     }
   }, []);
 
+  const loadNavItems = useCallback(async () => {
+    const res = await fetch("/api/admin/nav", { cache: "no-store" });
+    if (res.ok) {
+      const data = (await res.json()) as { items?: NavItemRecord[] };
+      setNavItems(data.items ?? []);
+    }
+  }, []);
+
+  const resetNavForm = () => {
+    setNavEditingId(null);
+    setNavLabel("");
+    setNavHref("");
+    setNavIcon("");
+    setNavKind("link");
+    setNavActive(true);
+  };
+
+  const saveNavItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!navLabel.trim()) return;
+    const res = await fetch("/api/admin/nav", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        ...(navEditingId ? { id: navEditingId } : {}),
+        label: navLabel.trim(),
+        href: navKind === "discover" ? "#discover" : navHref.trim() || "/",
+        icon: navIcon.trim(),
+        kind: navKind,
+        is_active: navActive,
+      }),
+    });
+    const data = (await res.json()) as { ok?: boolean; items?: NavItemRecord[]; error?: string };
+    if (!res.ok) {
+      notify(data.error || "Failed to save nav item");
+      return;
+    }
+    if (data.items) setNavItems(data.items);
+    notify(navEditingId ? `Updated "${navLabel.trim()}"` : `Created "${navLabel.trim()}"`);
+    resetNavForm();
+  };
+
+  const toggleNavActive = async (item: NavItemRecord) => {
+    const res = await fetch("/api/admin/nav", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: item.id, is_active: !item.is_active }),
+    });
+    const data = (await res.json()) as { items?: NavItemRecord[] };
+    if (res.ok && data.items) {
+      setNavItems(data.items);
+      notify(`${item.label} ${item.is_active ? "hidden" : "visible"} on site`);
+    }
+  };
+
+  const moveNavItem = async (item: NavItemRecord, dir: "up" | "down") => {
+    const res = await fetch("/api/admin/nav", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: item.id, move: dir }),
+    });
+    const data = (await res.json()) as { items?: NavItemRecord[] };
+    if (res.ok && data.items) setNavItems(data.items);
+  };
+
+  const deleteNavItem = async (item: NavItemRecord) => {
+    const res = await fetch(`/api/admin/nav?id=${encodeURIComponent(item.id)}`, {
+      method: "DELETE",
+    });
+    const data = (await res.json()) as { items?: NavItemRecord[] };
+    if (res.ok && data.items) {
+      setNavItems(data.items);
+      notify(`Deleted "${item.label}"`);
+      if (navEditingId === item.id) resetNavForm();
+    }
+  };
+
+  const restoreDefaultNav = async () => {
+    const res = await fetch("/api/admin/nav", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ restoreDefaults: true }),
+    });
+    const data = (await res.json()) as { items?: NavItemRecord[] };
+    if (res.ok && data.items) {
+      setNavItems(data.items);
+      notify("Restored default navbar items");
+    }
+  };
+
   const loadSongs = useCallback(async () => {
     const params = new URLSearchParams();
     if (songQuery.trim()) params.set("q", songQuery.trim());
@@ -318,6 +417,7 @@ export default function AdminDashboardPage() {
     void loadOverview().then((ok) => {
       if (ok) {
         void Promise.all([
+          loadNavItems(),
           loadPartyModes(),
           loadCategories(),
           loadSongs(),
@@ -330,7 +430,7 @@ export default function AdminDashboardPage() {
         ]);
       }
     });
-  }, [loadOverview, loadPartyModes, loadCategories, loadSongs, loadAllSongs, loadTuning, loadRequests, loadUserSearches, loadPlaylists, loadUsers]);
+  }, [loadOverview, loadNavItems, loadPartyModes, loadCategories, loadSongs, loadAllSongs, loadTuning, loadRequests, loadUserSearches, loadPlaylists, loadUsers]);
 
   useEffect(() => {
     if (authState === "ready") void loadSongs();
@@ -1223,6 +1323,7 @@ export default function AdminDashboardPage() {
           {(
             [
               { id: "overview", label: "Overview" },
+              { id: "nav", label: `Nav (${navItems.filter((n) => n.is_active).length}/${navItems.length})` },
               { id: "modes", label: `Modes (${partyModes.length})` },
               { id: "categories", label: `Categories (${categoryOptions.length})` },
               { id: "songs", label: `Songs (${stats?.totalSongs ?? songs.length})` },
@@ -1325,6 +1426,208 @@ export default function AdminDashboardPage() {
                     </div>
                   ))}
                 </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB: NAVIGATION CRUD (∞ Discover, AI Studio, Playlists, Catalog, Tune, Custom) */}
+        {tab === "nav" && (
+          <div className="mt-7 grid gap-6 lg:grid-cols-[380px_minmax(0,1fr)]">
+            <form onSubmit={saveNavItem} className="chrome-panel h-fit space-y-4 rounded-3xl p-6">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-xl font-bold text-[#f5f0e8]">
+                  {navEditingId ? "Edit Nav Item" : "Create Nav Item"}
+                </h2>
+                {navEditingId && (
+                  <button
+                    type="button"
+                    onClick={resetNavForm}
+                    className="font-mono text-xs text-[#a19e99] hover:text-white"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
+
+              <div>
+                <label className="font-mono text-[10px] uppercase tracking-wider text-[#a19e99]">
+                  Label
+                </label>
+                <input
+                  required
+                  value={navLabel}
+                  onChange={(e) => setNavLabel(e.target.value)}
+                  placeholder="e.g. Discover, AI Studio, Events"
+                  className="mt-1 w-full rounded-full border border-[#f5f0e8]/15 bg-black/45 px-4 py-2.5 text-sm text-white focus:border-[#c4b5fd] focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-mono text-[10px] uppercase tracking-wider text-[#a19e99]">
+                    Type
+                  </label>
+                  <select
+                    value={navKind}
+                    onChange={(e) => setNavKind(e.target.value as "discover" | "link")}
+                    className="mt-1 w-full rounded-full border border-[#f5f0e8]/15 bg-[#121116] px-4 py-2.5 text-sm text-white focus:border-[#c4b5fd] focus:outline-none"
+                  >
+                    <option value="link">Page / URL Link</option>
+                    <option value="discover">Discover Radio</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="font-mono text-[10px] uppercase tracking-wider text-[#a19e99]">
+                    Icon (optional)
+                  </label>
+                  <input
+                    value={navIcon}
+                    onChange={(e) => setNavIcon(e.target.value)}
+                    placeholder="∞, ✦, ♫"
+                    className="mt-1 w-full rounded-full border border-[#f5f0e8]/15 bg-black/45 px-4 py-2.5 text-sm text-white focus:border-[#c4b5fd] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {navKind === "link" && (
+                <div>
+                  <label className="font-mono text-[10px] uppercase tracking-wider text-[#a19e99]">
+                    URL / Path
+                  </label>
+                  <input
+                    required
+                    value={navHref}
+                    onChange={(e) => setNavHref(e.target.value)}
+                    placeholder="/playlists or https://..."
+                    className="mt-1 w-full rounded-full border border-[#f5f0e8]/15 bg-black/45 px-4 py-2.5 font-mono text-xs text-white focus:border-[#c4b5fd] focus:outline-none"
+                  />
+                </div>
+              )}
+
+              <label className="flex items-center gap-2 text-xs text-[#d6d0c7]">
+                <input
+                  type="checkbox"
+                  checked={navActive}
+                  onChange={(e) => setNavActive(e.target.checked)}
+                  className="h-4 w-4 accent-[#c4b5fd]"
+                />
+                Visible in top navigation bar
+              </label>
+
+              <button
+                type="submit"
+                className="chrome-cta-primary h-11 w-full rounded-full font-display text-xs font-bold uppercase tracking-wider"
+              >
+                {navEditingId ? "Update Nav Item" : "＋ Add Nav Item"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void restoreDefaultNav()}
+                className="h-9 w-full rounded-full border border-[#f5f0e8]/14 text-xs text-[#a19e99] transition hover:border-[#c4b5fd]/50 hover:text-white"
+              >
+                Restore Defaults
+              </button>
+            </form>
+
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                <div>
+                  <h2 className="font-display text-xl font-bold text-[#f5f0e8]">
+                    Top Navbar Items
+                  </h2>
+                  <p className="text-xs text-[#a19e99]">
+                    Hide, disable, reorder, or create items shown on the main VYBE navbar.
+                    Hiding Discover also hides the Discover Radio hero pill.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid gap-3">
+                {navItems.map((item, idx) => (
+                  <div
+                    key={item.id}
+                    className="chrome-panel flex flex-wrap items-center justify-between gap-3 rounded-3xl p-4 sm:p-5"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-display text-base font-bold text-[#f5f0e8]">
+                          {item.icon ? `${item.icon} ` : ""}
+                          {item.label}
+                        </span>
+                        <span className="rounded-full border border-white/12 bg-white/[0.04] px-2.5 py-0.5 font-mono text-[10px] uppercase text-[#a19e99]">
+                          {item.kind}
+                        </span>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 font-mono text-[9px] uppercase ${
+                            item.is_active
+                              ? "bg-emerald-400/15 text-emerald-300"
+                              : "bg-white/10 text-[#a19e99]"
+                          }`}
+                        >
+                          {item.is_active ? "Visible" : "Hidden"}
+                        </span>
+                      </div>
+                      <p className="mt-1 truncate font-mono text-xs text-[#7c7873]">
+                        {item.kind === "discover" ? "Launches Unlimited Discover Radio" : item.href}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => void moveNavItem(item, "up")}
+                        aria-label={`Move ${item.label} up`}
+                        className="rounded-full border border-white/20 px-2.5 py-1 text-xs text-[#d6d0c7] hover:border-[#c4b5fd] hover:text-white disabled:opacity-30"
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === navItems.length - 1}
+                        onClick={() => void moveNavItem(item, "down")}
+                        aria-label={`Move ${item.label} down`}
+                        className="rounded-full border border-white/20 px-2.5 py-1 text-xs text-[#d6d0c7] hover:border-[#c4b5fd] hover:text-white disabled:opacity-30"
+                      >
+                        ↓
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void toggleNavActive(item)}
+                        className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                          item.is_active
+                            ? "border-amber-400/40 text-amber-200 hover:bg-amber-400/10"
+                            : "border-emerald-400/40 text-emerald-200 hover:bg-emerald-400/10"
+                        }`}
+                      >
+                        {item.is_active ? "Hide" : "Show"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNavEditingId(item.id);
+                          setNavLabel(item.label);
+                          setNavHref(item.kind === "discover" ? "#discover" : item.href);
+                          setNavIcon(item.icon || "");
+                          setNavKind(item.kind);
+                          setNavActive(item.is_active);
+                        }}
+                        className="rounded-full border border-white/20 px-3 py-1 text-xs text-[#f5f0e8] hover:border-[#c4b5fd]"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void deleteNavItem(item)}
+                        className="rounded-full border border-rose-500/35 px-3 py-1 text-xs text-rose-300 hover:bg-rose-500/10"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           </div>

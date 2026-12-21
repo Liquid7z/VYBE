@@ -57,6 +57,16 @@ export interface CategoryRecord {
 
 export type PartyModeKind = "ai" | "preset" | "occasion" | "link";
 
+export interface NavItemRecord {
+  id: string;
+  label: string;
+  href: string;
+  icon?: string;
+  kind: "discover" | "link";
+  is_active: boolean;
+  sort_order: number;
+}
+
 export interface PartyModeOption {
   id: string;
   label: string;

@@ -5,6 +5,7 @@ import type {
   AppSettings,
   ArtistCount,
   CategoryRecord,
+  NavItemRecord,
   PartyAnswers,
   PartyModeRecord,
   SavedSongEntry,
@@ -63,6 +64,17 @@ export async function fetchPartyModes(): Promise<PartyModeRecord[]> {
   if (!res.ok) return [];
   const data = (await res.json()) as { modes?: PartyModeRecord[] };
   return data.modes ?? [];
+}
+
+export async function fetchNavItems(): Promise<NavItemRecord[] | null> {
+  try {
+    const res = await fetch("/api/nav", { cache: "no-store" });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { items?: NavItemRecord[] };
+    return Array.isArray(data.items) ? data.items : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchSet(

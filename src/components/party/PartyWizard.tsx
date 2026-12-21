@@ -19,9 +19,11 @@ import {
   xmasOf,
 } from "@/lib/domain/catalog-meta";
 import { SEED_PARTY_MODES } from "@/lib/db/seed-modes";
+import { SEED_NAV_ITEMS } from "@/lib/db/seed-nav";
 import type {
   ArtistCount,
   CategoryRecord,
+  NavItemRecord,
   OccasionId,
   PartyAnswers,
   PartyModeOption,
@@ -35,7 +37,9 @@ import type {
 interface PartyWizardProps {
   counts: Record<string, number>;
   categories?: CategoryRecord[];
+  categoriesLoaded?: boolean;
   partyModes?: PartyModeRecord[];
+  navItems?: NavItemRecord[];
   error: string | null;
   me: { loaded: boolean; enabled: boolean; user: UserProfile | null };
   onDone: (answers: PartyAnswers) => void;
@@ -49,7 +53,9 @@ interface PartyWizardProps {
 export function PartyWizard({
   counts,
   categories,
+  categoriesLoaded = false,
   partyModes,
+  navItems,
   error,
   me,
   onDone,
@@ -69,8 +75,13 @@ export function PartyWizard({
   const [xmasOn, setXmasOn] = useState(false);
   const [xmasKind, setXmasKind] = useState<XmasKindId | null>(null);
 
-  // Active dynamic mode from admin-managed party_modes
+  // Active dynamic mode & navbar items from admin-managed settings
   const modeList = partyModes?.length ? partyModes : SEED_PARTY_MODES;
+  const activeNavList = (navItems !== undefined ? navItems : SEED_NAV_ITEMS).filter(
+    (item) => item.is_active !== false,
+  );
+  const discoverEnabled =
+    Boolean(onDiscover) && activeNavList.some((item) => item.kind === "discover");
   const [activePresetMode, setActivePresetMode] = useState<PartyModeRecord | null>(null);
   const [activeOccasionMode, setActiveOccasionMode] = useState<PartyModeRecord | null>(null);
   const [activeOccasionOpt, setActiveOccasionOpt] = useState<PartyModeOption | null>(null);
@@ -162,41 +173,43 @@ export function PartyWizard({
   const countOf = (langId: string, subId?: string) =>
     counts[subId ? `${langId}:${subId}` : langId] ?? 0;
 
-  // Dynamic categories from backend API, falling back gracefully to built-in LANGUAGES
-  const categoryList = categories?.length
-    ? categories.map((c) => ({
-        id: c.id,
-        label: c.label,
-        description: c.description,
-        subtypes: c.subtypes,
-        accent: c.accent,
-        fromDb: true,
-        isNew: Boolean(c.is_new),
-        songCount: c.song_count ?? countOf(c.id),
-      }))
-    : LANGUAGES.map((l) => ({
-        id: l.id,
-        label: l.label,
-        description: "",
-        subtypes: l.subtypes,
-        accent: "#c4b5fd",
-        fromDb: false,
-        isNew: false,
-        songCount: countOf(l.id),
-      }));
+  // Dynamic categories from backend API (strictly honored once loaded so hidden categories stay hidden)
+  const categoryList =
+    categoriesLoaded || categories?.length
+      ? (categories ?? []).map((c) => ({
+          id: c.id,
+          label: c.label,
+          description: c.description,
+          subtypes: c.subtypes,
+          accent: c.accent,
+          fromDb: true,
+          isNew: Boolean(c.is_new),
+          songCount: c.song_count ?? countOf(c.id),
+        }))
+      : LANGUAGES.map((l) => ({
+          id: l.id,
+          label: l.label,
+          description: "",
+          subtypes: l.subtypes,
+          accent: "#c4b5fd",
+          fromDb: false,
+          isNew: false,
+          songCount: countOf(l.id),
+        }));
 
-  const readyLanguages = categoryList[0]?.fromDb
-    ? categoryList
-    : orderLanguages(
-        categoryList.filter((l) => languageReady(l.id, countOf(l.id))),
-      ).map((l) => ({
-        ...l,
-        description: "",
-        accent: "#c4b5fd",
-        fromDb: false,
-        isNew: isNewLanguage(l.id),
-        songCount: countOf(l.id),
-      }));
+  const readyLanguages =
+    categoriesLoaded || categoryList[0]?.fromDb
+      ? categoryList
+      : orderLanguages(
+          categoryList.filter((l) => languageReady(l.id, countOf(l.id))),
+        ).map((l) => ({
+          ...l,
+          description: "",
+          accent: "#c4b5fd",
+          fromDb: false,
+          isNew: isNewLanguage(l.id),
+          songCount: countOf(l.id),
+        }));
   const comingSoonLanguages = categoryList.filter(
     (l) => !l.fromDb && !languageReady(l.id, countOf(l.id)),
   );
@@ -316,29 +329,47 @@ export function PartyWizard({
         </button>
 
         <nav className="hidden items-center gap-1 md:flex">
-          {onDiscover && (
-            <button
-              type="button"
-              onClick={onDiscover}
-              className="rounded-full border border-[#f5f0e8]/18 bg-[#f5f0e8]/[0.08] px-3.5 py-1.5 text-xs font-semibold text-[#f5f0e8] transition hover:border-[#c4b5fd]/55 hover:bg-[#c4b5fd]/18"
-            >
-              ∞ Discover
-            </button>
-          )}
-          {[
-            { href: "/ai", label: "AI Studio" },
-            { href: "/playlists", label: "Playlists" },
-            { href: "/songs", label: "Catalog" },
-            { href: "/tune", label: "Tune" },
-          ].map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className="rounded-full px-3 py-1.5 text-xs font-medium text-[#a19e99] transition hover:bg-[#f5f0e8]/[0.06] hover:text-[#f5f0e8]"
-            >
-              {item.label}
-            </Link>
-          ))}
+          {activeNavList.map((item) => {
+            if (item.kind === "discover") {
+              if (!onDiscover) return null;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={onDiscover}
+                  className="rounded-full border border-[#f5f0e8]/18 bg-[#f5f0e8]/[0.08] px-3.5 py-1.5 text-xs font-semibold text-[#f5f0e8] transition hover:border-[#c4b5fd]/55 hover:bg-[#c4b5fd]/18"
+                >
+                  {item.icon ? `${item.icon} ` : ""}
+                  {item.label}
+                </button>
+              );
+            }
+            const isExternal = /^https?:\/\//i.test(item.href);
+            if (isExternal) {
+              return (
+                <a
+                  key={item.id}
+                  href={item.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-full px-3 py-1.5 text-xs font-medium text-[#a19e99] transition hover:bg-[#f5f0e8]/[0.06] hover:text-[#f5f0e8]"
+                >
+                  {item.icon ? `${item.icon} ` : ""}
+                  {item.label}
+                </a>
+              );
+            }
+            return (
+              <Link
+                key={item.id}
+                href={item.href}
+                className="rounded-full px-3 py-1.5 text-xs font-medium text-[#a19e99] transition hover:bg-[#f5f0e8]/[0.06] hover:text-[#f5f0e8]"
+              >
+                {item.icon ? `${item.icon} ` : ""}
+                {item.label}
+              </Link>
+            );
+          })}
         </nav>
 
         <div className="flex shrink-0 items-center gap-2">
@@ -505,7 +536,7 @@ export function PartyWizard({
             {/* Compact Pill Mode Row */}
             {!shaadiOn ? (
               <div className="mx-auto mb-9 flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
-                {onDiscover && (
+                {discoverEnabled && onDiscover && (
                   <button
                     type="button"
                     data-stagger
@@ -676,6 +707,17 @@ export function PartyWizard({
                 />
               ))}
             </div>
+
+            {readyLanguages.length === 0 && (
+              <div className="chrome-panel rounded-3xl px-6 py-10 text-center">
+                <p className="font-display text-base font-bold text-[#f5f0e8]">
+                  No categories are currently visible
+                </p>
+                <p className="mt-1 text-xs text-[#a19e99]">
+                  Check back shortly or browse our Smart Playlists.
+                </p>
+              </div>
+            )}
 
             {comingSoonLanguages.length > 0 && (
               <p className="mt-6 text-center font-mono text-[11px] text-[#7c7873]">
