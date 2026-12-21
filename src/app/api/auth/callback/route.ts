@@ -17,15 +17,25 @@ function sanitizeNext(raw: string | null): string {
 
 export async function GET(req: NextRequest) {
   const code = req.nextUrl.searchParams.get("code");
+  const tokenHash = req.nextUrl.searchParams.get("token_hash");
+  const otpType = req.nextUrl.searchParams.get("type") as
+    | "signup"
+    | "email"
+    | "recovery"
+    | "invite"
+    | null;
   const nextPath = sanitizeNext(req.nextUrl.searchParams.get("next"));
   const origin = getPublicOrigin(req);
   const isHttps = isSecureRequest(req);
 
-  if (code && isSupabaseConfigured()) {
+  if ((code || (tokenHash && otpType)) && isSupabaseConfigured()) {
     try {
       const sb = await createSupabaseServerClient();
       if (sb) {
-        const { data, error } = await sb.auth.exchangeCodeForSession(code);
+        const result = code
+          ? await sb.auth.exchangeCodeForSession(code)
+          : await sb.auth.verifyOtp({ token_hash: tokenHash!, type: otpType! });
+        const { data, error } = result;
         if (!error && data.user?.email) {
           const db = await getDb();
           const existing = await db.getProfileByEmail(data.user.email);

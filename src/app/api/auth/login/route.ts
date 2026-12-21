@@ -4,7 +4,9 @@ import { z } from "zod";
 import { createSessionCookieValue, SESSION_COOKIE_NAME } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/repository";
 import {
+  createSupabaseAdminClient,
   createSupabaseServerClient,
+  getPublicOrigin,
   isSecureRequest,
   isSupabaseConfigured,
 } from "@/lib/supabase/server";
@@ -73,6 +75,7 @@ export async function POST(req: NextRequest) {
     // 1. Primary path: Supabase Auth Email/Password when Supabase is configured
     if (isSupabaseConfigured()) {
       const sb = await createSupabaseServerClient();
+      const origin = getPublicOrigin(req);
       if (sb) {
         if (mode === "register") {
           if (isAdminEmail) {
@@ -81,10 +84,55 @@ export async function POST(req: NextRequest) {
               { status: 403 },
             );
           }
+          const displayName = name?.trim() || normEmail.split("@")[0];
+
+          // Use server-side admin createUser with email_confirm=true so mobile/web users
+          // never get stuck on a Supabase email confirmation link pointing to localhost:3000.
+          const adminSb = createSupabaseAdminClient();
+          if (adminSb) {
+            const created = await adminSb.auth.admin.createUser({
+              email: normEmail,
+              password,
+              email_confirm: true,
+              user_metadata: { full_name: displayName },
+            });
+            if (created.error) {
+              const msg = created.error.message || "Registration failed";
+              const exists = /already|exists|registered/i.test(msg);
+              return NextResponse.json(
+                { error: exists ? "An account with this email already exists. Please sign in." : msg },
+                { status: exists ? 409 : 400 },
+              );
+            }
+            const userId = created.data.user?.id ?? `usr_${randomBytes(6).toString("hex")}`;
+            // Establish Supabase session cookies too (best-effort)
+            await sb.auth.signInWithPassword({ email: normEmail, password }).catch(() => {});
+            const profile = await db.upsertProfile({
+              id: userId,
+              email: normEmail,
+              name: displayName,
+              role: "user",
+            });
+            await db.touchProfileSeen(profile.id).catch(() => {});
+            const redirect = sanitizeNext(next, "/?signedin=1&welcome=1");
+            return attachSessionCookie(
+              NextResponse.json({ ok: true, user: profile, redirect }),
+              profile,
+              isHttps,
+            );
+          }
+
+          // Fallback to standard signUp with explicit production emailRedirectTo
+          const redirectTo = `${origin}/api/auth/callback?next=${encodeURIComponent(
+            sanitizeNext(next, "/?signedin=1&welcome=1"),
+          )}`;
           const { data, error } = await sb.auth.signUp({
             email: normEmail,
             password,
-            options: { data: { full_name: name?.trim() || normEmail.split("@")[0] } },
+            options: {
+              emailRedirectTo: redirectTo,
+              data: { full_name: displayName },
+            },
           });
           if (error) {
             return NextResponse.json({ error: error.message }, { status: 400 });
@@ -93,7 +141,6 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ error: "Registration could not be completed." }, { status: 400 });
           }
           if (!data.session) {
-            // Email confirmation enabled in Supabase Auth
             return NextResponse.json({
               ok: true,
               needsEmailConfirm: true,
@@ -103,7 +150,7 @@ export async function POST(req: NextRequest) {
           const profile = await db.upsertProfile({
             id: data.user.id,
             email: normEmail,
-            name: name?.trim() || normEmail.split("@")[0],
+            name: displayName,
             role: "user",
           });
           await db.touchProfileSeen(profile.id).catch(() => {});

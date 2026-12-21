@@ -31,24 +31,26 @@ function BigActionButton({
   primary,
   active,
   disabled,
+  className = "",
 }: {
   children: React.ReactNode;
   onClick: () => void;
   primary?: boolean;
   active?: boolean;
   disabled?: boolean;
+  className?: string;
 }) {
   return (
     <button
       onClick={onClick}
       disabled={disabled}
-      className={`h-14 flex-1 rounded-full font-display text-sm font-semibold uppercase tracking-[0.08em] transition active:scale-[0.985] sm:h-16 sm:text-base ${
+      className={`h-12 flex-1 rounded-full font-display text-xs font-semibold uppercase tracking-[0.08em] transition active:scale-[0.97] sm:h-14 sm:text-sm ${
         primary
           ? "chrome-cta-primary"
           : active
             ? "border border-[#c4b5fd]/70 bg-[#c4b5fd]/15 text-[#ede9fe] shadow-[0_0_24px_rgba(196,181,253,0.22)]"
             : "border border-[#f5f0e8]/15 bg-[#f5f0e8]/[0.05] text-[#f5f0e8] hover:border-[#f5f0e8]/35 hover:bg-[#f5f0e8]/[0.09] disabled:border-white/8 disabled:text-white/25"
-      }`}
+      } ${className}`}
     >
       {children}
     </button>
@@ -125,6 +127,9 @@ export function NowPlaying({
   const [cutAt, setCutAt] = useState<number | null>(null);
   const [transient, setTransient] = useState<{ text: string; until: number } | null>(null);
   const [sweepKey, setSweepKey] = useState(0);
+  const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
+  const [likePop, setLikePop] = useState(false);
+  const [likeAuthed, setLikeAuthed] = useState(false);
   const [, setTick] = useState(0);
 
   const liveDeck = state.live ? state.decks[state.live] : null;
@@ -132,6 +137,96 @@ export function NowPlaying({
   const liveCue = liveDeck?.status === "live" ? liveDeck.cue : null;
   const activeCue = liveDeck?.cue ?? null;
   const nextCue = idleDeck?.cue ?? null;
+
+  useEffect(() => {
+    try {
+      const local = JSON.parse(localStorage.getItem("lc.likedSongs") ?? "[]") as { song_id: string }[];
+      if (Array.isArray(local) && local.length) {
+        setLikedIds(new Set(local.map((x) => x.song_id)));
+      }
+    } catch {
+      // ignore
+    }
+    fetch("/api/likes", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d: { authenticated?: boolean; likedIds?: string[] }) => {
+        setLikeAuthed(Boolean(d.authenticated));
+        if (d.authenticated && Array.isArray(d.likedIds)) {
+          setLikedIds(new Set(d.likedIds));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const isCurrentLiked = Boolean(activeCue && likedIds.has(activeCue.song_id));
+
+  const toggleLikeCurrent = async () => {
+    if (!activeCue) return;
+    const sid = activeCue.song_id;
+    const nextLiked = !likedIds.has(sid);
+
+    setLikedIds((prev) => {
+      const copy = new Set(prev);
+      if (nextLiked) copy.add(sid);
+      else copy.delete(sid);
+      return copy;
+    });
+    if (nextLiked) {
+      setLikePop(true);
+      setTimeout(() => setLikePop(false), 450);
+    }
+
+    // Keep local cache synced
+    try {
+      const local = JSON.parse(localStorage.getItem("lc.likedSongs") ?? "[]") as {
+        song_id: string;
+        title: string;
+        artist: string;
+      }[];
+      const filtered = local.filter((x) => x.song_id !== sid);
+      const updated = nextLiked
+        ? [{ song_id: sid, title: activeCue.title, artist: activeCue.artist }, ...filtered].slice(0, 200)
+        : filtered;
+      localStorage.setItem("lc.likedSongs", JSON.stringify(updated));
+    } catch {
+      // ignore
+    }
+
+    if (likeAuthed) {
+      try {
+        const res = await fetch("/api/likes", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            song_id: sid,
+            title: activeCue.title,
+            artist: activeCue.artist,
+            action: nextLiked ? "like" : "unlike",
+          }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { likedIds?: string[] };
+          if (data.likedIds) setLikedIds(new Set(data.likedIds));
+          setTransient({
+            text: nextLiked
+              ? `♥ Saved "${activeCue.title}" to your Liked Songs`
+              : `Removed "${activeCue.title}" from Liked Songs`,
+            until: Date.now() + 4500,
+          });
+          return;
+        }
+      } catch {
+        // fallback toast below
+      }
+    }
+
+    setTransient({
+      text: nextLiked
+        ? `♥ Liked "${activeCue.title}" · Sign in to sync across devices`
+        : `Removed "${activeCue.title}" from Liked Songs`,
+      until: Date.now() + 4500,
+    });
+  };
 
   useEffect(() => {
     const t = setInterval(() => {
@@ -366,8 +461,8 @@ export function NowPlaying({
         </button>
       )}
 
-      {/* Dual-Deck Stage */}
-      <div className="relative z-10 mt-6 min-h-0 flex-1 [container-type:size]">
+      {/* Dual-Deck 3D Stage */}
+      <div className="relative z-10 mt-6 min-h-0 flex-1 [container-type:size] [perspective:1400px]">
         <Deck
           id="A"
           slot={slotFor("A")}
@@ -412,10 +507,10 @@ export function NowPlaying({
       )}
 
       {sweepKey > 0 && (
-        <div
-          key={sweepKey}
-          className="sweep pointer-events-none absolute inset-y-0 left-0 z-20 w-[9vw] bg-[var(--color-lime)] mix-blend-difference"
-        />
+        <div key={sweepKey} className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
+          <div className="sweep-chrome absolute inset-y-0 left-0 w-[26vw] min-w-[140px]" />
+          <div className="crossfade-ripple absolute left-1/2 top-1/2 h-[38vmax] w-[38vmax] -translate-x-1/2 -translate-y-1/2 rounded-full" />
+        </div>
       )}
 
       {/* Unified Floating Capsule Console Dock */}
@@ -466,30 +561,45 @@ export function NowPlaying({
           )}
         </div>
 
-        {/* Sleek Hardware Transport Controls */}
+        {/* Sleek Hardware Transport Controls (Mobile-Friendly Pause + Like + Skip + Play Full) */}
         {state.finished ? (
           <div className="flex gap-3">
             <BigActionButton onClick={onNewSet} primary>
               NEW SET
             </BigActionButton>
           </div>
-        ) : isPaused ? (
-          <div className="flex gap-3">
-            <BigActionButton onClick={() => engine.resume()} primary>
-              ▶ RESUME
-            </BigActionButton>
-          </div>
         ) : (
-          <div className="flex gap-3">
+          <div className="grid grid-cols-2 gap-2.5 sm:flex sm:gap-3">
+            <BigActionButton
+              onClick={() => engine.togglePause()}
+              active={isPaused}
+              disabled={!activeCue}
+            >
+              {isPaused ? "▶ RESUME" : "⏸ PAUSE"}
+            </BigActionButton>
+            <BigActionButton
+              onClick={() => void toggleLikeCurrent()}
+              active={isCurrentLiked}
+              disabled={!activeCue}
+              className={
+                isCurrentLiked
+                  ? "!border-rose-400/70 !bg-rose-500/20 !text-rose-200 !shadow-[0_0_24px_rgba(244,63,94,0.28)]"
+                  : ""
+              }
+            >
+              <span className={likePop ? "heart-pop inline-block" : "inline-block"}>
+                {isCurrentLiked ? "♥ LIKED" : "♡ LIKE"}
+              </span>
+            </BigActionButton>
             <BigActionButton
               onClick={() => engine.skip()}
               primary
               disabled={!activeCue || state.crossfading || state.waiting !== null}
             >
-              {state.waiting ? "LOADING…" : "SKIP"}
+              {state.waiting ? "LOADING…" : "SKIP →"}
             </BigActionButton>
             <BigActionButton onClick={triggerPlayFull} active={playFull} disabled={!activeCue}>
-              {state.playFullAll ? "PLAY FULL: ON (ALL)" : playFull ? "PLAYING FULL" : "PLAY FULL"}
+              {state.playFullAll ? "FULL: ON" : playFull ? "FULL" : "PLAY FULL"}
             </BigActionButton>
           </div>
         )}

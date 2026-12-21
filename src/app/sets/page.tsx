@@ -117,7 +117,14 @@ export default function SetsPage() {
                 </p>
               ) : (
                 <ol className="mt-8 flex flex-col">
-                  {sets.map((s) => {
+                  {[...sets]
+                    .sort((a, b) => {
+                      const aLiked = a.answers?.ai_prompt === "VYBE_LIKED_SONGS" || (a.name ?? "").toLowerCase() === "liked songs";
+                      const bLiked = b.answers?.ai_prompt === "VYBE_LIKED_SONGS" || (b.name ?? "").toLowerCase() === "liked songs";
+                      return Number(bLiked) - Number(aLiked);
+                    })
+                    .map((s) => {
+                    const isLikedSet = s.answers?.ai_prompt === "VYBE_LIKED_SONGS" || (s.name ?? "").toLowerCase() === "liked songs";
                     const dt = new Date(s.created_at);
                     const dateStr = dt.toLocaleDateString("en-IN", {
                       weekday: "short",
@@ -148,8 +155,13 @@ export default function SetsPage() {
                         >
                           <div className="min-w-0 flex-1">
                             {s.name ? (
-                              <div className="truncate font-display text-2xl uppercase leading-tight md:text-3xl">
-                                {s.name}
+                              <div className="flex flex-wrap items-center gap-2 font-display text-2xl uppercase leading-tight md:text-3xl">
+                                {isLikedSet && (
+                                  <span className="rounded-full border border-rose-400/50 bg-rose-500/20 px-2.5 py-0.5 font-mono text-[10px] text-rose-200">
+                                    ♥ LIKED
+                                  </span>
+                                )}
+                                <span className="truncate">{s.name}</span>
                               </div>
                             ) : (
                               <div className="font-display text-2xl uppercase leading-tight md:text-3xl">
