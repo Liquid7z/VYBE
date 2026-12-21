@@ -555,6 +555,7 @@ export function LiquidChromePartyApp() {
       playedLogRef.current = [];
       partyStartedAtRef.current = Date.now();
       if (!me.user) markFreeSetUsed();
+      eng.setMinDuration(discoverModeRef.current ? 75 : 0);
       eng.start(cues);
       moreCursorRef.current = buildResult?.more ?? null;
       moreBackoffRef.current = 0;

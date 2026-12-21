@@ -24,23 +24,15 @@ const SHORT_TRIM_RE = /\b(shorts?|#shorts|status|whatsapp status|teaser|promo|ri
 function isFullPlayableTrack(s: SongCue): boolean {
   if (!s.youtube_ids?.length) return false;
   const dur = Number(s.duration_sec) || 0;
-  // Never play songs shorter than 1 min 15s (filters out trimmed clips, teasers & shorts)
-  if (dur < 75) return false;
+  // Strictly block any track shorter than 90s (never < 1 min clips, shorts, or teasers)
+  if (dur < 90) return false;
   if (SHORT_TRIM_RE.test(s.title)) return false;
-  // Ensure actual played hook window is at least 60 seconds when not play_full
-  if (!s.play_full && s.exit_sec !== null && s.exit_sec - s.entry_sec < 60) {
-    return true; // Will widen window below so >= 60s plays
-  }
   return true;
 }
 
 function widenHookWindow(s: SongCue): SongCue {
-  if (s.play_full || s.exit_sec === null) return s;
-  const dur = Math.max(75, Number(s.duration_sec) || 180);
-  if (s.exit_sec - s.entry_sec >= 60) return s;
-  const entry = Math.max(0, Math.min(s.entry_sec, dur - 65));
-  const exit = Math.min(dur - 4, entry + 72);
-  return { ...s, entry_sec: entry, exit_sec: exit };
+  // Always play full-length songs in Discover so users never hear short trimmed cuts
+  return { ...s, entry_sec: 0, exit_sec: null, play_full: true };
 }
 
 function shuffle<T>(items: T[]): T[] {

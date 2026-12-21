@@ -106,6 +106,7 @@ export class PlayerEngine {
   private pauseAfterFade = false;
   private endingSet = false;
   private playFullAll = false;
+  private minDurationSec = 0;
   private awaitingStart: "A" | "B" | null = null;
   private pendingHandoff: "skip" | "exit" | "ended" | "error" | null = null;
   private ready = false;
@@ -540,9 +541,22 @@ export class PlayerEngine {
     }
   }
 
+  setMinDuration(sec: number): void {
+    this.minDurationSec = Math.max(0, Math.floor(sec));
+  }
+
   private onStateChange(deck: InternalDeck, ytState: number): void {
     if (this.destroyed || !deck.cue) return;
     if (ytState === 1) {
+      // Enforce real YouTube duration guard (e.g. Discover skips any real clip < 75s)
+      if (this.minDurationSec > 0 && deck.role === "live") {
+        const realDur = deck.player?.getDuration?.() ?? 0;
+        if (realDur > 0 && realDur < this.minDurationSec) {
+          this.log(`Skipping short clip (${realDur.toFixed(0)}s < ${this.minDurationSec}s): ${deck.cue.title}`);
+          this.requestHandoff("skip");
+          return;
+        }
+      }
       if (this.awaitingStart === deck.id) {
         this.startFade(deck);
       } else if (deck.status === "loading" && deck.role === "preload") {
