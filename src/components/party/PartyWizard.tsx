@@ -79,14 +79,18 @@ export function PartyWizard({
   const [aiErr, setAiErr] = useState<string | null>(null);
 
   const sectionRef = useRef<HTMLDivElement | null>(null);
+  const onShaadiRef = useRef(onShaadi);
+  const onChristmasRef = useRef(onChristmas);
+  onShaadiRef.current = onShaadi;
+  onChristmasRef.current = onChristmas;
 
   useEffect(() => {
-    onShaadi(shaadiOn, shaadiOn ? occasion : null);
-  }, [shaadiOn, occasion, onShaadi]);
+    onShaadiRef.current(shaadiOn, shaadiOn ? occasion : null);
+  }, [shaadiOn, occasion]);
 
   useEffect(() => {
-    onChristmas(xmasOn, xmasOn ? xmasKind : null);
-  }, [xmasOn, xmasKind, onChristmas]);
+    onChristmasRef.current(xmasOn, xmasOn ? xmasKind : null);
+  }, [xmasOn, xmasKind]);
 
   useEffect(() => {
     window.scrollTo(0, 0);

@@ -334,6 +334,14 @@ export function LiquidChromePartyApp() {
 
   const [funnelKey, setFunnelKey] = useState(0);
 
+  const handleShaadi = useCallback((on: boolean, occasion: OccasionId | null) => {
+    setShaadi((prev) => (prev.on === on && prev.occasion === occasion ? prev : { on, occasion }));
+  }, []);
+
+  const handleChristmas = useCallback((on: boolean, kind: XmasKindId | null) => {
+    setChristmas((prev) => (prev.on === on && prev.kind === kind ? prev : { on, kind }));
+  }, []);
+
   const resetHome = useCallback(() => {
     if (stage === "playing") {
       clearLocks();
@@ -588,8 +596,8 @@ export function LiquidChromePartyApp() {
         error={funnelErr}
         me={me}
         onHome={resetHome}
-        onShaadi={(on, occ) => setShaadi({ on, occasion: occ })}
-        onChristmas={(on, kind) => setChristmas({ on, kind })}
+        onShaadi={handleShaadi}
+        onChristmas={handleChristmas}
         onAiGenerated={({ answers: aiAnswers, cues, arc_summary }) => {
           setAnswers(aiAnswers);
           setBuildResult({
