@@ -25,6 +25,7 @@ export interface EngineState {
   crossfading: boolean;
   paused: boolean;
   finished: boolean;
+  playFullAll: boolean;
   waiting: "starting" | "loading" | null;
   decks: { A: DeckSnapshot; B: DeckSnapshot };
 }
@@ -104,6 +105,7 @@ export class PlayerEngine {
   private paused = false;
   private pauseAfterFade = false;
   private endingSet = false;
+  private playFullAll = false;
   private awaitingStart: "A" | "B" | null = null;
   private pendingHandoff: "skip" | "exit" | "ended" | "error" | null = null;
   private ready = false;
@@ -273,18 +275,43 @@ export class PlayerEngine {
   }
 
   playFullCurrent(): void {
-    const live = this.liveDeck();
-    if (!live?.cue || this.finished || live.playFull) return;
-    live.playFull = true;
-    if (this.pendingHandoff === "exit" && !this.awaitingStart) {
+    this.setPlayFullAll(true);
+  }
+
+  togglePlayFullAll(): boolean {
+    const next = !this.playFullAll;
+    this.setPlayFullAll(next);
+    return next;
+  }
+
+  setPlayFullAll(on: boolean): void {
+    if (this.finished) return;
+    this.playFullAll = on;
+    for (const d of Object.values(this.decks)) {
+      if (!d.cue) continue;
+      d.playFull = on ? true : Boolean(d.cue.play_full);
+      if (d.id !== this.liveId && d.status === "ready" && !this.crossfading) {
+        try {
+          d.player?.seekTo(this.startSecondsOf(d.cue), true);
+        } catch {
+          // ignore
+        }
+      }
+    }
+    if (on && this.pendingHandoff === "exit" && !this.awaitingStart) {
       this.pendingHandoff = null;
     }
-    this.log(`Playing ${live.cue.title} in full.`);
-    this.event({
-      type: "playfull",
-      cue: live.cue,
-      at: live.player?.getCurrentTime?.() ?? 0,
-    });
+    const live = this.liveDeck();
+    if (live?.cue) {
+      this.log(on ? "Play Full ON: all upcoming tracks will play in full." : "Play Full OFF: playing main hook sections.");
+      if (on) {
+        this.event({
+          type: "playfull",
+          cue: live.cue,
+          at: live.player?.getCurrentTime?.() ?? 0,
+        });
+      }
+    }
     this.emit();
   }
 
@@ -399,6 +426,7 @@ export class PlayerEngine {
       crossfading: this.crossfading,
       paused: this.paused || this.pauseAfterFade,
       finished: this.finished,
+      playFullAll: this.playFullAll,
       waiting: this.awaitingStart
         ? "starting"
         : !this.pendingHandoff || this.paused || this.finished
@@ -573,7 +601,7 @@ export class PlayerEngine {
   private assign(deck: InternalDeck, cue: SongCue): void {
     deck.cue = cue;
     deck.idIndex = 0;
-    deck.playFull = cue.play_full;
+    deck.playFull = this.playFullAll || Boolean(cue.play_full);
     deck.volumeFixed = false;
     deck.fails = [];
     deck.retried = false;
@@ -698,7 +726,7 @@ export class PlayerEngine {
   }
 
   private startSecondsOf(cue: SongCue): number {
-    return cue.play_full ? 0 : cue.entry_sec;
+    return this.playFullAll || cue.play_full ? 0 : cue.entry_sec;
   }
 
   private tick(): void {

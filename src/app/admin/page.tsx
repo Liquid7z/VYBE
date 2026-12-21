@@ -135,6 +135,21 @@ export default function AdminDashboardPage() {
   const [newPlIsFeatured, setNewPlIsFeatured] = useState(true);
   const [managingPlaylist, setManagingPlaylist] = useState<SmartPlaylist | null>(null);
   const [plSongSearch, setPlSongSearch] = useState("");
+  const [aiPlFocus, setAiPlFocus] = useState("");
+  const [aiPlBusy, setAiPlBusy] = useState(false);
+  const [aiPlReport, setAiPlReport] = useState<{
+    draft: SmartPlaylist;
+    analysis: {
+      used_llm: boolean;
+      summary: string;
+      events_analyzed: number;
+      top_languages: string[];
+      avg_energy: number;
+      top_vybe_songs: { song_id: string; title: string; artist: string; plays: number }[];
+      chart_hits: { title: string; artist: string; source: string }[];
+      external_trending: LiveMusicSearchResult[];
+    };
+  } | null>(null);
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -2382,6 +2397,218 @@ export default function AdminDashboardPage() {
         {/* TAB 7: SMART PLAYLISTS */}
         {tab === "playlists" && (
           <div className="mt-7 space-y-6">
+            {/* AI Trend & VYBE Listener Playlist Drafter */}
+            <div className="chrome-panel space-y-4 rounded-3xl border border-[#c4b5fd]/35 p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="rounded-full border border-[#c4b5fd]/35 bg-[#c4b5fd]/15 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[#ede9fe]">
+                    ✦ AI Music Director
+                  </span>
+                  <h2 className="mt-2 font-display text-xl font-bold text-[#f5f0e8]">
+                    AI Trend &amp; Listener Playlist Drafter
+                  </h2>
+                  <p className="mt-1 text-xs text-[#a19e99]">
+                    Scans live YouTube, Spotify/Apple/Deezer charts + VYBE user listening history and creates a private draft playlist for you to review, edit, and publish.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2.5 sm:flex-row">
+                <input
+                  value={aiPlFocus}
+                  onChange={(e) => setAiPlFocus(e.target.value)}
+                  placeholder="Optional focus (e.g. YouTube & Spotify trending + VYBE most-played late night)"
+                  className="flex-1 rounded-full border border-white/15 bg-black/50 px-5 py-2.5 text-sm text-white placeholder:text-[#7c7873] focus:border-[#c4b5fd] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={aiPlBusy}
+                  onClick={async () => {
+                    setAiPlBusy(true);
+                    try {
+                      const res = await fetch("/api/admin/playlists/ai-draft", {
+                        method: "POST",
+                        headers: { "content-type": "application/json" },
+                        body: JSON.stringify({ focus: aiPlFocus.trim() }),
+                      });
+                      const data = (await res.json()) as {
+                        ok?: boolean;
+                        draft?: SmartPlaylist;
+                        analysis?: NonNullable<typeof aiPlReport>["analysis"];
+                        error?: string;
+                      };
+                      if (!res.ok || !data.draft || !data.analysis) {
+                        throw new Error(data.error || "Failed to generate AI draft");
+                      }
+                      setAiPlReport({ draft: data.draft, analysis: data.analysis });
+                      notify(`Created private draft "${data.draft.title}" — review & make public when ready`);
+                      await loadPlaylists();
+                    } catch (err) {
+                      notify(err instanceof Error ? err.message : "AI draft failed");
+                    } finally {
+                      setAiPlBusy(false);
+                    }
+                  }}
+                  className="chrome-cta-primary shrink-0 rounded-full px-6 py-2.5 font-display text-xs font-bold uppercase tracking-wider disabled:opacity-50"
+                >
+                  {aiPlBusy ? "Analyzing & Drafting…" : "✦ Generate Private Draft"}
+                </button>
+              </div>
+
+              {aiPlReport && (() => {
+                const currentDraft = playlists.find((p) => p.id === aiPlReport.draft.id) ?? aiPlReport.draft;
+                return (
+                  <div className="space-y-4 rounded-2xl border border-white/12 bg-black/40 p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-display text-lg font-bold text-[#f5f0e8]">
+                            Draft: {currentDraft.title}
+                          </span>
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 font-mono text-[9px] uppercase ${
+                              currentDraft.is_featured === false
+                                ? "bg-amber-400/20 text-amber-200"
+                                : "bg-emerald-400/15 text-emerald-300"
+                            }`}
+                          >
+                            {currentDraft.is_featured === false ? "Private Draft" : "Public on /playlists"}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-[#d6d0c7]">{aiPlReport.analysis.summary}</p>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setManagingPlaylist(currentDraft);
+                            setPlSongSearch("");
+                          }}
+                          className="rounded-full border border-[#c4b5fd]/45 bg-[#c4b5fd]/15 px-3.5 py-1.5 font-mono text-[11px] text-[#ede9fe]"
+                        >
+                          Manage Songs ({currentDraft.pinned_song_ids?.length ?? 0})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void togglePlaylistFeatured(currentDraft)}
+                          className="chrome-cta-primary rounded-full px-4 py-1.5 font-display text-[11px] font-bold uppercase"
+                        >
+                          {currentDraft.is_featured === false ? "Make Public →" : "Set Private"}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid gap-4 md:grid-cols-2">
+                      <div>
+                        <p className="font-mono text-[10px] uppercase tracking-wider text-[#c4b5fd]">
+                          VYBE Most Listened ({aiPlReport.analysis.top_vybe_songs.length})
+                        </p>
+                        {aiPlReport.analysis.top_vybe_songs.length === 0 ? (
+                          <p className="mt-1.5 text-xs text-[#a19e99]">
+                            No playback history recorded yet — used catalog fame &amp; energy affinity.
+                          </p>
+                        ) : (
+                          <ul className="mt-1.5 space-y-1 text-xs text-[#d6d0c7]">
+                            {aiPlReport.analysis.top_vybe_songs.map((t) => (
+                              <li key={t.song_id} className="flex justify-between gap-2">
+                                <span className="truncate">{t.title} — {t.artist}</span>
+                                <span className="shrink-0 font-mono text-[#c4b5fd]">{t.plays}x</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+
+                      <div>
+                        <p className="font-mono text-[10px] uppercase tracking-wider text-[#f5f0e8]">
+                          Live Charts &amp; Trending ({aiPlReport.analysis.chart_hits.length})
+                        </p>
+                        <ul className="mt-1.5 space-y-1 text-xs text-[#a19e99]">
+                          {aiPlReport.analysis.chart_hits.slice(0, 6).map((c, i) => (
+                            <li key={i} className="flex justify-between gap-2">
+                              <span className="truncate text-[#d6d0c7]">{c.title} — {c.artist}</span>
+                              <span className="shrink-0 font-mono text-[10px] text-[#7c7873]">{c.source}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    </div>
+
+                    {aiPlReport.analysis.external_trending.length > 0 && (
+                      <div className="border-t border-white/10 pt-3">
+                        <p className="font-mono text-[10px] uppercase tracking-wider text-[#c4b5fd]">
+                          YouTube / Streaming Trending Not Yet in Catalog — 1-Click Import &amp; Pin to Draft
+                        </p>
+                        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                          {aiPlReport.analysis.external_trending.map((ext) => (
+                            <div
+                              key={ext.song_id}
+                              className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/45 px-3 py-2 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <div className="truncate font-display font-bold text-[#f5f0e8]">{ext.title}</div>
+                                <div className="truncate text-[11px] text-[#a19e99]">
+                                  {ext.artist} · {ext.platform_label || "YouTube"}
+                                </div>
+                              </div>
+                              <div className="flex shrink-0 gap-1.5">
+                                {ext.youtube_ids[0] && (
+                                  <button
+                                    type="button"
+                                    onClick={() => togglePreviewMatch(ext)}
+                                    className="rounded-full border border-[#c4b5fd]/40 px-2.5 py-1 font-mono text-[10px] text-[#ede9fe]"
+                                  >
+                                    {playingMatchId === ext.song_id ? "■" : "▶"}
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const saveRes = await fetch("/api/admin/songs", {
+                                      method: "POST",
+                                      headers: { "content-type": "application/json" },
+                                      body: JSON.stringify({
+                                        song_id: ext.song_id,
+                                        title: ext.title,
+                                        artist: ext.artist,
+                                        youtube_ids: ext.youtube_ids,
+                                        preview_url: ext.preview_url ?? null,
+                                        artwork_url: ext.artwork_url ?? null,
+                                        duration_sec: ext.duration_sec,
+                                        entry_sec: ext.entry_sec,
+                                        exit_sec: ext.exit_sec,
+                                        play_full: false,
+                                        language: ext.language || "hindi",
+                                        subtype: ext.subtype || "dance",
+                                        energy: ext.energy || 8,
+                                        tags: ["new", "trending"],
+                                        is_active: true,
+                                      }),
+                                    });
+                                    if (saveRes.ok) {
+                                      await mutatePlaylistSong(
+                                        currentDraft.id,
+                                        { add_song_id: ext.song_id },
+                                        `Imported & pinned "${ext.title}" to "${currentDraft.title}"`,
+                                      );
+                                      await Promise.all([loadSongs(), loadAllSongs()]);
+                                    }
+                                  }}
+                                  className="chrome-cta-primary rounded-full px-3 py-1 font-mono text-[10px] font-bold uppercase"
+                                >
+                                  ＋ Import &amp; Pin
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
+
             <form onSubmit={createPlaylistAdmin} className="chrome-panel space-y-4 rounded-3xl p-6">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="font-display text-xl font-bold text-[#ede9fe]">

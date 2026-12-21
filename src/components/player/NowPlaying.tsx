@@ -223,11 +223,17 @@ export function NowPlaying({
   }, [events, nextCue]);
 
   const triggerPlayFull = () => {
-    if (!activeCue || liveDeck?.playFull) return;
-    engine.playFullCurrent();
+    if (!activeCue) return;
+    const next = engine.togglePlayFullAll();
     setShowDragHint(false);
-    setShowFullHint(true);
-    setTimeout(() => setShowFullHint(false), 7000);
+    setShowFullHint(next);
+    setTransient({
+      text: next
+        ? "Play Full ON · current & all upcoming songs will play in full"
+        : "Play Full OFF · playing main hook parts only",
+      until: Date.now() + 6500,
+    });
+    if (next) setTimeout(() => setShowFullHint(false), 7000);
   };
 
   // Keyboard shortcuts
@@ -256,7 +262,7 @@ export function NowPlaying({
   }, [engine]);
 
   const isPaused = state.paused && !state.finished;
-  const playFull = liveDeck?.playFull ?? false;
+  const playFull = state.playFullAll || (liveDeck?.playFull ?? false);
 
   const agentNarration = (() => {
     if (isPaused) {
@@ -482,8 +488,8 @@ export function NowPlaying({
             >
               {state.waiting ? "LOADING…" : "SKIP"}
             </BigActionButton>
-            <BigActionButton onClick={triggerPlayFull} active={playFull} disabled={!activeCue || playFull}>
-              {playFull ? "PLAYING FULL" : "PLAY FULL"}
+            <BigActionButton onClick={triggerPlayFull} active={playFull} disabled={!activeCue}>
+              {state.playFullAll ? "PLAY FULL: ON (ALL)" : playFull ? "PLAYING FULL" : "PLAY FULL"}
             </BigActionButton>
           </div>
         )}
