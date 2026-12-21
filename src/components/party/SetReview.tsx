@@ -278,6 +278,11 @@ export function SetReview({ result, ready, onApprove, onBack, onHome }: SetRevie
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 truncate text-xs text-[#a19e99]">
                   <span>{cue.artist}</span>
+                  {cue.tags?.includes("new") && (
+                    <span className="new-sticker !px-2 !py-0.5 !text-[9px] uppercase">
+                      NEW
+                    </span>
+                  )}
                   {result.fillersSet.has(cue.song_id) && (
                     <span className="rounded-full bg-[#c4b5fd]/15 px-2 py-0.5 font-mono text-[9px] text-[#ede9fe]">
                       close match

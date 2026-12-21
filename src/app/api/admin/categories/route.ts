@@ -19,6 +19,7 @@ const categorySchema = z.object({
     .default("#c4b5fd"),
   subtypes: z.array(subtypeSchema).min(1).max(20),
   is_active: z.boolean().optional().default(true),
+  is_new: z.boolean().optional().default(false),
   sort_order: z.number().int().min(0).max(9999).optional(),
 });
 
@@ -72,6 +73,7 @@ export async function POST(req: NextRequest) {
       accent: parsed.data.accent,
       subtypes: cleanSubtypes,
       is_active: parsed.data.is_active,
+      is_new: parsed.data.is_new,
       sort_order: parsed.data.sort_order,
     });
 
@@ -104,16 +106,37 @@ export async function PATCH(req: NextRequest) {
       accent?: string;
       subtypes?: { id: string; label: string }[];
       is_active?: boolean;
+      is_new?: boolean;
       sort_order?: number;
+      move?: "up" | "down";
     };
     if (!body.id) {
       return NextResponse.json({ error: "Category id is required" }, { status: 400 });
     }
 
     const db = await getDb();
-    const existing = (await db.listCategories(true)).find((c) => c.id === body.id);
-    if (!existing) {
+    const allCats = await db.listCategories(true);
+    const idx = allCats.findIndex((c) => c.id === body.id);
+    if (idx < 0) {
       return NextResponse.json({ error: "Category not found" }, { status: 404 });
+    }
+    const existing = allCats[idx];
+
+    if (body.move === "up" || body.move === "down") {
+      const swapIdx = body.move === "up" ? idx - 1 : idx + 1;
+      if (swapIdx >= 0 && swapIdx < allCats.length) {
+        const reordered = [...allCats];
+        const [moved] = reordered.splice(idx, 1);
+        reordered.splice(swapIdx, 0, moved);
+        for (let i = 0; i < reordered.length; i++) {
+          const nextOrder = (i + 1) * 10;
+          if (reordered[i].sort_order !== nextOrder) {
+            await db.upsertCategory({ ...reordered[i], sort_order: nextOrder });
+          }
+        }
+      }
+      const updatedList = await db.listCategories(true);
+      return NextResponse.json({ ok: true, categories: updatedList });
     }
 
     const category = await db.upsertCategory({
@@ -128,6 +151,7 @@ export async function PATCH(req: NextRequest) {
           }))
         : existing.subtypes,
       is_active: body.is_active !== undefined ? body.is_active : existing.is_active,
+      is_new: body.is_new !== undefined ? body.is_new : existing.is_new,
       sort_order: body.sort_order !== undefined ? body.sort_order : existing.sort_order,
     });
 

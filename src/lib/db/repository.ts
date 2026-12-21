@@ -69,6 +69,7 @@ export interface DatabaseRepository {
     accent?: string;
     subtypes: CategorySubtype[];
     is_active?: boolean;
+    is_new?: boolean;
     sort_order?: number;
   }): Promise<CategoryRecord>;
   deleteCategory(id: string): Promise<boolean>;

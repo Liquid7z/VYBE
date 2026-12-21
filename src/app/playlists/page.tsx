@@ -246,13 +246,18 @@ export default function SmartPlaylistsPage() {
                 className="chrome-panel flex flex-col justify-between rounded-3xl p-6 transition hover:border-white/50"
               >
                 <div>
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span
                       className="rounded-full px-3 py-0.5 font-mono text-xs uppercase text-black font-bold"
                       style={{ background: pl.accent }}
                     >
                       {pl.mode} · {pl.song_count ?? 0} tracks
                     </span>
+                    {pl.is_new && (
+                      <span className="new-sticker uppercase tracking-wider">
+                        Newly Dropped
+                      </span>
+                    )}
                   </div>
                   <h2 className="mt-4 font-display text-3xl uppercase leading-none text-white">
                     {pl.title}

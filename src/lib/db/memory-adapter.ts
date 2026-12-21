@@ -154,6 +154,7 @@ export class MemoryRepository implements DatabaseRepository {
     accent?: string;
     subtypes: CategorySubtype[];
     is_active?: boolean;
+    is_new?: boolean;
     sort_order?: number;
   }): Promise<CategoryRecord> {
     const cleanId = input.id
@@ -171,6 +172,7 @@ export class MemoryRepository implements DatabaseRepository {
       accent: input.accent?.trim() || existing?.accent || "#c4b5fd",
       subtypes: input.subtypes,
       is_active: input.is_active ?? existing?.is_active ?? true,
+      is_new: input.is_new ?? existing?.is_new ?? false,
       sort_order: input.sort_order ?? existing?.sort_order ?? (this.categories.size + 1) * 10,
       created_at: existing?.created_at ?? ts,
       updated_at: ts,
@@ -458,7 +460,9 @@ export class MemoryRepository implements DatabaseRepository {
   }
 
   async listSmartPlaylists(includeUnfeatured = false): Promise<SmartPlaylist[]> {
-    return [...this.playlists.values()].filter((p) => includeUnfeatured || p.is_featured);
+    return [...this.playlists.values()]
+      .filter((p) => includeUnfeatured || p.is_featured)
+      .sort((a, b) => (a.sort_order ?? 100) - (b.sort_order ?? 100) || Date.parse(a.created_at) - Date.parse(b.created_at));
   }
 
   async getSmartPlaylistBySlug(slug: string): Promise<SmartPlaylist | null> {
@@ -476,6 +480,8 @@ export class MemoryRepository implements DatabaseRepository {
     const row: SmartPlaylist = {
       ...playlist,
       id,
+      is_new: playlist.is_new ?? existing?.is_new ?? false,
+      sort_order: playlist.sort_order ?? existing?.sort_order ?? (this.playlists.size + 1) * 10,
       created_at: existing?.created_at ?? ts,
       updated_at: ts,
     };

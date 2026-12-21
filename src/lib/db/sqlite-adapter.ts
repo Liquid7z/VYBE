@@ -263,6 +263,21 @@ export class SqliteRepository implements DatabaseRepository {
     if (!profileCols.has("last_seen_at")) {
       this.db.exec("ALTER TABLE profiles ADD COLUMN last_seen_at TEXT");
     }
+    const catCols = new Set(
+      this.db.prepare("PRAGMA table_info(categories)").all().map((r) => String(r.name)),
+    );
+    if (!catCols.has("is_new")) {
+      this.db.exec("ALTER TABLE categories ADD COLUMN is_new INTEGER NOT NULL DEFAULT 0");
+    }
+    const plCols = new Set(
+      this.db.prepare("PRAGMA table_info(smart_playlists)").all().map((r) => String(r.name)),
+    );
+    if (!plCols.has("is_new")) {
+      this.db.exec("ALTER TABLE smart_playlists ADD COLUMN is_new INTEGER NOT NULL DEFAULT 0");
+    }
+    if (!plCols.has("sort_order")) {
+      this.db.exec("ALTER TABLE smart_playlists ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 100");
+    }
   }
 
   private seedIfEmpty(): void {
@@ -435,6 +450,7 @@ export class SqliteRepository implements DatabaseRepository {
       accent: String(row.accent || "#c4b5fd"),
       subtypes: parseJson<CategorySubtype[]>(row.subtypes, []),
       is_active: Boolean(row.is_active),
+      is_new: Boolean(row.is_new),
       sort_order: Number(row.sort_order ?? 100),
       created_at: String(row.created_at),
       updated_at: String(row.updated_at),
@@ -460,6 +476,7 @@ export class SqliteRepository implements DatabaseRepository {
     accent?: string;
     subtypes: CategorySubtype[];
     is_active?: boolean;
+    is_new?: boolean;
     sort_order?: number;
   }): Promise<CategoryRecord> {
     const cleanId = input.id
@@ -473,7 +490,7 @@ export class SqliteRepository implements DatabaseRepository {
     if (existing) {
       this.db
         .prepare(
-          `UPDATE categories SET label = ?, description = ?, accent = ?, subtypes = ?, is_active = ?, sort_order = ?, updated_at = ? WHERE id = ?`,
+          `UPDATE categories SET label = ?, description = ?, accent = ?, subtypes = ?, is_active = ?, is_new = ?, sort_order = ?, updated_at = ? WHERE id = ?`,
         )
         .run(
           input.label.trim() || String(existing.label),
@@ -481,6 +498,7 @@ export class SqliteRepository implements DatabaseRepository {
           input.accent ?? String(existing.accent || "#c4b5fd"),
           JSON.stringify(input.subtypes),
           input.is_active === undefined ? Number(existing.is_active) : input.is_active ? 1 : 0,
+          input.is_new === undefined ? Number(existing.is_new ?? 0) : input.is_new ? 1 : 0,
           input.sort_order ?? Number(existing.sort_order ?? 100),
           ts,
           cleanId,
@@ -491,8 +509,8 @@ export class SqliteRepository implements DatabaseRepository {
         Number(this.db.prepare("SELECT COALESCE(MAX(sort_order), 0) + 10 as m FROM categories").get()?.m ?? 100);
       this.db
         .prepare(
-          `INSERT INTO categories (id, label, description, accent, subtypes, is_active, sort_order, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO categories (id, label, description, accent, subtypes, is_active, is_new, sort_order, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           cleanId,
@@ -501,6 +519,7 @@ export class SqliteRepository implements DatabaseRepository {
           input.accent?.trim() || "#c4b5fd",
           JSON.stringify(input.subtypes),
           input.is_active === false ? 0 : 1,
+          input.is_new ? 1 : 0,
           nextSort,
           ts,
           ts,
@@ -1057,6 +1076,8 @@ export class SqliteRepository implements DatabaseRepository {
       rules: parseJson<SmartPlaylistRules>(row.rules, {}),
       pinned_song_ids: parseJson<string[]>(row.pinned_song_ids, []),
       is_featured: Boolean(row.is_featured),
+      is_new: Boolean(row.is_new),
+      sort_order: Number(row.sort_order ?? 100),
       created_by: row.created_by ? String(row.created_by) : null,
       created_at: String(row.created_at),
       updated_at: String(row.updated_at),
@@ -1065,8 +1086,8 @@ export class SqliteRepository implements DatabaseRepository {
 
   async listSmartPlaylists(includeUnfeatured = false): Promise<SmartPlaylist[]> {
     const sql = includeUnfeatured
-      ? "SELECT * FROM smart_playlists ORDER BY is_featured DESC, created_at DESC"
-      : "SELECT * FROM smart_playlists WHERE is_featured = 1 ORDER BY created_at ASC";
+      ? "SELECT * FROM smart_playlists ORDER BY sort_order ASC, is_featured DESC, created_at ASC"
+      : "SELECT * FROM smart_playlists WHERE is_featured = 1 ORDER BY sort_order ASC, created_at ASC";
     const rows = this.db.prepare(sql).all();
     return rows.map((r) => this.rowToPlaylist(r));
   }
@@ -1089,7 +1110,7 @@ export class SqliteRepository implements DatabaseRepository {
         .prepare(
           `UPDATE smart_playlists SET
             slug = ?, title = ?, subtitle = ?, description = ?, mode = ?, accent = ?,
-            rules = ?, pinned_song_ids = ?, is_featured = ?, updated_at = ?
+            rules = ?, pinned_song_ids = ?, is_featured = ?, is_new = ?, sort_order = ?, updated_at = ?
            WHERE id = ?`,
         )
         .run(
@@ -1102,6 +1123,8 @@ export class SqliteRepository implements DatabaseRepository {
           JSON.stringify(playlist.rules),
           JSON.stringify(playlist.pinned_song_ids),
           playlist.is_featured ? 1 : 0,
+          playlist.is_new === undefined ? Number(existing.is_new ?? 0) : playlist.is_new ? 1 : 0,
+          playlist.sort_order ?? Number(existing.sort_order ?? 100),
           ts,
           targetId,
         );
@@ -1110,12 +1133,15 @@ export class SqliteRepository implements DatabaseRepository {
       );
     }
 
+    const nextPlSort =
+      playlist.sort_order ??
+      Number(this.db.prepare("SELECT COALESCE(MAX(sort_order), 0) + 10 as m FROM smart_playlists").get()?.m ?? 100);
     this.db
       .prepare(
         `INSERT INTO smart_playlists (
           id, slug, title, subtitle, description, mode, accent,
-          rules, pinned_song_ids, is_featured, created_by, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          rules, pinned_song_ids, is_featured, is_new, sort_order, created_by, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         playlist.id || uid("pl"),
@@ -1128,6 +1154,8 @@ export class SqliteRepository implements DatabaseRepository {
         JSON.stringify(playlist.rules),
         JSON.stringify(playlist.pinned_song_ids),
         playlist.is_featured ? 1 : 0,
+        playlist.is_new ? 1 : 0,
+        nextPlSort,
         playlist.created_by ?? "admin",
         ts,
         ts,

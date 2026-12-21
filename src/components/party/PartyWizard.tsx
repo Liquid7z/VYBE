@@ -169,6 +169,7 @@ export function PartyWizard({
         subtypes: c.subtypes,
         accent: c.accent,
         fromDb: true,
+        isNew: Boolean(c.is_new),
         songCount: c.song_count ?? countOf(c.id),
       }))
     : LANGUAGES.map((l) => ({
@@ -178,14 +179,22 @@ export function PartyWizard({
         subtypes: l.subtypes,
         accent: "#c4b5fd",
         fromDb: false,
+        isNew: false,
         songCount: countOf(l.id),
       }));
 
-  const readyLanguages = orderLanguages(
-    categoryList.filter((l) =>
-      l.fromDb ? true : languageReady(l.id, countOf(l.id)),
-    ),
-  );
+  const readyLanguages = categoryList[0]?.fromDb
+    ? categoryList
+    : orderLanguages(
+        categoryList.filter((l) => languageReady(l.id, countOf(l.id))),
+      ).map((l) => ({
+        ...l,
+        description: "",
+        accent: "#c4b5fd",
+        fromDb: false,
+        isNew: isNewLanguage(l.id),
+        songCount: countOf(l.id),
+      }));
   const comingSoonLanguages = categoryList.filter(
     (l) => !l.fromDb && !languageReady(l.id, countOf(l.id)),
   );
@@ -604,7 +613,7 @@ export function PartyWizard({
                   selected={languages.includes(lang.id)}
                   label={lang.label}
                   hint={`${countOf(lang.id)} track${countOf(lang.id) === 1 ? "" : "s"}`}
-                  badge={isNewLanguage(lang.id) ? "New" : undefined}
+                  badge={(lang.fromDb ? lang.isNew : isNewLanguage(lang.id)) ? "New" : undefined}
                   onClick={() => setLanguages(toggle(languages, lang.id))}
                 />
               ))}

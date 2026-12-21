@@ -124,17 +124,47 @@ export async function PATCH(req: NextRequest) {
       is_active?: boolean;
       label?: string;
       sort_order?: number;
+      move?: "up" | "down";
     };
     if (!body.id) {
       return NextResponse.json({ error: "Mode id is required" }, { status: 400 });
     }
 
     const db = await getDb();
-    const existing = (await db.listPartyModes(true)).find((m) => m.id === body.id);
-    if (!existing) {
+    const all = await db.listPartyModes(true);
+    const idx = all.findIndex((m) => m.id === body.id);
+    if (idx === -1) {
       return NextResponse.json({ error: "Party mode not found" }, { status: 404 });
     }
 
+    if (body.move) {
+      const targetIdx = body.move === "up" ? idx - 1 : idx + 1;
+      if (targetIdx >= 0 && targetIdx < all.length) {
+        const reordered = [...all];
+        const [moved] = reordered.splice(idx, 1);
+        reordered.splice(targetIdx, 0, moved);
+        for (let i = 0; i < reordered.length; i++) {
+          const nextOrder = (i + 1) * 10;
+          if (reordered[i].sort_order !== nextOrder) {
+            await db.upsertPartyMode({
+              ...reordered[i],
+              sort_order: nextOrder,
+            });
+          }
+        }
+        await db.logAdminAudit({
+          admin_email: auth.admin.email,
+          action: "reorder_party_mode",
+          target_type: "party_mode",
+          target_id: body.id,
+          details: { move: body.move, from: idx, to: targetIdx },
+        });
+      }
+      const modes = await db.listPartyModes(true);
+      return NextResponse.json({ ok: true, modes });
+    }
+
+    const existing = all[idx];
     const mode = await db.upsertPartyMode({
       ...existing,
       label: body.label?.trim() || existing.label,

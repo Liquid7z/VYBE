@@ -5,6 +5,8 @@ import { getActiveSessionIdentity } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/repository";
 import { resolveSmartPlaylistSongs } from "@/lib/db/party-engine";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(req: NextRequest) {
   const slug = req.nextUrl.searchParams.get("slug");
   const db = await getDb();
@@ -16,15 +18,21 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Playlist not found" }, { status: 404 });
     }
     const cues = resolveSmartPlaylistSongs(allSongs, pl);
-    return NextResponse.json({ playlist: { ...pl, song_count: cues.length }, cues });
+    return NextResponse.json(
+      { playlist: { ...pl, song_count: cues.length }, cues },
+      { headers: { "Cache-Control": "no-store, max-age=0" } },
+    );
   }
 
-  const playlists = await db.listSmartPlaylists(true);
+  const playlists = await db.listSmartPlaylists(false);
   const enriched = playlists.map((pl) => ({
     ...pl,
     song_count: resolveSmartPlaylistSongs(allSongs, pl).length,
   }));
-  return NextResponse.json({ playlists: enriched });
+  return NextResponse.json(
+    { playlists: enriched },
+    { headers: { "Cache-Control": "no-store, max-age=0" } },
+  );
 }
 
 const createPlaylistSchema = z.object({

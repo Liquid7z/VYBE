@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS public.categories (
   accent TEXT NOT NULL DEFAULT '#c4b5fd',
   subtypes JSONB NOT NULL DEFAULT '[]'::jsonb,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  is_new BOOLEAN NOT NULL DEFAULT FALSE,
   sort_order INTEGER NOT NULL DEFAULT 100,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -42,6 +43,7 @@ CREATE TABLE IF NOT EXISTS public.party_modes (
   ai_presets JSONB NOT NULL DEFAULT '[]'::jsonb,
   options JSONB NOT NULL DEFAULT '[]'::jsonb,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  is_new BOOLEAN NOT NULL DEFAULT FALSE,
   sort_order INTEGER NOT NULL DEFAULT 100,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -104,6 +106,8 @@ CREATE TABLE IF NOT EXISTS public.smart_playlists (
   rules JSONB NOT NULL DEFAULT '{}'::jsonb,
   pinned_song_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
   is_featured BOOLEAN NOT NULL DEFAULT TRUE,
+  is_new BOOLEAN NOT NULL DEFAULT FALSE,
+  sort_order INTEGER NOT NULL DEFAULT 100,
   created_by TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()

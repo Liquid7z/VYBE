@@ -100,13 +100,39 @@ export class SupabaseRepository implements DatabaseRepository {
     }
   }
 
+  private async readMetaMap<T extends Record<string, unknown>>(key: string): Promise<Record<string, T>> {
+    const { data } = await this.client()
+      .from("app_settings")
+      .select("value")
+      .eq("key", key)
+      .maybeSingle();
+    if (data?.value && typeof data.value === "object" && !Array.isArray(data.value)) {
+      return data.value as Record<string, T>;
+    }
+    return {};
+  }
+
+  private async writeMetaMap<T extends Record<string, unknown>>(key: string, map: Record<string, T>): Promise<void> {
+    await this.client()
+      .from("app_settings")
+      .upsert(
+        { key, value: map, updated_at: new Date().toISOString() },
+        { onConflict: "key" },
+      );
+  }
+
   async listCategories(includeInactive = false): Promise<CategoryRecord[]> {
     const sb = this.client();
     let q = sb.from("categories").select("*");
     if (!includeInactive) q = q.eq("is_active", true);
-    const { data, error } = await q.order("sort_order", { ascending: true }).order("label", { ascending: true });
-    if (error || !data?.length) {
-      // Fallback gracefully if categories table hasn't been migrated yet
+    const [catRes, songLangRes, metaMap] = await Promise.all([
+      q.order("sort_order", { ascending: true }).order("label", { ascending: true }),
+      sb.from("songs").select("language").eq("is_active", true),
+      this.readMetaMap<{ is_new?: boolean }>("category_meta"),
+    ]);
+    const counts: Record<string, number> = {};
+    for (const r of songLangRes.data ?? []) counts[r.language] = (counts[r.language] ?? 0) + 1;
+    if (catRes.error || !catRes.data?.length) {
       const ts = new Date().toISOString();
       return LANGUAGES.map((l, idx) => ({
         id: l.id,
@@ -115,15 +141,18 @@ export class SupabaseRepository implements DatabaseRepository {
         accent: "#c4b5fd",
         subtypes: l.subtypes,
         is_active: true,
+        is_new: Boolean(metaMap[l.id]?.is_new),
         sort_order: idx * 10,
         created_at: ts,
         updated_at: ts,
+        song_count: counts[l.id] ?? 0,
       }));
     }
-    const { data: songLangs } = await sb.from("songs").select("language").eq("is_active", true);
-    const counts: Record<string, number> = {};
-    for (const r of songLangs ?? []) counts[r.language] = (counts[r.language] ?? 0) + 1;
-    return (data as CategoryRecord[]).map((c) => ({ ...c, song_count: counts[c.id] ?? 0 }));
+    return (catRes.data as CategoryRecord[]).map((c) => ({
+      ...c,
+      is_new: c.is_new !== undefined ? Boolean(c.is_new) : Boolean(metaMap[c.id]?.is_new),
+      song_count: counts[c.id] ?? 0,
+    }));
   }
 
   async upsertCategory(input: {
@@ -133,9 +162,15 @@ export class SupabaseRepository implements DatabaseRepository {
     accent?: string;
     subtypes: CategorySubtype[];
     is_active?: boolean;
+    is_new?: boolean;
     sort_order?: number;
   }): Promise<CategoryRecord> {
     const cleanId = input.id.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+    const metaMap = await this.readMetaMap<{ is_new?: boolean }>("category_meta");
+    const nextIsNew = input.is_new !== undefined ? Boolean(input.is_new) : Boolean(metaMap[cleanId]?.is_new);
+    metaMap[cleanId] = { is_new: nextIsNew };
+    await this.writeMetaMap("category_meta", metaMap);
+
     const payload = {
       id: cleanId,
       label: input.label.trim(),
@@ -148,7 +183,7 @@ export class SupabaseRepository implements DatabaseRepository {
     };
     const { data, error } = await this.client().from("categories").upsert(payload, { onConflict: "id" }).select().single();
     if (error) throw new Error(error.message);
-    return data as CategoryRecord;
+    return { ...(data as CategoryRecord), is_new: nextIsNew };
   }
 
   async deleteCategory(id: string): Promise<boolean> {
@@ -532,26 +567,66 @@ export class SupabaseRepository implements DatabaseRepository {
     await this.ensureSeeded();
     let q = this.client().from("smart_playlists").select("*");
     if (!includeUnfeatured) q = q.eq("is_featured", true);
-    const { data } = await q.order("created_at", { ascending: true });
-    return (data ?? []) as SmartPlaylist[];
+    const [{ data }, metaMap] = await Promise.all([
+      q.order("created_at", { ascending: true }),
+      this.readMetaMap<{ is_new?: boolean; sort_order?: number }>("playlist_meta"),
+    ]);
+    return ((data ?? []) as SmartPlaylist[])
+      .map((pl, idx) => ({
+        ...pl,
+        is_new: pl.is_new !== undefined ? Boolean(pl.is_new) : Boolean(metaMap[pl.id]?.is_new),
+        sort_order:
+          metaMap[pl.id]?.sort_order !== undefined
+            ? Number(metaMap[pl.id].sort_order)
+            : pl.sort_order !== undefined
+              ? Number(pl.sort_order)
+              : (idx + 1) * 10,
+      }))
+      .sort((a, b) => (a.sort_order ?? 100) - (b.sort_order ?? 100) || Date.parse(a.created_at) - Date.parse(b.created_at));
   }
 
   async getSmartPlaylistBySlug(slug: string): Promise<SmartPlaylist | null> {
     await this.ensureSeeded();
-    const { data } = await this.client().from("smart_playlists").select("*").eq("slug", slug).maybeSingle();
-    return (data as SmartPlaylist) ?? null;
+    const [{ data }, metaMap] = await Promise.all([
+      this.client().from("smart_playlists").select("*").eq("slug", slug).maybeSingle(),
+      this.readMetaMap<{ is_new?: boolean; sort_order?: number }>("playlist_meta"),
+    ]);
+    if (!data) return null;
+    const pl = data as SmartPlaylist;
+    return {
+      ...pl,
+      is_new: pl.is_new !== undefined ? Boolean(pl.is_new) : Boolean(metaMap[pl.id]?.is_new),
+      sort_order: metaMap[pl.id]?.sort_order ?? pl.sort_order ?? 100,
+    };
   }
 
   async upsertSmartPlaylist(
     playlist: Omit<SmartPlaylist, "created_at" | "updated_at" | "song_count">,
   ): Promise<SmartPlaylist> {
+    const metaMap = await this.readMetaMap<{ is_new?: boolean; sort_order?: number }>("playlist_meta");
+    const nextIsNew = playlist.is_new !== undefined ? Boolean(playlist.is_new) : Boolean(metaMap[playlist.id]?.is_new);
+    const nextOrder =
+      playlist.sort_order !== undefined
+        ? Number(playlist.sort_order)
+        : metaMap[playlist.id]?.sort_order !== undefined
+          ? Number(metaMap[playlist.id].sort_order)
+          : (Object.keys(metaMap).length + 1) * 10;
+
+    // Strip optional extension columns so upsert succeeds even on older Supabase schemas
+    const { is_new: _dropNew, sort_order: _dropOrder, ...corePlaylist } = playlist;
+    void _dropNew;
+    void _dropOrder;
+
     const { data, error } = await this.client()
       .from("smart_playlists")
-      .upsert({ ...playlist, updated_at: new Date().toISOString() }, { onConflict: "slug" })
+      .upsert({ ...corePlaylist, updated_at: new Date().toISOString() }, { onConflict: "slug" })
       .select()
       .single();
     if (error) throw new Error(error.message);
-    return data as SmartPlaylist;
+    const saved = data as SmartPlaylist;
+    metaMap[saved.id] = { is_new: nextIsNew, sort_order: nextOrder };
+    await this.writeMetaMap("playlist_meta", metaMap);
+    return { ...saved, is_new: nextIsNew, sort_order: nextOrder };
   }
 
   async deleteSmartPlaylist(id: string): Promise<boolean> {

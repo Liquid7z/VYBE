@@ -65,6 +65,7 @@ export default function AdminDashboardPage() {
   const [categories, setCategories] = useState<CategoryRecord[]>([]);
   const [partyModes, setPartyModes] = useState<PartyModeRecord[]>([]);
   const [songs, setSongs] = useState<SongCue[]>([]);
+  const [allSongs, setAllSongs] = useState<SongCue[]>([]);
   const [songQuery, setSongQuery] = useState("");
   const [songLangFilter, setSongLangFilter] = useState("");
   const [songUnsureOnly, setSongUnsureOnly] = useState(false);
@@ -106,6 +107,7 @@ export default function AdminDashboardPage() {
   const [catDesc, setCatDesc] = useState("");
   const [catAccent, setCatAccent] = useState("#c4b5fd");
   const [catSubtypesText, setCatSubtypesText] = useState("party, dance, chill");
+  const [catIsNew, setCatIsNew] = useState(false);
 
   // Song Add/Edit modal
   const [editingSong, setEditingSong] = useState<Partial<SongCue> | null>(null);
@@ -113,11 +115,19 @@ export default function AdminDashboardPage() {
   const [autoMatches, setAutoMatches] = useState<LiveMusicSearchResult[]>([]);
   const [auditionTrack, setAuditionTrack] = useState<{ ytId: string; title: string; artist: string } | null>(null);
 
-  // Playlist Add form
+  // Playlist Add/Edit & Song Manager
+  const [editingPlId, setEditingPlId] = useState<string | null>(null);
   const [newPlTitle, setNewPlTitle] = useState("");
   const [newPlSub, setNewPlSub] = useState("");
+  const [newPlDesc, setNewPlDesc] = useState("");
+  const [newPlMode, setNewPlMode] = useState<"smart" | "curated" | "ai">("smart");
+  const [newPlAccent, setNewPlAccent] = useState("#c4b5fd");
   const [newPlLangs, setNewPlLangs] = useState<string[]>(["hindi", "punjabi"]);
   const [newPlEnergyMin, setNewPlEnergyMin] = useState(6);
+  const [newPlIsNew, setNewPlIsNew] = useState(false);
+  const [newPlIsFeatured, setNewPlIsFeatured] = useState(true);
+  const [managingPlaylist, setManagingPlaylist] = useState<SmartPlaylist | null>(null);
+  const [plSongSearch, setPlSongSearch] = useState("");
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -202,6 +212,14 @@ export default function AdminDashboardPage() {
     }
   }, [songQuery, songLangFilter, songUnsureOnly]);
 
+  const loadAllSongs = useCallback(async () => {
+    const res = await fetch("/api/admin/songs", { cache: "no-store" });
+    if (res.ok) {
+      const data = (await res.json()) as { songs: SongCue[] };
+      setAllSongs(data.songs);
+    }
+  }, []);
+
   const loadTuning = useCallback(async () => {
     const res = await fetch("/api/admin/tune", { cache: "no-store" });
     if (res.ok) {
@@ -257,6 +275,7 @@ export default function AdminDashboardPage() {
           loadPartyModes(),
           loadCategories(),
           loadSongs(),
+          loadAllSongs(),
           loadTuning(),
           loadRequests(),
           loadPlaylists(),
@@ -264,7 +283,7 @@ export default function AdminDashboardPage() {
         ]);
       }
     });
-  }, [loadOverview, loadPartyModes, loadCategories, loadSongs, loadTuning, loadRequests, loadPlaylists, loadUsers]);
+  }, [loadOverview, loadPartyModes, loadCategories, loadSongs, loadAllSongs, loadTuning, loadRequests, loadPlaylists, loadUsers]);
 
   useEffect(() => {
     if (authState === "ready") void loadSongs();
@@ -288,6 +307,7 @@ export default function AdminDashboardPage() {
         loadPartyModes(),
         loadCategories(),
         loadSongs(),
+        loadAllSongs(),
         loadTuning(),
         loadRequests(),
         loadPlaylists(),
@@ -390,6 +410,20 @@ export default function AdminDashboardPage() {
     }
   };
 
+  const movePartyMode = async (m: PartyModeRecord, direction: "up" | "down") => {
+    const res = await fetch("/api/admin/modes", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: m.id, move: direction }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { modes?: PartyModeRecord[] };
+      if (data.modes) setPartyModes(data.modes);
+      else await loadPartyModes();
+      notify(`Moved "${m.label}" ${direction}`);
+    }
+  };
+
   const deletePartyMode = async (m: PartyModeRecord) => {
     const res = await fetch(`/api/admin/modes?id=${encodeURIComponent(m.id)}`, {
       method: "DELETE",
@@ -409,6 +443,7 @@ export default function AdminDashboardPage() {
     setCatDesc("");
     setCatAccent("#c4b5fd");
     setCatSubtypesText("party, dance, chill");
+    setCatIsNew(false);
   };
 
   const saveCategory = async (e: React.FormEvent) => {
@@ -437,6 +472,7 @@ export default function AdminDashboardPage() {
         accent: catAccent,
         subtypes,
         is_active: true,
+        is_new: catIsNew,
       }),
     });
     if (res.ok) {
@@ -446,6 +482,33 @@ export default function AdminDashboardPage() {
     } else {
       const err = (await res.json().catch(() => ({}))) as { error?: string };
       notify(`Error: ${err.error ?? "Could not save category"}`);
+    }
+  };
+
+  const moveCategory = async (cat: CategoryRecord, direction: "up" | "down") => {
+    const res = await fetch("/api/admin/categories", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: cat.id, move: direction }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { categories?: CategoryRecord[] };
+      if (data.categories) setCategories(data.categories);
+      else await loadCategories();
+      notify(`Moved category "${cat.label}" ${direction}`);
+    }
+  };
+
+  const toggleCategoryNew = async (cat: CategoryRecord) => {
+    const next = !cat.is_new;
+    const res = await fetch("/api/admin/categories", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: cat.id, is_new: next }),
+    });
+    if (res.ok) {
+      notify(`${cat.label} ${next ? "marked as New" : "removed New badge"}`);
+      await loadCategories();
     }
   };
 
@@ -535,7 +598,7 @@ export default function AdminDashboardPage() {
       setEditingSong(null);
       setAutoMatches([]);
       notify(`Saved track "${payload.title}"`);
-      await Promise.all([loadSongs(), loadCategories(), loadOverview(), loadTuning()]);
+      await Promise.all([loadSongs(), loadAllSongs(), loadCategories(), loadOverview(), loadTuning()]);
     } else {
       const err = (await res.json().catch(() => ({}))) as { error?: string };
       notify(`Error: ${err.error ?? "Failed to save"}`);
@@ -550,7 +613,47 @@ export default function AdminDashboardPage() {
     });
     if (res.ok) {
       notify(`${song.title} ${song.is_active === false ? "enabled" : "disabled"}`);
-      await Promise.all([loadSongs(), loadCategories(), loadOverview()]);
+      await Promise.all([loadSongs(), loadAllSongs(), loadCategories(), loadOverview()]);
+    }
+  };
+
+  const toggleSongNew = async (song: SongCue) => {
+    const hasNew = Boolean(song.tags?.includes("new"));
+    const nextTags = hasNew
+      ? (song.tags ?? []).filter((t) => t !== "new")
+      : [...(song.tags ?? []), "new"];
+    const res = await fetch("/api/admin/songs", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ song_id: song.song_id, tags: nextTags }),
+    });
+    if (res.ok) {
+      notify(`${song.title} ${!hasNew ? "marked as Newly Dropped" : "removed Newly Dropped badge"}`);
+      await Promise.all([loadSongs(), loadAllSongs()]);
+    } else {
+      notify("Could not update song badge");
+    }
+  };
+
+  const quickAddSongToPlaylist = async (song: SongCue, playlistId: string) => {
+    if (!playlistId) return;
+    const pl = playlists.find((p) => p.id === playlistId);
+    const res = await fetch("/api/admin/playlists", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: playlistId, add_song_id: song.song_id }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { playlist?: SmartPlaylist };
+      if (data.playlist) {
+        setPlaylists((prev) => prev.map((p) => (p.id === playlistId ? data.playlist! : p)));
+        if (managingPlaylist?.id === playlistId) setManagingPlaylist(data.playlist);
+      } else {
+        await loadPlaylists();
+      }
+      notify(`Added "${song.title}" to "${pl?.title ?? "playlist"}"`);
+    } else {
+      notify("Failed to add song to playlist");
     }
   };
 
@@ -563,7 +666,7 @@ export default function AdminDashboardPage() {
         setAuditionTrack(null);
       }
       notify(`Deleted "${title}"`);
-      await Promise.all([loadSongs(), loadCategories(), loadOverview()]);
+      await Promise.all([loadSongs(), loadAllSongs(), loadCategories(), loadOverview()]);
     }
   };
 
@@ -606,38 +709,142 @@ export default function AdminDashboardPage() {
           ? `Auto-resolved & added "${json.song.title}"!`
           : `Request updated (${action})`,
       );
-      await Promise.all([loadRequests(), loadSongs(), loadCategories(), loadOverview()]);
+      await Promise.all([loadRequests(), loadSongs(), loadAllSongs(), loadCategories(), loadOverview()]);
     } else {
       notify(json.error ?? "Failed to update request");
     }
   };
 
+  const resetPlaylistForm = () => {
+    setEditingPlId(null);
+    setNewPlTitle("");
+    setNewPlSub("");
+    setNewPlDesc("");
+    setNewPlMode("smart");
+    setNewPlAccent("#c4b5fd");
+    setNewPlLangs(["hindi", "punjabi"]);
+    setNewPlEnergyMin(6);
+    setNewPlIsNew(false);
+    setNewPlIsFeatured(true);
+  };
+
   const createPlaylistAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newPlTitle.trim()) return;
+    const existingPl = editingPlId ? playlists.find((p) => p.id === editingPlId) : null;
+    const payload = {
+      id: existingPl?.id,
+      slug: existingPl?.slug,
+      title: newPlTitle.trim(),
+      subtitle: newPlSub.trim() || "Admin Smart Rotation",
+      description: newPlDesc.trim(),
+      mode: newPlMode,
+      accent: newPlAccent,
+      rules: {
+        ...(existingPl?.rules ?? {}),
+        languages: newPlLangs,
+        energy_min: newPlEnergyMin,
+        energy_max: existingPl?.rules?.energy_max ?? 10,
+        sort_strategy: existingPl?.rules?.sort_strategy ?? "energy_arc",
+        max_tracks: existingPl?.rules?.max_tracks ?? 35,
+      },
+      pinned_song_ids: existingPl?.pinned_song_ids ?? [],
+      is_featured: newPlIsFeatured,
+      is_new: newPlIsNew,
+      sort_order: existingPl?.sort_order,
+    };
     const res = await fetch("/api/admin/playlists", {
-      method: "POST",
+      method: editingPlId ? "PATCH" : "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        title: newPlTitle.trim(),
-        subtitle: newPlSub.trim() || "Admin Smart Rotation",
-        mode: "smart",
-        accent: "#c4b5fd",
-        rules: {
-          languages: newPlLangs,
-          energy_min: newPlEnergyMin,
-          energy_max: 10,
-          sort_strategy: "energy_arc",
-          max_tracks: 35,
-        },
-        is_featured: true,
-      }),
+      body: JSON.stringify(payload),
     });
     if (res.ok) {
-      setNewPlTitle("");
-      setNewPlSub("");
-      notify("Smart playlist saved");
+      notify(editingPlId ? `Updated playlist "${newPlTitle.trim()}"` : "Smart playlist saved");
+      resetPlaylistForm();
       await Promise.all([loadPlaylists(), loadOverview()]);
+    } else {
+      const err = (await res.json().catch(() => ({}))) as { error?: string };
+      notify(`Error: ${err.error ?? "Could not save playlist"}`);
+    }
+  };
+
+  const movePlaylist = async (pl: SmartPlaylist, direction: "up" | "down") => {
+    const res = await fetch("/api/admin/playlists", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: pl.id, move: direction }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { playlists?: SmartPlaylist[] };
+      if (data.playlists) setPlaylists(data.playlists);
+      else await loadPlaylists();
+      notify(`Moved "${pl.title}" ${direction}`);
+    }
+  };
+
+  const togglePlaylistNew = async (pl: SmartPlaylist) => {
+    const next = !pl.is_new;
+    const res = await fetch("/api/admin/playlists", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: pl.id, is_new: next }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { playlist?: SmartPlaylist };
+      if (data.playlist) {
+        setPlaylists((prev) => prev.map((p) => (p.id === pl.id ? data.playlist! : p)));
+        if (managingPlaylist?.id === pl.id) setManagingPlaylist(data.playlist);
+      } else {
+        await loadPlaylists();
+      }
+      notify(`${pl.title} ${next ? "marked as Newly Dropped" : "removed Newly Dropped badge"}`);
+    }
+  };
+
+  const togglePlaylistFeatured = async (pl: SmartPlaylist) => {
+    const next = pl.is_featured === false;
+    const res = await fetch("/api/admin/playlists", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: pl.id, is_featured: next }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { playlist?: SmartPlaylist };
+      if (data.playlist) {
+        setPlaylists((prev) => prev.map((p) => (p.id === pl.id ? data.playlist! : p)));
+        if (managingPlaylist?.id === pl.id) setManagingPlaylist(data.playlist);
+      } else {
+        await loadPlaylists();
+      }
+      notify(`${pl.title} is now ${next ? "visible on /playlists" : "hidden from /playlists"}`);
+    }
+  };
+
+  const mutatePlaylistSong = async (
+    playlistId: string,
+    patch: {
+      add_song_id?: string;
+      remove_song_id?: string;
+      move_song?: { song_id: string; direction: "up" | "down" };
+    },
+    msg: string,
+  ) => {
+    const res = await fetch("/api/admin/playlists", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: playlistId, ...patch }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { playlist?: SmartPlaylist };
+      if (data.playlist) {
+        setPlaylists((prev) => prev.map((p) => (p.id === playlistId ? data.playlist! : p)));
+        setManagingPlaylist(data.playlist);
+      } else {
+        await loadPlaylists();
+      }
+      notify(msg);
+    } else {
+      notify("Failed to update playlist songs");
     }
   };
 
@@ -1157,7 +1364,7 @@ export default function AdminDashboardPage() {
             </form>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              {partyModes.map((m) => (
+              {partyModes.map((m, idx) => (
                 <div key={m.id} className="chrome-panel flex flex-col justify-between rounded-3xl p-5">
                   <div>
                     <div className="flex items-start justify-between gap-2">
@@ -1205,7 +1412,27 @@ export default function AdminDashboardPage() {
                     )}
                   </div>
 
-                  <div className="mt-4 flex flex-wrap gap-2 border-t border-white/10 pt-3">
+                  <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-3">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => void movePartyMode(m, "up")}
+                      title="Move up"
+                      aria-label={`Move ${m.label} up`}
+                      className="rounded-full border border-white/20 px-2.5 py-1 text-xs text-[#d6d0c7] hover:border-[#c4b5fd] hover:text-white disabled:opacity-30"
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === partyModes.length - 1}
+                      onClick={() => void movePartyMode(m, "down")}
+                      title="Move down"
+                      aria-label={`Move ${m.label} down`}
+                      className="rounded-full border border-white/20 px-2.5 py-1 text-xs text-[#d6d0c7] hover:border-[#c4b5fd] hover:text-white disabled:opacity-30"
+                    >
+                      ↓
+                    </button>
                     <button
                       onClick={() => {
                         setModeEditingId(m.id);
@@ -1333,6 +1560,16 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
 
+              <label className="flex items-center gap-2 text-xs text-[#d6d0c7]">
+                <input
+                  type="checkbox"
+                  checked={catIsNew}
+                  onChange={(e) => setCatIsNew(e.target.checked)}
+                  className="h-4 w-4 accent-[#c4b5fd]"
+                />
+                Mark as Newly Dropped (shows &ldquo;NEW&rdquo; badge)
+              </label>
+
               <button
                 type="submit"
                 className="chrome-cta-primary h-11 w-full rounded-full font-display text-xs font-bold uppercase tracking-wider"
@@ -1342,11 +1579,11 @@ export default function AdminDashboardPage() {
             </form>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              {categories.map((cat) => (
+              {categories.map((cat, idx) => (
                 <div key={cat.id} className="chrome-panel flex flex-col justify-between rounded-3xl p-5">
                   <div>
                     <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span
                           className="h-3 w-3 rounded-full"
                           style={{ background: cat.accent }}
@@ -1354,6 +1591,9 @@ export default function AdminDashboardPage() {
                         <h3 className="font-display text-lg font-bold text-[#f5f0e8]">
                           {cat.label}
                         </h3>
+                        {cat.is_new && (
+                          <span className="new-sticker uppercase">NEW</span>
+                        )}
                       </div>
                       <span
                         className={`rounded-full px-2.5 py-0.5 font-mono text-[9px] uppercase ${
@@ -1383,7 +1623,38 @@ export default function AdminDashboardPage() {
                     </div>
                   </div>
 
-                  <div className="mt-4 flex flex-wrap gap-2 border-t border-white/10 pt-3">
+                  <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-3">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => void moveCategory(cat, "up")}
+                      title="Move up"
+                      aria-label={`Move ${cat.label} up`}
+                      className="rounded-full border border-white/20 px-2.5 py-1 text-xs text-[#d6d0c7] hover:border-[#c4b5fd] hover:text-white disabled:opacity-30"
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === categories.length - 1}
+                      onClick={() => void moveCategory(cat, "down")}
+                      title="Move down"
+                      aria-label={`Move ${cat.label} down`}
+                      className="rounded-full border border-white/20 px-2.5 py-1 text-xs text-[#d6d0c7] hover:border-[#c4b5fd] hover:text-white disabled:opacity-30"
+                    >
+                      ↓
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void toggleCategoryNew(cat)}
+                      className={`rounded-full border px-2.5 py-1 text-xs transition ${
+                        cat.is_new
+                          ? "border-[#c4b5fd]/60 bg-[#c4b5fd]/20 text-[#ede9fe]"
+                          : "border-white/20 text-[#d6d0c7] hover:border-[#c4b5fd]"
+                      }`}
+                    >
+                      {cat.is_new ? "★ New" : "Mark New"}
+                    </button>
                     <button
                       onClick={() => {
                         setCatEditingId(cat.id);
@@ -1392,6 +1663,7 @@ export default function AdminDashboardPage() {
                         setCatDesc(cat.description);
                         setCatAccent(cat.accent);
                         setCatSubtypesText(cat.subtypes.map((s) => s.label).join(", "));
+                        setCatIsNew(Boolean(cat.is_new));
                       }}
                       className="rounded-full border border-white/20 px-3 py-1 text-xs text-white hover:border-[#c4b5fd]"
                     >
@@ -1523,10 +1795,19 @@ export default function AdminDashboardPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.07]">
-                  {songs.slice(0, 150).map((s) => (
+                  {songs.slice(0, 150).map((s) => {
+                    const isNewSong = Boolean(s.tags?.includes("new"));
+                    return (
                     <tr key={s.song_id} className="hover:bg-[#f5f0e8]/[0.03]">
                       <td className="p-4">
-                        <div className="font-display text-sm font-bold text-[#f5f0e8]">{s.title}</div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-display text-sm font-bold text-[#f5f0e8]">{s.title}</span>
+                          {isNewSong && (
+                            <span className="new-sticker !px-2 !py-0.5 !text-[8px] uppercase">
+                              NEW
+                            </span>
+                          )}
+                        </div>
                         <div className="text-xs text-[#a19e99]">{s.artist}</div>
                       </td>
                       <td className="p-4 font-mono text-xs uppercase text-[#d6d0c7]">
@@ -1552,7 +1833,7 @@ export default function AdminDashboardPage() {
                         </span>
                       </td>
                       <td className="p-4">
-                        <div className="flex flex-wrap gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           {s.youtube_ids[0] && (
                             <button
                               onClick={() =>
@@ -1566,6 +1847,36 @@ export default function AdminDashboardPage() {
                             >
                               ▶ Audio
                             </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => void toggleSongNew(s)}
+                            className={`rounded-full border px-2.5 py-1 text-[11px] transition ${
+                              isNewSong
+                                ? "border-[#c4b5fd]/60 bg-[#c4b5fd]/20 text-[#ede9fe]"
+                                : "border-white/20 text-[#d6d0c7] hover:border-[#c4b5fd]"
+                            }`}
+                          >
+                            {isNewSong ? "★ New" : "New"}
+                          </button>
+                          {playlists.length > 0 && (
+                            <select
+                              aria-label={`Add ${s.title} to playlist`}
+                              defaultValue=""
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                e.target.value = "";
+                                if (val) void quickAddSongToPlaylist(s, val);
+                              }}
+                              className="rounded-full border border-[#c4b5fd]/35 bg-black/60 px-2.5 py-1 text-[11px] text-[#ede9fe] focus:border-[#c4b5fd] focus:outline-none"
+                            >
+                              <option value="">＋ Playlist</option>
+                              {playlists.map((pl) => (
+                                <option key={pl.id} value={pl.id}>
+                                  {pl.pinned_song_ids?.includes(s.song_id) ? `✓ ${pl.title}` : pl.title}
+                                </option>
+                              ))}
+                            </select>
                           )}
                           <button
                             onClick={() => setEditingSong(s)}
@@ -1588,7 +1899,8 @@ export default function AdminDashboardPage() {
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -1930,23 +2242,63 @@ export default function AdminDashboardPage() {
         {tab === "playlists" && (
           <div className="mt-7 space-y-6">
             <form onSubmit={createPlaylistAdmin} className="chrome-panel space-y-4 rounded-3xl p-6">
-              <h2 className="font-display text-xl font-bold text-[#ede9fe]">
-                Create Featured Smart Playlist
-              </h2>
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="font-display text-xl font-bold text-[#ede9fe]">
+                  {editingPlId ? "Edit Smart Playlist" : "Create Featured Smart Playlist"}
+                </h2>
+                {editingPlId && (
+                  <button
+                    type="button"
+                    onClick={resetPlaylistForm}
+                    className="font-mono text-xs text-[#a19e99] hover:text-white"
+                  >
+                    Cancel Edit
+                  </button>
+                )}
+              </div>
+
               <div className="grid gap-3 md:grid-cols-3">
                 <input
                   value={newPlTitle}
                   onChange={(e) => setNewPlTitle(e.target.value)}
                   required
                   placeholder="Playlist title"
-                  className="rounded-full border border-white/15 bg-black/50 px-5 py-2.5 text-sm text-white"
+                  className="rounded-full border border-white/15 bg-black/50 px-5 py-2.5 text-sm text-white focus:border-[#c4b5fd] focus:outline-none"
                 />
                 <input
                   value={newPlSub}
                   onChange={(e) => setNewPlSub(e.target.value)}
                   placeholder="Subtitle"
-                  className="rounded-full border border-white/15 bg-black/50 px-5 py-2.5 text-sm text-white"
+                  className="rounded-full border border-white/15 bg-black/50 px-5 py-2.5 text-sm text-white focus:border-[#c4b5fd] focus:outline-none"
                 />
+                <input
+                  value={newPlDesc}
+                  onChange={(e) => setNewPlDesc(e.target.value)}
+                  placeholder="Description (optional)"
+                  className="rounded-full border border-white/15 bg-black/50 px-5 py-2.5 text-sm text-white focus:border-[#c4b5fd] focus:outline-none"
+                />
+              </div>
+
+              <div className="grid gap-3 md:grid-cols-3">
+                <select
+                  value={newPlMode}
+                  onChange={(e) => setNewPlMode(e.target.value as "smart" | "curated" | "ai")}
+                  className="rounded-full border border-white/15 bg-black/60 px-4 py-2.5 text-xs text-white"
+                >
+                  <option value="smart">Mode: Smart Rules</option>
+                  <option value="curated">Mode: Curated / Pinned</option>
+                  <option value="ai">Mode: AI Rotation</option>
+                </select>
+                <div className="flex items-center gap-3 rounded-full border border-white/15 bg-black/40 px-4 py-1.5">
+                  <span className="font-mono text-[10px] uppercase text-[#a19e99]">Accent</span>
+                  <input
+                    type="color"
+                    value={newPlAccent}
+                    onChange={(e) => setNewPlAccent(e.target.value)}
+                    className="h-7 w-10 cursor-pointer rounded border border-white/15 bg-transparent"
+                  />
+                  <span className="font-mono text-xs text-[#d6d0c7]">{newPlAccent}</span>
+                </div>
                 <label className="flex items-center gap-3 text-xs text-[#d6d0c7]">
                   Min Energy ({newPlEnergyMin})
                   <input
@@ -1959,8 +2311,9 @@ export default function AdminDashboardPage() {
                   />
                 </label>
               </div>
+
               <div className="flex flex-wrap gap-2">
-                {categoryOptions.slice(0, 12).map((c) => {
+                {categoryOptions.slice(0, 14).map((c) => {
                   const on = newPlLangs.includes(c.id);
                   return (
                     <button
@@ -1982,32 +2335,150 @@ export default function AdminDashboardPage() {
                   );
                 })}
               </div>
-              <button type="submit" className="chrome-cta-primary rounded-full px-6 py-2.5 font-display text-xs font-bold uppercase">
-                Save Playlist
+
+              <div className="flex flex-wrap items-center gap-6 text-xs text-[#d6d0c7]">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={newPlIsNew}
+                    onChange={(e) => setNewPlIsNew(e.target.checked)}
+                    className="h-4 w-4 accent-[#c4b5fd]"
+                  />
+                  Mark as Newly Dropped
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={newPlIsFeatured}
+                    onChange={(e) => setNewPlIsFeatured(e.target.checked)}
+                    className="h-4 w-4 accent-[#c4b5fd]"
+                  />
+                  Visible on /playlists
+                </label>
+              </div>
+
+              <button type="submit" className="chrome-cta-primary rounded-full px-6 py-2.5 font-display text-xs font-bold uppercase tracking-wider">
+                {editingPlId ? "Update Playlist" : "Save Playlist"}
               </button>
             </form>
 
             <div className="grid gap-4 md:grid-cols-2">
-              {playlists.map((pl) => (
-                <div key={pl.id} className="chrome-panel flex items-center justify-between gap-4 rounded-3xl p-5">
+              {playlists.map((pl, idx) => (
+                <div key={pl.id} className="chrome-panel flex flex-col justify-between gap-4 rounded-3xl p-5">
                   <div>
-                    <div className="font-display text-lg font-bold text-[#f5f0e8]">{pl.title}</div>
-                    <div className="text-xs text-[#a19e99]">
-                      /{pl.slug} · {pl.song_count ?? 0} tracks · {pl.mode}
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className="h-3 w-3 rounded-full"
+                          style={{ background: pl.accent || "#c4b5fd" }}
+                        />
+                        <div className="font-display text-lg font-bold text-[#f5f0e8]">{pl.title}</div>
+                        {pl.is_new && (
+                          <span className="new-sticker uppercase">Newly Dropped</span>
+                        )}
+                      </div>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 font-mono text-[9px] uppercase ${
+                          pl.is_featured === false
+                            ? "bg-white/10 text-[#a19e99]"
+                            : "bg-emerald-400/15 text-emerald-300"
+                        }`}
+                      >
+                        {pl.is_featured === false ? "Hidden" : "Live"}
+                      </span>
                     </div>
+                    <div className="mt-1 font-mono text-[11px] text-[#7c7873]">
+                      /{pl.slug} · {pl.song_count ?? 0} tracks · {pl.pinned_song_ids?.length ?? 0} pinned · {pl.mode}
+                    </div>
+                    {pl.subtitle && (
+                      <p className="mt-2 text-xs text-[#a19e99]">{pl.subtitle}</p>
+                    )}
                   </div>
-                  <button
-                    onClick={async () => {
-                      await fetch(`/api/admin/playlists?id=${encodeURIComponent(pl.id)}`, {
-                        method: "DELETE",
-                      });
-                      notify(`Deleted playlist ${pl.title}`);
-                      await loadPlaylists();
-                    }}
-                    className="rounded-full border border-rose-500/40 px-3.5 py-1 text-xs text-rose-300"
-                  >
-                    Delete
-                  </button>
+
+                  <div className="flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-3">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => void movePlaylist(pl, "up")}
+                      title="Move playlist up"
+                      aria-label={`Move ${pl.title} up`}
+                      className="rounded-full border border-white/20 px-2.5 py-1 text-xs text-[#d6d0c7] hover:border-[#c4b5fd] hover:text-white disabled:opacity-30"
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === playlists.length - 1}
+                      onClick={() => void movePlaylist(pl, "down")}
+                      title="Move playlist down"
+                      aria-label={`Move ${pl.title} down`}
+                      className="rounded-full border border-white/20 px-2.5 py-1 text-xs text-[#d6d0c7] hover:border-[#c4b5fd] hover:text-white disabled:opacity-30"
+                    >
+                      ↓
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void togglePlaylistNew(pl)}
+                      className={`rounded-full border px-2.5 py-1 text-xs transition ${
+                        pl.is_new
+                          ? "border-[#c4b5fd]/60 bg-[#c4b5fd]/20 text-[#ede9fe]"
+                          : "border-white/20 text-[#d6d0c7] hover:border-[#c4b5fd]"
+                      }`}
+                    >
+                      {pl.is_new ? "★ New" : "Mark New"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void togglePlaylistFeatured(pl)}
+                      className="rounded-full border border-white/20 px-3 py-1 text-xs text-[#d6d0c7] hover:text-white"
+                    >
+                      {pl.is_featured === false ? "Show" : "Hide"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setManagingPlaylist(pl);
+                        setPlSongSearch("");
+                      }}
+                      className="rounded-full border border-[#c4b5fd]/45 bg-[#c4b5fd]/12 px-3 py-1 text-xs text-[#ede9fe] hover:bg-[#c4b5fd]/20"
+                    >
+                      Manage Songs
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingPlId(pl.id);
+                        setNewPlTitle(pl.title);
+                        setNewPlSub(pl.subtitle ?? "");
+                        setNewPlDesc(pl.description ?? "");
+                        setNewPlMode(pl.mode);
+                        setNewPlAccent(pl.accent || "#c4b5fd");
+                        setNewPlLangs(pl.rules?.languages ?? ["hindi", "punjabi"]);
+                        setNewPlEnergyMin(pl.rules?.energy_min ?? 6);
+                        setNewPlIsNew(Boolean(pl.is_new));
+                        setNewPlIsFeatured(pl.is_featured !== false);
+                        window.scrollTo({ top: 0, behavior: "smooth" });
+                      }}
+                      className="rounded-full border border-white/20 px-3 py-1 text-xs text-white hover:border-[#c4b5fd]"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await fetch(`/api/admin/playlists?id=${encodeURIComponent(pl.id)}`, {
+                          method: "DELETE",
+                        });
+                        if (editingPlId === pl.id) resetPlaylistForm();
+                        if (managingPlaylist?.id === pl.id) setManagingPlaylist(null);
+                        notify(`Deleted playlist ${pl.title}`);
+                        await loadPlaylists();
+                      }}
+                      className="rounded-full border border-rose-500/40 px-3 py-1 text-xs text-rose-300 hover:bg-rose-500/20"
+                    >
+                      Delete
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -2213,6 +2684,23 @@ export default function AdminDashboardPage() {
               <label className="flex items-center gap-2">
                 <input
                   type="checkbox"
+                  checked={Boolean(editingSong.tags?.includes("new"))}
+                  onChange={(e) => {
+                    const prevTags = editingSong.tags ?? [];
+                    const nextTags = e.target.checked
+                      ? prevTags.includes("new")
+                        ? prevTags
+                        : [...prevTags, "new"]
+                      : prevTags.filter((t) => t !== "new");
+                    setEditingSong({ ...editingSong, tags: nextTags });
+                  }}
+                  className="accent-[#c4b5fd]"
+                />
+                Mark as Newly Dropped
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
                   checked={Boolean(editingSong.unsure)}
                   onChange={(e) => setEditingSong({ ...editingSong, unsure: e.target.checked })}
                   className="accent-[#c4b5fd]"
@@ -2248,6 +2736,209 @@ export default function AdminDashboardPage() {
           </form>
         </div>
       )}
+
+      {/* Manage Playlist Songs Modal */}
+      {managingPlaylist && (() => {
+        const pinnedIds = managingPlaylist.pinned_song_ids ?? [];
+        const catalogPool = allSongs.length ? allSongs : songs;
+        const catalogMap = new Map(catalogPool.map((s) => [s.song_id, s]));
+        const q = plSongSearch.trim().toLowerCase();
+        const searchHits = catalogPool
+          .filter((s) =>
+            !q
+              ? true
+              : s.title.toLowerCase().includes(q) ||
+                s.artist.toLowerCase().includes(q) ||
+                s.language.toLowerCase().includes(q),
+          )
+          .slice(0, 20);
+
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-4 backdrop-blur-md"
+            onClick={() => setManagingPlaylist(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="chrome-panel lc-scroll max-h-[90dvh] w-full max-w-4xl space-y-5 overflow-y-auto rounded-3xl p-6"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className="h-3 w-3 rounded-full"
+                      style={{ background: managingPlaylist.accent || "#c4b5fd" }}
+                    />
+                    <h2 className="font-display text-2xl font-bold text-[#f5f0e8]">
+                      {managingPlaylist.title}
+                    </h2>
+                    {managingPlaylist.is_new && (
+                      <span className="new-sticker uppercase">Newly Dropped</span>
+                    )}
+                  </div>
+                  <p className="mt-1 font-mono text-xs text-[#a19e99]">
+                    {pinnedIds.length} pinned track(s) play first in exact order · {managingPlaylist.song_count ?? 0} total resolved
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setManagingPlaylist(null)}
+                  className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 text-white/70 hover:text-white"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="grid gap-5 md:grid-cols-2">
+                {/* Pinned Ordered List */}
+                <div className="space-y-3 rounded-2xl border border-white/10 bg-black/35 p-4">
+                  <h3 className="font-mono text-[11px] uppercase tracking-wider text-[#c4b5fd]">
+                    Pinned Songs ({pinnedIds.length})
+                  </h3>
+                  {pinnedIds.length === 0 ? (
+                    <p className="text-xs text-[#a19e99]">
+                      No pinned songs yet. Add tracks from the catalog on the right to lock them at
+                      the top of this playlist.
+                    </p>
+                  ) : (
+                    <div className="lc-scroll max-h-96 space-y-2 overflow-y-auto pr-1">
+                      {pinnedIds.map((sid, idx) => {
+                        const track = catalogMap.get(sid);
+                        return (
+                          <div
+                            key={sid}
+                            className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/45 px-3 py-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-mono text-[10px] text-[#7c7873]">
+                                  {idx + 1}.
+                                </span>
+                                <span className="truncate font-display text-xs font-bold text-[#f5f0e8]">
+                                  {track?.title ?? sid}
+                                </span>
+                                {track?.tags?.includes("new") && (
+                                  <span className="new-sticker !px-1.5 !py-0 !text-[8px] uppercase">
+                                    NEW
+                                  </span>
+                                )}
+                              </div>
+                              <p className="truncate pl-4 text-[11px] text-[#a19e99]">
+                                {track ? `${track.artist} · E${track.energy}` : "Missing catalog entry"}
+                              </p>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={() =>
+                                  void mutatePlaylistSong(
+                                    managingPlaylist.id,
+                                    { move_song: { song_id: sid, direction: "up" } },
+                                    `Moved "${track?.title ?? sid}" up`,
+                                  )
+                                }
+                                className="rounded-full border border-white/20 px-2 py-0.5 text-[11px] text-[#d6d0c7] disabled:opacity-30"
+                              >
+                                ↑
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === pinnedIds.length - 1}
+                                onClick={() =>
+                                  void mutatePlaylistSong(
+                                    managingPlaylist.id,
+                                    { move_song: { song_id: sid, direction: "down" } },
+                                    `Moved "${track?.title ?? sid}" down`,
+                                  )
+                                }
+                                className="rounded-full border border-white/20 px-2 py-0.5 text-[11px] text-[#d6d0c7] disabled:opacity-30"
+                              >
+                                ↓
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void mutatePlaylistSong(
+                                    managingPlaylist.id,
+                                    { remove_song_id: sid },
+                                    `Removed "${track?.title ?? sid}"`,
+                                  )
+                                }
+                                className="rounded-full border border-rose-500/40 px-2 py-0.5 text-[11px] text-rose-300 hover:bg-rose-500/20"
+                              >
+                                ✕
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Add from Full Catalog */}
+                <div className="space-y-3 rounded-2xl border border-white/10 bg-black/35 p-4">
+                  <h3 className="font-mono text-[11px] uppercase tracking-wider text-[#f5f0e8]">
+                    Add from Catalog ({catalogPool.length})
+                  </h3>
+                  <input
+                    value={plSongSearch}
+                    onChange={(e) => setPlSongSearch(e.target.value)}
+                    placeholder="Search title, artist, or category…"
+                    className="w-full rounded-full border border-white/15 bg-black/50 px-4 py-2 text-xs text-white focus:border-[#c4b5fd] focus:outline-none"
+                  />
+                  <div className="lc-scroll max-h-80 space-y-1.5 overflow-y-auto pr-1">
+                    {searchHits.map((s) => {
+                      const alreadyPinned = pinnedIds.includes(s.song_id);
+                      return (
+                        <div
+                          key={s.song_id}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/45 px-3 py-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate font-display text-xs font-bold text-[#f5f0e8]">
+                                {s.title}
+                              </span>
+                              {s.tags?.includes("new") && (
+                                <span className="new-sticker !px-1.5 !py-0 !text-[8px] uppercase">
+                                  NEW
+                                </span>
+                              )}
+                            </div>
+                            <p className="truncate text-[11px] text-[#a19e99]">
+                              {s.artist} · {s.language} · E{s.energy}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={alreadyPinned}
+                            onClick={() =>
+                              void mutatePlaylistSong(
+                                managingPlaylist.id,
+                                { add_song_id: s.song_id },
+                                `Added "${s.title}" to "${managingPlaylist.title}"`,
+                              )
+                            }
+                            className={`shrink-0 rounded-full px-3 py-1 font-mono text-[10px] uppercase transition ${
+                              alreadyPinned
+                                ? "border border-emerald-400/30 bg-emerald-400/10 text-emerald-300"
+                                : "border border-[#c4b5fd]/50 bg-[#c4b5fd]/15 text-[#ede9fe] hover:bg-[#c4b5fd]/25"
+                            }`}
+                          >
+                            {alreadyPinned ? "Pinned" : "＋ Add"}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

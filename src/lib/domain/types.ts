@@ -48,6 +48,7 @@ export interface CategoryRecord {
   accent: string;
   subtypes: CategorySubtype[];
   is_active: boolean;
+  is_new?: boolean;
   sort_order: number;
   created_at: string;
   updated_at: string;
@@ -182,6 +183,8 @@ export interface SmartPlaylist {
   rules: SmartPlaylistRules;
   pinned_song_ids: string[];
   is_featured: boolean;
+  is_new?: boolean;
+  sort_order?: number;
   created_by: string | null;
   created_at: string;
   updated_at: string;

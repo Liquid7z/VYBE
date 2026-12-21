@@ -307,7 +307,7 @@ main[data-paused] .lc-disc-spin {
   content: "";
   background: conic-gradient(from var(--new-a), transparent 0 66%, rgba(196, 181, 253, 0.28) 78%, rgba(245, 240, 232, 0.85) 89%, #c4b5fd 95%, transparent);
   pointer-events: none;
-  border-radius: 9999px;
+  border-radius: inherit;
   padding: 1px;
   animation: 3.6s linear infinite new-sweep;
   position: absolute;
