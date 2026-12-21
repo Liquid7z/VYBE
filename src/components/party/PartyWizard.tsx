@@ -502,69 +502,136 @@ export function PartyWizard({
             sub="Pick your categories. We learn from your previous plays to queue relatable bangers next."
             onBack={shaadiOn ? () => setStep(-1) : undefined}
           >
-            {/* Dynamic Segmented Mode Pill Bar (managed via Admin Modes) */}
+            {/* Bold Quick-Launch Feature Cards (Discover, AI Architect, Smart Lists & Custom Modes) */}
             {!shaadiOn ? (
-              modeList.length > 0 && (
-                <div className="mx-auto mb-7 flex w-fit flex-wrap items-center justify-center gap-1.5 rounded-full border border-[#f5f0e8]/10 bg-[#121116]/80 p-1.5 backdrop-blur-xl">
-                  {onDiscover && (
-                    <button
-                      type="button"
-                      onClick={onDiscover}
-                      className="rounded-full border border-[#c4b5fd]/40 bg-[#c4b5fd]/15 px-4 py-1.5 text-xs font-semibold text-[#ede9fe] transition hover:bg-[#c4b5fd]/25"
-                    >
-                      ∞ Discover
-                    </button>
-                  )}
-                  {modeList.map((m) => {
-                    if (m.kind === "link") {
-                      return (
-                        <Link
-                          key={m.id}
-                          href={m.href || "/playlists"}
-                          className="rounded-full px-4 py-1.5 text-xs font-medium transition hover:bg-[#f5f0e8]/[0.06] hover:text-white"
-                          style={{ color: m.accent || "#a19e99" }}
+              <div className="mx-auto mb-8 grid max-w-4xl gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {onDiscover && (
+                  <button
+                    type="button"
+                    data-stagger
+                    onClick={onDiscover}
+                    className="group chrome-panel flex flex-col justify-between rounded-3xl border border-[#c4b5fd]/35 bg-[linear-gradient(135deg,rgba(196,181,253,0.14),rgba(18,17,22,0.85))] p-5 text-left transition duration-200 hover:-translate-y-0.5 hover:border-[#c4b5fd]/75 hover:shadow-[0_12px_36px_rgba(196,181,253,0.2)] active:scale-[0.985]"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#c4b5fd]/20 font-display text-xl font-bold text-[#ede9fe]">
+                        ∞
+                      </span>
+                      <span className="font-mono text-[10px] uppercase tracking-wider text-[#c4b5fd] transition group-hover:translate-x-0.5">
+                        Launch →
+                      </span>
+                    </div>
+                    <div className="mt-4">
+                      <div className="font-display text-lg font-bold tracking-tight text-[#f5f0e8] sm:text-xl">
+                        Discover Radio
+                      </div>
+                      <p className="mt-1 text-xs leading-relaxed text-[#a19e99]">
+                        Play unlimited random songs with zero repeats.
+                      </p>
+                    </div>
+                  </button>
+                )}
+
+                {modeList.map((m) => {
+                  const isLink = m.kind === "link";
+                  const isAiActive =
+                    m.kind === "ai" && aiOpen && (activeAiMode?.id === m.id || !activeAiMode);
+                  const subtitle =
+                    m.description ||
+                    (m.kind === "ai"
+                      ? "Describe any vibe & build a custom AI set."
+                      : m.kind === "link"
+                        ? "Curated, trending & mood playlists."
+                        : "Launch a themed party preset.");
+                  const iconGlyph =
+                    m.kind === "ai" ? "✦" : m.kind === "link" ? "♫" : "★";
+                  const accent = m.accent || "#c4b5fd";
+
+                  const inner = (
+                    <>
+                      <div className="flex items-start justify-between gap-3">
+                        <span
+                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-lg font-bold"
+                          style={{ background: `${accent}26`, color: accent }}
                         >
-                          {m.label}
-                        </Link>
-                      );
-                    }
-                    const isAiActive = m.kind === "ai" && aiOpen && (activeAiMode?.id === m.id || !activeAiMode);
+                          {iconGlyph}
+                        </span>
+                        <span
+                          className="font-mono text-[10px] uppercase tracking-wider transition group-hover:translate-x-0.5"
+                          style={{ color: isAiActive ? "#0a0a0c" : accent }}
+                        >
+                          {isLink ? "Browse →" : isAiActive ? "Open" : "Open →"}
+                        </span>
+                      </div>
+                      <div className="mt-4">
+                        <div
+                          className={`font-display text-lg font-bold tracking-tight sm:text-xl ${
+                            isAiActive ? "text-[#0a0a0c]" : "text-[#f5f0e8]"
+                          }`}
+                        >
+                          {m.label.replace(/^✦\s*/, "")}
+                        </div>
+                        <p
+                          className={`mt-1 text-xs leading-relaxed ${
+                            isAiActive ? "text-[#0a0a0c]/70" : "text-[#a19e99]"
+                          }`}
+                        >
+                          {subtitle}
+                        </p>
+                      </div>
+                    </>
+                  );
+
+                  if (isLink) {
                     return (
-                      <button
+                      <Link
                         key={m.id}
-                        onClick={() => {
-                          if (m.kind === "ai") {
-                            if (aiOpen && activeAiMode?.id === m.id) {
-                              setAiOpen(false);
-                              setActiveAiMode(null);
-                            } else {
-                              setActiveAiMode(m);
-                              setAiOpen(true);
-                            }
-                          } else if (m.kind === "preset") {
-                            setActivePresetMode(m);
-                            setXmasOn(m.id === "christmas");
-                            setXmasKind(null);
-                            setStep(-2);
-                          } else if (m.kind === "occasion") {
-                            setActiveOccasionMode(m);
-                            setActiveOccasionOpt(null);
-                            setShaadiOn(true);
-                            setOccasion(null);
-                            setStep(-1);
-                          }
-                        }}
-                        className={`rounded-full px-4 py-1.5 text-xs font-semibold transition ${
-                          isAiActive ? "bg-[#f5f0e8] text-[#0a0a0c]" : "hover:bg-white/[0.08]"
-                        }`}
-                        style={isAiActive ? undefined : { color: m.accent || "#ede9fe" }}
+                        href={m.href || "/playlists"}
+                        data-stagger
+                        className="group chrome-panel flex flex-col justify-between rounded-3xl border border-[#f5f0e8]/14 p-5 text-left transition duration-200 hover:-translate-y-0.5 hover:border-[#f5f0e8]/40 active:scale-[0.985]"
                       >
-                        {m.label}
-                      </button>
+                        {inner}
+                      </Link>
                     );
-                  })}
-                </div>
-              )
+                  }
+
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      data-stagger
+                      onClick={() => {
+                        if (m.kind === "ai") {
+                          if (aiOpen && activeAiMode?.id === m.id) {
+                            setAiOpen(false);
+                            setActiveAiMode(null);
+                          } else {
+                            setActiveAiMode(m);
+                            setAiOpen(true);
+                          }
+                        } else if (m.kind === "preset") {
+                          setActivePresetMode(m);
+                          setXmasOn(m.id === "christmas");
+                          setXmasKind(null);
+                          setStep(-2);
+                        } else if (m.kind === "occasion") {
+                          setActiveOccasionMode(m);
+                          setActiveOccasionOpt(null);
+                          setShaadiOn(true);
+                          setOccasion(null);
+                          setStep(-1);
+                        }
+                      }}
+                      className={`group flex flex-col justify-between rounded-3xl border p-5 text-left transition duration-200 hover:-translate-y-0.5 active:scale-[0.985] ${
+                        isAiActive
+                          ? "chrome-panel-active"
+                          : "chrome-panel border-[#f5f0e8]/14 hover:border-[#c4b5fd]/55"
+                      }`}
+                    >
+                      {inner}
+                    </button>
+                  );
+                })}
+              </div>
             ) : (
               <div className="mb-6 flex justify-center">
                 <button

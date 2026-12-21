@@ -53,6 +53,21 @@ const TAGLINES = [
   "Autonomous AI aux, engineered in chrome.",
 ];
 
+const SPLASH_TILES = [
+  { title: "Levels", tag: "EDM", accent: "#00f0ff", pos: "left-[5%] top-[10%] -rotate-6" },
+  { title: "Blue Eyes", tag: "DESI RAP", accent: "#f59e0b", pos: "right-[6%] top-[9%] rotate-6" },
+  { title: "Cheques", tag: "TRAP", accent: "#a78bfa", pos: "left-[14%] top-[34%] rotate-3" },
+  { title: "Tauba Tauba", tag: "PARTY", accent: "#ec4899", pos: "right-[13%] top-[32%] -rotate-3" },
+  { title: "Kun Faya Kun", tag: "SUFI", accent: "#c4b5fd", pos: "left-[4%] bottom-[26%] rotate-6" },
+  { title: "Russian Bandana", tag: "DRILL", accent: "#10b981", pos: "right-[5%] bottom-[28%] -rotate-6" },
+  { title: "Zingaat", tag: "MARATHI", accent: "#fb923c", pos: "left-[18%] bottom-[10%] -rotate-3" },
+  { title: "Animals", tag: "HARD BASS", accent: "#38bdf8", pos: "right-[19%] bottom-[9%] rotate-3" },
+  { title: "Baarishein", tag: "CHILL", accent: "#60a5fa", pos: "left-[36%] top-[6%] rotate-2" },
+  { title: "No Cap", tag: "DHH", accent: "#ef4444", pos: "right-[35%] top-[7%] -rotate-2" },
+  { title: "Ilahi", tag: "ROADTRIP", accent: "#facc15", pos: "left-[36%] bottom-[6%] -rotate-2" },
+  { title: "Kesariya", tag: "ROMANTIC", accent: "#f472b6", pos: "right-[36%] bottom-[6%] rotate-2" },
+];
+
 function SplashView({ children }: { children?: React.ReactNode }) {
   const rootRef = useRef<HTMLElement | null>(null);
   const [line, setLine] = useState<string | null>(null);
@@ -66,57 +81,54 @@ function SplashView({ children }: { children?: React.ReactNode }) {
     if (!el || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
     const ctx = gsap.context(() => {
-      const tl = gsap.timeline({ defaults: { ease: "power3.out" } });
-
-      tl.fromTo(
-        "[data-splash-mark]",
-        { scale: 0.72, opacity: 0, rotate: -18 },
-        { scale: 1, opacity: 1, rotate: 0, duration: 0.55 },
-      )
-        .fromTo(
-          "[data-splash-letter]",
-          { y: 26, opacity: 0 },
-          { y: 0, opacity: 1, duration: 0.48, stagger: 0.055 },
-          "-=0.32",
-        )
-        .fromTo(
-          "[data-splash-sub]",
-          { y: 10, opacity: 0 },
-          { y: 0, opacity: 1, duration: 0.42, stagger: 0.07 },
-          "-=0.22",
-        );
-
-      // Continuous smooth orbital ring rotation
-      gsap.to("[data-splash-ring]", {
-        rotation: 360,
-        duration: 8,
-        repeat: -1,
-        ease: "none",
-      });
-
-      // Balanced kinetic equalizer bars
+      // Pop song cards across the full screen with playful staggered spring
       gsap.fromTo(
-        "[data-splash-bar]",
-        { scaleY: 0.25, opacity: 0.45 },
+        "[data-pop-tile]",
+        { scale: 0.35, opacity: 0, y: 24 },
         {
-          scaleY: 1,
+          scale: 1,
           opacity: 1,
-          duration: 0.52,
-          stagger: { each: 0.075, repeat: -1, yoyo: true, from: "center" },
-          ease: "sine.inOut",
+          y: 0,
+          duration: 0.65,
+          stagger: { amount: 0.72, from: "random" },
+          ease: "back.out(1.6)",
         },
       );
 
-      // Smooth gliding shimmer line
+      // Gentle ambient drift after pop-in
+      gsap.to("[data-pop-tile]", {
+        y: (i) => (i % 2 === 0 ? -8 : 8),
+        duration: 2.2,
+        repeat: -1,
+        yoyo: true,
+        stagger: { amount: 0.6, from: "random" },
+        ease: "sine.inOut",
+        delay: 0.7,
+      });
+
+      const tl = gsap.timeline({ defaults: { ease: "power3.out" } });
+      tl.fromTo(
+        "[data-splash-card]",
+        { scale: 0.9, opacity: 0, y: 18 },
+        { scale: 1, opacity: 1, y: 0, duration: 0.5 },
+      )
+        .fromTo(
+          "[data-splash-letter]",
+          { y: 20, opacity: 0 },
+          { y: 0, opacity: 1, duration: 0.42, stagger: 0.05 },
+          "-=0.28",
+        )
+        .fromTo(
+          "[data-splash-sub]",
+          { y: 8, opacity: 0 },
+          { y: 0, opacity: 1, duration: 0.35, stagger: 0.06 },
+          "-=0.2",
+        );
+
       gsap.fromTo(
         "[data-splash-rail]",
         { xPercent: -110 },
-        {
-          xPercent: 220,
-          duration: 1.35,
-          repeat: -1,
-          ease: "power2.inOut",
-        },
+        { xPercent: 220, duration: 1.35, repeat: -1, ease: "power2.inOut" },
       );
     }, el);
 
@@ -126,95 +138,104 @@ function SplashView({ children }: { children?: React.ReactNode }) {
   return (
     <main
       ref={rootRef}
-      className="relative z-10 flex min-h-dvh flex-col items-center justify-center px-6 text-center"
+      className="relative z-10 flex min-h-dvh flex-col items-center justify-center overflow-hidden px-6 text-center"
     >
-      <div className="relative mb-6 flex h-16 w-16 items-center justify-center">
-        <div
-          data-splash-ring
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 rounded-full border border-[#c4b5fd]/25 border-t-[#f5f0e8]/85"
-        />
-        <div data-splash-mark>
-          <BrandMark className="h-11 w-11 rounded-full shadow-[0_0_38px_rgba(196,181,253,0.3)]" />
-        </div>
-      </div>
-
-      <h1
-        aria-label="VYBE"
-        className="flex items-center justify-center font-display text-[clamp(48px,7vw,92px)] font-bold leading-none tracking-[-0.03em]"
-      >
-        {"VYBE".split("").map((ch, idx) => (
-          <span
-            key={idx}
-            data-splash-letter
-            className="mercury-title inline-block will-change-transform"
-          >
-            {ch}
-          </span>
-        ))}
-      </h1>
-
-      <p
-        data-splash-sub
-        className="mt-3 font-mono text-[11px] uppercase tracking-[0.28em] text-[#c4b5fd]/85 sm:text-xs"
-      >
-        Autonomous Audio-Only DJ Console
-      </p>
-
+      {/* Full-Screen Popping Song Cards Field */}
       {!children && (
-        <>
-          {/* Live GSAP Audio Equalizer Pulse */}
-          <div
-            data-splash-sub
-            aria-hidden="true"
-            className="mt-7 flex h-7 items-end justify-center gap-1.5"
-          >
-            {[0.45, 0.72, 0.95, 1, 0.95, 0.72, 0.45].map((h, i) => (
-              <span
-                key={i}
-                data-splash-bar
-                className="w-1 origin-bottom rounded-full bg-gradient-to-t from-[#c4b5fd] to-[#f5f0e8] will-change-transform"
-                style={{ height: `${Math.round(h * 26)}px` }}
-              />
-            ))}
-          </div>
-
-          {/* Smooth Gliding Progress Hairline */}
-          <div
-            data-splash-sub
-            className="mt-5 h-[2px] w-48 overflow-hidden rounded-full bg-[#f5f0e8]/10"
-          >
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+          {SPLASH_TILES.map((tile, idx) => (
             <div
-              data-splash-rail
-              className="h-full w-1/2 rounded-full bg-gradient-to-r from-transparent via-[#c4b5fd] to-[#f5f0e8] will-change-transform"
-            />
-          </div>
-
-          <p
-            data-splash-sub
-            className={`mt-5 min-h-[1.2em] text-sm font-medium text-slate-300/85 md:text-base ${
-              line ? "" : "invisible"
-            }`}
-          >
-            {line ?? "."}
-          </p>
-          <p data-splash-sub className="mt-9 max-w-xl text-xs text-slate-500">
-            Real music discovery · Dual-deck crossfading ·{" "}
-            <Link href="/songs" className="text-slate-400 underline decoration-white/20 hover:text-white">
-              Song lists
-            </Link>{" "}
-            ·{" "}
-            <Link href="/playlists" className="text-slate-400 underline decoration-white/20 hover:text-white">
-              Smart Playlists
-            </Link>
-          </p>
-        </>
-      )}
-      {children && (
-        <div data-splash-sub className="mt-10">
-          {children}
+              key={tile.title}
+              data-pop-tile
+              className={`absolute flex items-center gap-2.5 rounded-2xl border border-[#f5f0e8]/12 bg-[#14131a]/72 px-3.5 py-2.5 shadow-[0_14px_34px_rgba(0,0,0,0.45)] backdrop-blur-xl will-change-transform ${tile.pos} ${
+                idx >= 8 ? "hidden md:flex" : "flex"
+              }`}
+            >
+              <span
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-bold text-[#0a0a0c]"
+                style={{ background: tile.accent }}
+              >
+                ♪
+              </span>
+              <div className="text-left">
+                <div className="font-display text-xs font-bold leading-tight text-[#f5f0e8]">
+                  {tile.title}
+                </div>
+                <div className="font-mono text-[9px] tracking-wider text-[#a19e99]">
+                  {tile.tag}
+                </div>
+              </div>
+            </div>
+          ))}
         </div>
       )}
+
+      {/* Center Frosted Glass Hero Card */}
+      <div
+        data-splash-card
+        className="chrome-panel relative z-10 flex w-full max-w-md flex-col items-center rounded-[32px] border border-[#f5f0e8]/15 px-8 py-9 shadow-[0_24px_80px_rgba(0,0,0,0.65)]"
+      >
+        <BrandMark className="mb-4 h-12 w-12 rounded-full shadow-[0_0_40px_rgba(196,181,253,0.32)]" />
+
+        <h1
+          aria-label="VYBE"
+          className="flex items-center justify-center font-display text-[clamp(42px,6.2vw,72px)] font-bold leading-none tracking-[-0.03em]"
+        >
+          {"VYBE".split("").map((ch, idx) => (
+            <span
+              key={idx}
+              data-splash-letter
+              className="mercury-title inline-block will-change-transform"
+            >
+              {ch}
+            </span>
+          ))}
+        </h1>
+
+        <p
+          data-splash-sub
+          className="mt-2.5 font-mono text-[10px] uppercase tracking-[0.26em] text-[#c4b5fd]/90"
+        >
+          Popping Fresh Audio Sets
+        </p>
+
+        {!children && (
+          <>
+            <div
+              data-splash-sub
+              className="mt-6 h-[3px] w-48 overflow-hidden rounded-full bg-[#f5f0e8]/10"
+            >
+              <div
+                data-splash-rail
+                className="h-full w-1/2 rounded-full bg-gradient-to-r from-transparent via-[#c4b5fd] to-[#f5f0e8] will-change-transform"
+              />
+            </div>
+
+            <p
+              data-splash-sub
+              className={`mt-4 min-h-[1.2em] text-xs font-medium text-slate-300/85 sm:text-sm ${
+                line ? "" : "invisible"
+              }`}
+            >
+              {line ?? "."}
+            </p>
+            <p data-splash-sub className="mt-5 max-w-xs text-[11px] text-slate-500">
+              <Link href="/songs" className="text-slate-400 underline decoration-white/20 hover:text-white">
+                Song lists
+              </Link>{" "}
+              ·{" "}
+              <Link href="/playlists" className="text-slate-400 underline decoration-white/20 hover:text-white">
+                Smart Playlists
+              </Link>
+            </p>
+          </>
+        )}
+        {children && (
+          <div data-splash-sub className="mt-8">
+            {children}
+          </div>
+        )}
+      </div>
     </main>
   );
 }
@@ -272,7 +293,7 @@ export function LiquidChromePartyApp() {
   const [splashDone, setSplashDone] = useState(false);
 
   useEffect(() => {
-    const t = setTimeout(() => setSplashDone(true), 1350);
+    const t = setTimeout(() => setSplashDone(true), 1600);
     return () => clearTimeout(t);
   }, []);
 
