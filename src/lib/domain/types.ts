@@ -168,7 +168,7 @@ export interface SmartPlaylistRules {
   era?: string | null;
   time?: TimeVibe;
   crowd?: CrowdSize;
-  sort_strategy?: "energy_arc" | "bangers_first" | "chill_wave" | "fame" | "shuffle";
+  sort_strategy?: "energy_arc" | "bangers_first" | "chill_wave" | "fame" | "shuffle" | "most_played";
   max_tracks?: number;
 }
 

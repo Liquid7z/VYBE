@@ -531,6 +531,7 @@ export function buildPartySet(
 export function resolveSmartPlaylistSongs(
   allSongs: SongCue[],
   playlist: SmartPlaylist,
+  playCounts?: Map<string, number>,
 ): SongCue[] {
   const rules = playlist.rules ?? {};
   const pinnedMap = new Map(allSongs.map((s) => [s.song_id, s]));
@@ -545,14 +546,12 @@ export function resolveSmartPlaylistSongs(
       rules.tags?.length ||
       rules.energy_min !== undefined ||
       rules.energy_max !== undefined ||
-      rules.era,
+      rules.era ||
+      rules.sort_strategy === "most_played",
   );
 
-  // Curated playlists only return pinned songs unless seeded with explicit rule filters and 0 pins
-  if (playlist.mode === "curated" && (pinned.length > 0 || !hasRuleFilters)) {
-    return pinned.map(withHeat);
-  }
-  if (!hasRuleFilters) {
+  // Never append random songs when a playlist has pinned tracks or is curated
+  if (pinned.length > 0 || playlist.mode === "curated" || !hasRuleFilters) {
     return pinned.map(withHeat);
   }
 
@@ -576,6 +575,17 @@ export function resolveSmartPlaylistSongs(
   });
 
   switch (rules.sort_strategy) {
+    case "most_played":
+      matched = matched.sort((a, b) => {
+        const pa = playCounts?.get(a.song_id) ?? 0;
+        const pb = playCounts?.get(b.song_id) ?? 0;
+        if (pb !== pa) return pb - pa;
+        const ta = a.era === "post2020" ? 1 : 0;
+        const tb = b.era === "post2020" ? 1 : 0;
+        if (tb !== ta) return tb - ta;
+        return (b.fame ?? 3) - (a.fame ?? 3) || b.energy - a.energy;
+      });
+      break;
     case "bangers_first":
       matched = matched.sort((a, b) => b.energy - a.energy || (b.fame ?? 3) - (a.fame ?? 3));
       break;
@@ -589,6 +599,6 @@ export function resolveSmartPlaylistSongs(
       matched = matched.sort((a, b) => (b.fame ?? 3) - (a.fame ?? 3));
   }
 
-  const maxTracks = rules.max_tracks ?? 35;
-  return [...pinned, ...matched].slice(0, maxTracks).map(withHeat);
+  const maxTracks = rules.max_tracks ?? 25;
+  return matched.slice(0, maxTracks).map(withHeat);
 }

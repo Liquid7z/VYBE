@@ -12,14 +12,21 @@ export async function GET() {
   if (!auth.ok) return auth.response;
 
   const db = await getDb();
-  const [playlists, songs] = await Promise.all([
+  const [playlists, songs, events] = await Promise.all([
     db.listSmartPlaylists(true),
     db.listSongs(),
+    db.listPlaybackEvents(300),
   ]);
+  const playCounts = new Map<string, number>();
+  for (const ev of events) {
+    if (ev.type === "played" && ev.song_id) {
+      playCounts.set(ev.song_id, (playCounts.get(ev.song_id) ?? 0) + 1);
+    }
+  }
   return NextResponse.json({
     playlists: playlists.map((pl) => ({
       ...pl,
-      song_count: resolveSmartPlaylistSongs(songs, pl).length,
+      song_count: resolveSmartPlaylistSongs(songs, pl, playCounts).length,
     })),
   });
 }

@@ -10,14 +10,23 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const slug = req.nextUrl.searchParams.get("slug");
   const db = await getDb();
-  const allSongs = await db.listSongs();
+  const [allSongs, events] = await Promise.all([
+    db.listSongs(),
+    db.listPlaybackEvents(300),
+  ]);
+  const playCounts = new Map<string, number>();
+  for (const ev of events) {
+    if (ev.type === "played" && ev.song_id) {
+      playCounts.set(ev.song_id, (playCounts.get(ev.song_id) ?? 0) + 1);
+    }
+  }
 
   if (slug) {
     const pl = await db.getSmartPlaylistBySlug(slug);
     if (!pl) {
       return NextResponse.json({ error: "Playlist not found" }, { status: 404 });
     }
-    const cues = resolveSmartPlaylistSongs(allSongs, pl);
+    const cues = resolveSmartPlaylistSongs(allSongs, pl, playCounts);
     return NextResponse.json(
       { playlist: { ...pl, song_count: cues.length }, cues },
       { headers: { "Cache-Control": "no-store, max-age=0" } },
@@ -27,7 +36,7 @@ export async function GET(req: NextRequest) {
   const playlists = await db.listSmartPlaylists(false);
   const enriched = playlists.map((pl) => ({
     ...pl,
-    song_count: resolveSmartPlaylistSongs(allSongs, pl).length,
+    song_count: resolveSmartPlaylistSongs(allSongs, pl, playCounts).length,
   }));
   return NextResponse.json(
     { playlists: enriched },
@@ -53,7 +62,7 @@ const createPlaylistSchema = z.object({
     time: z.enum(["bangers", "warmup", "peak", "winddown"]).optional(),
     crowd: z.enum(["small", "medium", "large"]).optional(),
     sort_strategy: z
-      .enum(["energy_arc", "bangers_first", "chill_wave", "fame", "shuffle"])
+      .enum(["energy_arc", "bangers_first", "chill_wave", "fame", "shuffle", "most_played"])
       .optional(),
     max_tracks: z.number().int().min(5).max(100).optional(),
   }),
