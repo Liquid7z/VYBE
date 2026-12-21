@@ -1,5 +1,6 @@
 "use client";
 
+import gsap from "gsap";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BrandMark } from "@/components/chrome/BrandMark";
@@ -51,35 +52,151 @@ const TAGLINES = [
 ];
 
 function SplashView({ children }: { children?: React.ReactNode }) {
+  const rootRef = useRef<HTMLElement | null>(null);
   const [line, setLine] = useState<string | null>(null);
+
   useEffect(() => {
     setLine(TAGLINES[Math.floor(Math.random() * TAGLINES.length)]);
   }, []);
 
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const ctx = gsap.context(() => {
+      const tl = gsap.timeline({ defaults: { ease: "power3.out" } });
+
+      tl.fromTo(
+        "[data-splash-mark]",
+        { scale: 0.72, opacity: 0, rotate: -18 },
+        { scale: 1, opacity: 1, rotate: 0, duration: 0.55 },
+      )
+        .fromTo(
+          "[data-splash-letter]",
+          { y: 26, opacity: 0 },
+          { y: 0, opacity: 1, duration: 0.48, stagger: 0.055 },
+          "-=0.32",
+        )
+        .fromTo(
+          "[data-splash-sub]",
+          { y: 10, opacity: 0 },
+          { y: 0, opacity: 1, duration: 0.42, stagger: 0.07 },
+          "-=0.22",
+        );
+
+      // Continuous smooth orbital ring rotation
+      gsap.to("[data-splash-ring]", {
+        rotation: 360,
+        duration: 8,
+        repeat: -1,
+        ease: "none",
+      });
+
+      // Balanced kinetic equalizer bars
+      gsap.fromTo(
+        "[data-splash-bar]",
+        { scaleY: 0.25, opacity: 0.45 },
+        {
+          scaleY: 1,
+          opacity: 1,
+          duration: 0.52,
+          stagger: { each: 0.075, repeat: -1, yoyo: true, from: "center" },
+          ease: "sine.inOut",
+        },
+      );
+
+      // Smooth gliding shimmer line
+      gsap.fromTo(
+        "[data-splash-rail]",
+        { xPercent: -110 },
+        {
+          xPercent: 220,
+          duration: 1.35,
+          repeat: -1,
+          ease: "power2.inOut",
+        },
+      );
+    }, el);
+
+    return () => ctx.revert();
+  }, []);
+
   return (
-    <main className="relative z-10 flex min-h-dvh flex-col items-center justify-center px-6 text-center">
-      <div className="mb-5 flex items-center gap-3">
-        <BrandMark className="h-12 w-12 rounded-full shadow-[0_0_44px_rgba(196,181,253,0.28)]" />
+    <main
+      ref={rootRef}
+      className="relative z-10 flex min-h-dvh flex-col items-center justify-center px-6 text-center"
+    >
+      <div className="relative mb-6 flex h-16 w-16 items-center justify-center">
+        <div
+          data-splash-ring
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 rounded-full border border-[#c4b5fd]/25 border-t-[#f5f0e8]/85"
+        />
+        <div data-splash-mark>
+          <BrandMark className="h-11 w-11 rounded-full shadow-[0_0_38px_rgba(196,181,253,0.3)]" />
+        </div>
       </div>
-      <h1 className="mercury-title font-display text-[clamp(44px,6.8vw,86px)] font-bold leading-none tracking-[-0.04em]">
-        VYBE
+
+      <h1
+        aria-label="VYBE"
+        className="flex items-center justify-center font-display text-[clamp(48px,7vw,92px)] font-bold leading-none tracking-[-0.03em]"
+      >
+        {"VYBE".split("").map((ch, idx) => (
+          <span
+            key={idx}
+            data-splash-letter
+            className="mercury-title inline-block will-change-transform"
+          >
+            {ch}
+          </span>
+        ))}
       </h1>
-      <p className="mt-3 font-mono text-xs uppercase tracking-[0.28em] text-[#c4b5fd]/85 md:text-sm">
+
+      <p
+        data-splash-sub
+        className="mt-3 font-mono text-[11px] uppercase tracking-[0.28em] text-[#c4b5fd]/85 sm:text-xs"
+      >
         Autonomous Audio-Only DJ Console
       </p>
+
       {!children && (
         <>
-          <div className="mt-8 h-px w-48 overflow-hidden rounded-full bg-white/10">
-            <div className="h-full w-1/2 animate-pulse rounded-full bg-gradient-to-r from-transparent via-[#c4b5fd] to-transparent" />
+          {/* Live GSAP Audio Equalizer Pulse */}
+          <div
+            data-splash-sub
+            aria-hidden="true"
+            className="mt-7 flex h-7 items-end justify-center gap-1.5"
+          >
+            {[0.45, 0.72, 0.95, 1, 0.95, 0.72, 0.45].map((h, i) => (
+              <span
+                key={i}
+                data-splash-bar
+                className="w-1 origin-bottom rounded-full bg-gradient-to-t from-[#c4b5fd] to-[#f5f0e8] will-change-transform"
+                style={{ height: `${Math.round(h * 26)}px` }}
+              />
+            ))}
           </div>
+
+          {/* Smooth Gliding Progress Hairline */}
+          <div
+            data-splash-sub
+            className="mt-5 h-[2px] w-48 overflow-hidden rounded-full bg-[#f5f0e8]/10"
+          >
+            <div
+              data-splash-rail
+              className="h-full w-1/2 rounded-full bg-gradient-to-r from-transparent via-[#c4b5fd] to-[#f5f0e8] will-change-transform"
+            />
+          </div>
+
           <p
+            data-splash-sub
             className={`mt-5 min-h-[1.2em] text-sm font-medium text-slate-300/85 md:text-base ${
               line ? "" : "invisible"
             }`}
           >
             {line ?? "."}
           </p>
-          <p className="mt-10 max-w-xl text-xs text-slate-500">
+          <p data-splash-sub className="mt-9 max-w-xl text-xs text-slate-500">
             Real music discovery · Dual-deck crossfading ·{" "}
             <Link href="/songs" className="text-slate-400 underline decoration-white/20 hover:text-white">
               Song lists
@@ -91,7 +208,11 @@ function SplashView({ children }: { children?: React.ReactNode }) {
           </p>
         </>
       )}
-      {children && <div className="mt-10">{children}</div>}
+      {children && (
+        <div data-splash-sub className="mt-10">
+          {children}
+        </div>
+      )}
     </main>
   );
 }
@@ -149,7 +270,7 @@ export function LiquidChromePartyApp() {
   const [splashDone, setSplashDone] = useState(false);
 
   useEffect(() => {
-    const t = setTimeout(() => setSplashDone(true), 1200);
+    const t = setTimeout(() => setSplashDone(true), 1350);
     return () => clearTimeout(t);
   }, []);
 
@@ -509,11 +630,17 @@ export function LiquidChromePartyApp() {
     return () => window.removeEventListener("online", onOnline);
   }, [stage]);
 
-  // Handle post-signin redirect (?signedin=1 / ?welcome=1)
+  // Handle post-signin redirect (?signedin=1 / ?welcome=1) and stray /?code= fallback
   const handledAuthRef = useRef(false);
   useEffect(() => {
-    if (!me.loaded || handledAuthRef.current) return;
     const params = new URLSearchParams(window.location.search);
+    const strayCode = params.get("code");
+    if (strayCode && !handledAuthRef.current) {
+      handledAuthRef.current = true;
+      window.location.replace(`/api/auth/callback?code=${encodeURIComponent(strayCode)}`);
+      return;
+    }
+    if (!me.loaded || handledAuthRef.current) return;
     if (params.has("welcome") || params.has("signedin") || params.has("signin")) {
       handledAuthRef.current = true;
       window.history.replaceState(null, "", "/");

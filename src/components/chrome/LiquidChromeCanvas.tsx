@@ -145,11 +145,16 @@ export function LiquidChromeCanvas({
       return;
     }
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const isMobile =
+      typeof window !== "undefined" &&
+      (window.innerWidth < 768 || navigator.hardwareConcurrency <= 4);
+
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.5));
     renderer.setSize(el.clientWidth || window.innerWidth, el.clientHeight || window.innerHeight);
     renderer.domElement.style.width = "100%";
     renderer.domElement.style.height = "100%";
     renderer.domElement.style.display = "block";
+    renderer.domElement.style.transform = "translateZ(0)";
     el.innerHTML = "";
     el.appendChild(renderer.domElement);
 
@@ -172,7 +177,7 @@ export function LiquidChromeCanvas({
       uSubtle: { value: stateRef.current.subtle ? 1 : 0 },
     };
 
-    const geo = new THREE.IcosahedronGeometry(1.58, 48);
+    const geo = new THREE.IcosahedronGeometry(1.58, isMobile ? 22 : 34);
     const mat = new THREE.ShaderMaterial({
       vertexShader: VERTEX_SHADER,
       fragmentShader: FRAGMENT_SHADER,
@@ -191,8 +196,9 @@ export function LiquidChromeCanvas({
       transparent: true,
       opacity: 0.2,
     });
+    const dropCount = isMobile ? 8 : 12;
     const drops: { mesh: THREE.Mesh; radius: number; speed: number; phase: number; yAmp: number }[] = [];
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < dropCount; i++) {
       const mesh = new THREE.Mesh(dropGeo, dropMat);
       const scale = 0.4 + ((i * 7) % 11) * 0.14;
       mesh.scale.setScalar(scale);
@@ -200,9 +206,9 @@ export function LiquidChromeCanvas({
       drops.push({
         mesh,
         radius: 2.0 + (i % 5) * 0.42,
-        speed: 0.25 + (i % 4) * 0.14,
-        phase: (i / 14) * Math.PI * 2,
-        yAmp: 0.35 + (i % 3) * 0.22,
+        speed: 0.22 + (i % 4) * 0.1,
+        phase: (i / dropCount) * Math.PI * 2,
+        yAmp: 0.3 + (i % 3) * 0.18,
       });
     }
 
@@ -229,24 +235,31 @@ export function LiquidChromeCanvas({
 
     const animate = () => {
       rafId = requestAnimationFrame(animate);
+      if (document.hidden) {
+        clock.getDelta();
+        return;
+      }
       const dt = Math.min(clock.getDelta(), 0.05);
       const cur = stateRef.current;
 
+      // Frame-rate independent exponential damping for identical smoothness on 60/120/144Hz
+      const damp = (rate: number) => 1 - Math.exp(-rate * dt);
+
       if (!prefersReduced && !cur.paused) {
-        uniforms.uTime.value += dt;
+        uniforms.uTime.value += dt * 0.85;
       }
-      uniforms.uEnergy.value += (cur.energy - uniforms.uEnergy.value) * 0.08;
-      uniforms.uSurge.value += ((cur.crossfading ? 1 : 0) - uniforms.uSurge.value) * 0.1;
-      uniforms.uPaused.value += ((cur.paused ? 1 : 0) - uniforms.uPaused.value) * 0.12;
-      uniforms.uSubtle.value += ((cur.subtle ? 1 : 0) - uniforms.uSubtle.value) * 0.1;
-      uniforms.uPointer.value.lerp(pointerTarget, 0.06);
+      uniforms.uEnergy.value += (cur.energy - uniforms.uEnergy.value) * damp(4.5);
+      uniforms.uSurge.value += ((cur.crossfading ? 1 : 0) - uniforms.uSurge.value) * damp(5.2);
+      uniforms.uPaused.value += ((cur.paused ? 1 : 0) - uniforms.uPaused.value) * damp(6.0);
+      uniforms.uSubtle.value += ((cur.subtle ? 1 : 0) - uniforms.uSubtle.value) * damp(5.0);
+      uniforms.uPointer.value.lerp(pointerTarget, damp(3.8));
 
       targetAccent.set(cur.accentHex || "#00f0ff");
-      uniforms.uAccent.value.lerp(targetAccent, 0.06);
+      uniforms.uAccent.value.lerp(targetAccent, damp(3.5));
 
-      blob.rotation.y += dt * (cur.paused ? 0.02 : 0.16 + cur.energy * 0.02);
-      blob.rotation.x = uniforms.uPointer.value.y * 0.25;
-      blob.position.x = (cur.subtle ? 1.95 : 1.55) + uniforms.uPointer.value.x * 0.2;
+      blob.rotation.y += dt * (cur.paused ? 0.015 : 0.13 + cur.energy * 0.016);
+      blob.rotation.x = uniforms.uPointer.value.y * 0.2;
+      blob.position.x = (cur.subtle ? 1.95 : 1.55) + uniforms.uPointer.value.x * 0.18;
 
       const t = uniforms.uTime.value;
       for (const d of drops) {

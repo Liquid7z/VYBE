@@ -111,8 +111,8 @@ export function PartyWizard({
     if (sectionRef.current && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       gsap.fromTo(
         sectionRef.current.querySelectorAll("[data-stagger]"),
-        { y: 14, opacity: 0.35 },
-        { y: 0, opacity: 1, duration: 0.3, stagger: 0.025, ease: "power3.out", clearProps: "transform" },
+        { y: 12, opacity: 0.4 },
+        { y: 0, opacity: 1, duration: 0.36, stagger: 0.028, ease: "power2.out", clearProps: "transform" },
       );
     }
   }, [step]);
