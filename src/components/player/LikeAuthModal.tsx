@@ -17,13 +17,20 @@ export function LikeAuthModal({ song, onClose, onSuccess }: LikeAuthModalProps) 
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
-  const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [googleEnabled, setGoogleEnabled] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const songRef = useRef<SongCue | null>(song);
   songRef.current = song;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const onSuccessRef = useRef(onSuccess);
+  onSuccessRef.current = onSuccess;
+  const googleBusyRef = useRef(googleBusy);
+  googleBusyRef.current = googleBusy;
   const popupRef = useRef<Window | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const songId = song?.song_id ?? null;
 
   const stopGoogleWait = () => {
     if (pollRef.current) {
@@ -33,14 +40,8 @@ export function LikeAuthModal({ song, onClose, onSuccess }: LikeAuthModalProps) 
     setGoogleBusy(false);
   };
 
+  // Fetch enabled OAuth providers once on mount so parent 150ms ticker re-renders never abort it
   useEffect(() => {
-    if (!song) {
-      stopGoogleWait();
-      return;
-    }
-    setError(null);
-    setNotice(null);
-
     let active = true;
     fetch("/api/auth/providers", { cache: "no-store" })
       .then((r) => r.json())
@@ -50,19 +51,31 @@ export function LikeAuthModal({ song, onClose, onSuccess }: LikeAuthModalProps) 
       .catch(() => {
         if (active) setGoogleEnabled(false);
       });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Reset modal messages & bind Escape only when a new song modal opens/closes
+  useEffect(() => {
+    if (!songId) {
+      stopGoogleWait();
+      return;
+    }
+    setError(null);
+    setNotice(null);
 
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onCloseRef.current();
     };
     window.addEventListener("keydown", onKey);
     return () => {
-      active = false;
       window.removeEventListener("keydown", onKey);
     };
-  }, [song, onClose]);
+  }, [songId]);
 
   useEffect(() => {
-    if (!song) return;
+    if (!songId) return;
 
     const completeFromSession = async () => {
       try {
@@ -70,7 +83,7 @@ export function LikeAuthModal({ song, onClose, onSuccess }: LikeAuthModalProps) 
         const data = (await res.json()) as { user?: UserProfile | null };
         if (data.user && songRef.current) {
           stopGoogleWait();
-          onSuccess(data.user, songRef.current);
+          onSuccessRef.current(data.user, songRef.current);
           return true;
         }
       } catch {
@@ -94,7 +107,7 @@ export function LikeAuthModal({ song, onClose, onSuccess }: LikeAuthModalProps) 
     };
 
     const onFocus = () => {
-      if (googleBusy) void completeFromSession();
+      if (googleBusyRef.current) void completeFromSession();
     };
 
     window.addEventListener("message", onMessage);
@@ -103,7 +116,7 @@ export function LikeAuthModal({ song, onClose, onSuccess }: LikeAuthModalProps) 
       window.removeEventListener("message", onMessage);
       window.removeEventListener("focus", onFocus);
     };
-  }, [song, googleBusy, onSuccess]);
+  }, [songId]);
 
   useEffect(() => {
     return () => stopGoogleWait();
@@ -327,7 +340,6 @@ export function LikeAuthModal({ song, onClose, onSuccess }: LikeAuthModalProps) 
           <input
             type="email"
             required
-            autoFocus
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="Email address"
