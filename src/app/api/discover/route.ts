@@ -51,6 +51,7 @@ interface DiscoverRequestPayload {
   fresh?: boolean;
   vibe?: string;
   context?: ListeningContext;
+  mood?: string | null;
   session?: string | null;
   seedId?: string | null;
   nonce?: number;
@@ -397,6 +398,7 @@ async function handleDiscover(payload: DiscoverRequestPayload) {
   const { cues, diagnostics } = sequenceDiscoverMix(combinedCandidates, {
     limit,
     context: effectiveContext,
+    moodFilter: payload.mood ?? null,
     storedMetadata,
     seedSong,
     recentSessionSongs,
@@ -446,6 +448,7 @@ export async function GET(req: NextRequest) {
       fresh: req.nextUrl.searchParams.get("fresh") === "1",
       vibe: req.nextUrl.searchParams.get("vibe") ?? "",
       context: (req.nextUrl.searchParams.get("context") as ListeningContext) ?? "auto",
+      mood: req.nextUrl.searchParams.get("mood") ?? null,
       session: req.nextUrl.searchParams.get("session"),
       seedId: req.nextUrl.searchParams.get("seed"),
       exclude: excludeParam.split(",").map((x) => x.trim()).filter(Boolean),

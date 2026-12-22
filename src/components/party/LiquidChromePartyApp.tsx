@@ -340,6 +340,9 @@ export function LiquidChromePartyApp() {
   const [listeningContext, setListeningContext] = useState<ListeningContext>("auto");
   const listeningContextRef = useRef<ListeningContext>("auto");
   listeningContextRef.current = listeningContext;
+  const [activeMood, setActiveMood] = useState<string>("all");
+  const activeMoodRef = useRef<string>("all");
+  activeMoodRef.current = activeMood;
 
   useEffect(() => {
     try {
@@ -789,6 +792,7 @@ export function LiquidChromePartyApp() {
           count: 18,
           fresh: true,
           context: nextCtx,
+          mood: activeMoodRef.current !== "all" ? activeMoodRef.current : undefined,
           nonce: Date.now() ^ Math.floor(Math.random() * 0x7fffffff),
           session: sessionId(),
           exclude,
@@ -806,6 +810,38 @@ export function LiquidChromePartyApp() {
     [updateListeningContext],
   );
 
+  const handleMoodChangeLive = useCallback(async (moodId: string) => {
+    setActiveMood(moodId);
+    activeMoodRef.current = moodId;
+    if (!engineRef.current) return;
+    discoverModeRef.current = true;
+    moreCursorRef.current = "discover";
+    const played = playedLogRef.current.map((s) => s.song_id);
+    const exclude = [...new Set([...played, ...getRecentlyPlayedIds()])].slice(-180);
+    const res = await fetch("/api/discover", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      cache: "no-store",
+      body: JSON.stringify({
+        count: 18,
+        fresh: true,
+        context: listeningContextRef.current,
+        mood: moodId !== "all" ? moodId : undefined,
+        nonce: Date.now() ^ Math.floor(Math.random() * 0x7fffffff),
+        session: sessionId(),
+        exclude,
+        skipped: getRecentlySkippedIds().slice(0, 100),
+        recentPlayed: getRecentPlayHistory(),
+      }),
+    });
+    const data = (await res.json()) as { cues?: SongCue[] };
+    if (data.cues?.length) {
+      data.cues.forEach((c) => discoverSeenIdsRef.current.add(c.song_id));
+      discoverLastSeedRef.current = data.cues[data.cues.length - 1].song_id;
+      engineRef.current.requeue(data.cues);
+    }
+  }, []);
+
   const handleAutoplayFromSeed = useCallback((seedCue: SongCue) => {
     const exclude = [
       ...new Set([
@@ -821,6 +857,7 @@ export function LiquidChromePartyApp() {
       body: JSON.stringify({
         seedSong: seedCue,
         context: listeningContextRef.current,
+        mood: activeMoodRef.current !== "all" ? activeMoodRef.current : undefined,
         session: sessionId(),
         exclude,
         skipped: getRecentlySkippedIds().slice(0, 100),
@@ -1166,6 +1203,8 @@ export function LiquidChromePartyApp() {
         playedIds={() => playedLogRef.current.map((s) => s.song_id)}
         listeningContext={listeningContext}
         onContextChange={handleContextSwitchLive}
+        activeMood={activeMood}
+        onMoodChange={handleMoodChangeLive}
         onAutoplayFromSeed={handleAutoplayFromSeed}
         onAuthChange={() => void me.refresh()}
       />

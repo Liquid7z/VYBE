@@ -28,6 +28,7 @@ import type { LiveMusicSearchResult } from "@/lib/music/search-provider";
 type AdminTab =
   | "overview"
   | "analytics"
+  | "catalogue"
   | "nav"
   | "modes"
   | "categories"
@@ -176,6 +177,72 @@ export default function AdminDashboardPage() {
   const [expandedLikeUser, setExpandedLikeUser] = useState<string | null>(null);
   const [analytics, setAnalytics] = useState<AdminAnalyticsPayload | null>(null);
   const [analyticsBusy, setAnalyticsBusy] = useState(false);
+  const [catData, setCatData] = useState<{
+    spotifyConfigured: boolean;
+    analytics: {
+      totalActiveSongs: number;
+      spotifyEnrichedCount: number;
+      isrcVerifiedCount: number;
+      pendingApprovalCount: number;
+      duplicateGroupsCount: number;
+      sourceBreakdown: Record<string, number>;
+      moodBreakdown: Record<string, number>;
+    };
+    sources: {
+      id: string;
+      label: string;
+      queryHint: string;
+      languages: string[];
+      enabled: boolean;
+      priority: number;
+      kind: "label" | "artist" | "platform";
+    }[];
+    pendingApproval: {
+      song_id: string;
+      title: string;
+      artist: string;
+      language: string;
+      subtype: string;
+      artwork_url?: string | null;
+      duration_sec: number;
+      official_channel?: string | null;
+      youtube_views?: number | null;
+      isrc?: string | null;
+      metadata_source: string;
+      moods: string[];
+    }[];
+    duplicates: {
+      reason: "isrc" | "youtube_id" | "metadata";
+      key: string;
+      keepSong: { song_id: string; title: string; artist: string; isrc?: string | null; fame: number };
+      duplicates: { song_id: string; title: string; artist: string; isrc?: string | null; fame: number }[];
+    }[];
+    history: {
+      id: string;
+      ran_at: string;
+      mode: string;
+      sources_used: string[];
+      spotify_configured: boolean;
+      fetched: number;
+      imported: number;
+      enriched: number;
+      skipped_short: number;
+      skipped_unofficial: number;
+      duplicates_found: number;
+    }[];
+    availableMoods: string[];
+  } | null>(null);
+  const [catBusy, setCatBusy] = useState(false);
+  const [catImportMax, setCatImportMax] = useState(8);
+  const [catMinViews, setCatMinViews] = useState(500000);
+  const [catRequireApproval, setCatRequireApproval] = useState(true);
+  const [newSrcLabel, setNewSrcLabel] = useState("");
+  const [newSrcQuery, setNewSrcQuery] = useState("");
+  const [newSrcLang, setNewSrcLang] = useState("hindi");
+  const [moodEditSongId, setMoodEditSongId] = useState("");
+  const [moodEditLang, setMoodEditLang] = useState("hindi");
+  const [moodEditSubtype, setMoodEditSubtype] = useState("pop");
+  const [moodEditTags, setMoodEditTags] = useState<string[]>([]);
   const [mixUrl, setMixUrl] = useState("");
   const [mixContext, setMixContext] = useState<"riders" | "room" | "party">("riders");
   const [mixCreatePl, setMixCreatePl] = useState(true);
@@ -632,6 +699,34 @@ export default function AdminDashboardPage() {
     }
   }, []);
 
+  const loadCatalogue = useCallback(async () => {
+    const res = await fetch("/api/admin/catalogue", { cache: "no-store" });
+    if (res.ok) {
+      const data = await res.json();
+      setCatData(data);
+    }
+  }, []);
+
+  const callCatalogueAction = async (payload: Record<string, unknown>, okMsg: string) => {
+    setCatBusy(true);
+    try {
+      const res = await fetch("/api/admin/catalogue", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = (await res.json()) as { error?: string; run?: { imported?: number; enriched?: number; duplicates_found?: number } };
+      if (!res.ok) {
+        notify(json.error || "Catalogue action failed");
+      } else {
+        notify(okMsg);
+        await Promise.all([loadCatalogue(), loadSongs(), loadAllSongs(), loadOverview()]);
+      }
+    } finally {
+      setCatBusy(false);
+    }
+  };
+
   const runMixAnalyzer = async (importTracks: boolean) => {
     if (!mixUrl.trim() || mixBusy) return;
     setMixBusy(true);
@@ -684,12 +779,13 @@ export default function AdminDashboardPage() {
           loadUserSearches(),
           loadAdminLikes(),
           loadAnalytics(),
+          loadCatalogue(),
           loadPlaylists(),
           loadUsers(),
         ]);
       }
     });
-  }, [loadOverview, loadNavItems, loadSyncState, loadDailyArtists, loadPartyModes, loadCategories, loadSongs, loadAllSongs, loadTuning, loadRequests, loadUserSearches, loadAdminLikes, loadAnalytics, loadPlaylists, loadUsers]);
+  }, [loadOverview, loadNavItems, loadSyncState, loadDailyArtists, loadPartyModes, loadCategories, loadSongs, loadAllSongs, loadTuning, loadRequests, loadUserSearches, loadAdminLikes, loadAnalytics, loadCatalogue, loadPlaylists, loadUsers]);
 
   useEffect(() => {
     if (authState === "ready") void loadSongs();
@@ -718,6 +814,7 @@ export default function AdminDashboardPage() {
         loadRequests(),
         loadPlaylists(),
         loadAnalytics(),
+        loadCatalogue(),
         loadAdminLikes(),
         loadUsers(),
       ]);
@@ -1585,6 +1682,7 @@ export default function AdminDashboardPage() {
             [
               { id: "overview", label: "Overview" },
               { id: "analytics", label: "Analytics" },
+              { id: "catalogue", label: `Catalogue${catData?.analytics.pendingApprovalCount ? ` (${catData.analytics.pendingApprovalCount})` : ""}` },
               { id: "nav", label: `Nav (${navItems.filter((n) => n.is_active).length}/${navItems.length})` },
               { id: "modes", label: `Modes (${partyModes.length})` },
               { id: "categories", label: `Categories (${categoryOptions.length})` },
@@ -3297,6 +3395,385 @@ export default function AdminDashboardPage() {
                 )}
               </div>
             </div>
+          </div>
+        )}
+
+        {/* TAB: CATALOGUE INGESTION, SOURCES, APPROVAL, DEDUPE & MOODS */}
+        {tab === "catalogue" && (
+          <div className="mt-7 space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-2xl font-bold text-[#f5f0e8]">
+                  Catalogue Research &amp; Metadata Console
+                </h2>
+                <p className="mt-0.5 text-xs text-[#a19e99]">
+                  Spotify primary metadata (when credentials are set) + Deezer/iTunes &amp; official YouTube label channels. Preserves all playlists, likes &amp; listening history.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadCatalogue()}
+                disabled={catBusy}
+                className="rounded-full border border-[#c4b5fd]/40 bg-[#c4b5fd]/15 px-4 py-2 font-mono text-xs text-[#ede9fe] hover:bg-[#c4b5fd]/25 disabled:opacity-50"
+              >
+                {catBusy ? "Working…" : "Refresh Console"}
+              </button>
+            </div>
+
+            {catData && (
+              <>
+                {!catData.spotifyConfigured && (
+                  <div className="rounded-2xl border border-amber-400/35 bg-amber-400/10 px-4 py-3 text-xs text-amber-200">
+                    Spotify credentials (<code>SPOTIFY_CLIENT_ID</code> / <code>SPOTIFY_CLIENT_SECRET</code>) are not configured yet. Pipeline is using permitted Deezer/iTunes metadata &amp; official YouTube labels with zero invented data. Add Spotify keys in Vercel / <code>.env.local</code> to enable Spotify as primary metadata reference.
+                  </div>
+                )}
+
+                {/* Import Analytics KPIs */}
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                  <KpiCard label="Active Official" value={catData.analytics.totalActiveSongs} hint="Verified >=60s" />
+                  <KpiCard label="Spotify Enriched" value={catData.analytics.spotifyEnrichedCount} hint={catData.spotifyConfigured ? "Connected" : "Keys not set"} />
+                  <KpiCard label="ISRC Verified" value={catData.analytics.isrcVerifiedCount} hint="Exact track IDs" />
+                  <KpiCard label="Pending Approval" value={catData.analytics.pendingApprovalCount} hint="Review queue" />
+                  <KpiCard label="Duplicate Groups" value={catData.analytics.duplicateGroupsCount} hint="ISRC + metadata" />
+                </div>
+
+                {/* Popular Official Import & Metadata Enrichment Controls */}
+                <div className="grid gap-6 lg:grid-cols-2">
+                  <div className="chrome-panel space-y-4 rounded-3xl p-6">
+                    <h3 className="font-display text-lg font-bold text-[#f5f0e8]">Run Popular Official Import</h3>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="text-xs text-[#a19e99]">
+                        Max new tracks
+                        <input
+                          type="number"
+                          min={2}
+                          max={25}
+                          value={catImportMax}
+                          onChange={(e) => setCatImportMax(Number(e.target.value) || 8)}
+                          className="mt-1 w-full rounded-xl border border-white/15 bg-black/45 px-3 py-2 text-sm text-white"
+                        />
+                      </label>
+                      <label className="text-xs text-[#a19e99]">
+                        Min YouTube views
+                        <input
+                          type="number"
+                          min={100000}
+                          step={100000}
+                          value={catMinViews}
+                          onChange={(e) => setCatMinViews(Number(e.target.value) || 500000)}
+                          className="mt-1 w-full rounded-xl border border-white/15 bg-black/45 px-3 py-2 text-sm text-white"
+                        />
+                      </label>
+                    </div>
+                    <label className="flex items-center gap-2 text-xs text-[#d6d0c7]">
+                      <input
+                        type="checkbox"
+                        checked={catRequireApproval}
+                        onChange={(e) => setCatRequireApproval(e.target.checked)}
+                      />
+                      Send newly imported songs to Approval Queue first
+                    </label>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={catBusy}
+                        onClick={() =>
+                          void callCatalogueAction(
+                            { action: "import", maxNewImports: catImportMax, minViews: catMinViews, requireApproval: catRequireApproval },
+                            "Completed official popular import run!",
+                          )
+                        }
+                        className="chrome-cta-primary rounded-full px-5 py-2.5 font-display text-xs font-bold uppercase tracking-wider disabled:opacity-50"
+                      >
+                        {catBusy ? "Importing…" : "Import Popular Official Songs"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={catBusy}
+                        onClick={() =>
+                          void callCatalogueAction(
+                            { action: "enrich", limit: 20 },
+                            "Enriched metadata & moods for 20 catalog songs!",
+                          )
+                        }
+                        className="rounded-full border border-[#c4b5fd]/45 bg-[#c4b5fd]/15 px-5 py-2.5 font-display text-xs font-bold uppercase tracking-wider text-[#ede9fe] hover:bg-[#c4b5fd]/25 disabled:opacity-50"
+                      >
+                        Enrich Next 20 Songs
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Source & Mood Breakdown */}
+                  <div className="chrome-panel space-y-4 rounded-3xl p-6">
+                    <h3 className="font-display text-lg font-bold text-[#f5f0e8]">Metadata Sources &amp; Moods</h3>
+                    <div>
+                      <p className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-[#7c7873]">By Metadata Source</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {Object.entries(catData.analytics.sourceBreakdown).map(([k, v]) => (
+                          <span key={k} className="rounded-full border border-white/12 bg-black/35 px-2.5 py-1 font-mono text-[11px] text-[#d6d0c7]">
+                            {k}: <strong className="text-[#c4b5fd]">{v}</strong>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <p className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-[#7c7873]">By Mood Tag</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {Object.entries(catData.analytics.moodBreakdown)
+                          .sort((a, b) => b[1] - a[1])
+                          .map(([k, v]) => (
+                            <span key={k} className="rounded-full border border-[#c4b5fd]/25 bg-[#c4b5fd]/10 px-2.5 py-1 font-mono text-[11px] text-[#ede9fe]">
+                              {k}: <strong>{v}</strong>
+                            </span>
+                          ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Official Source Management */}
+                <div className="chrome-panel space-y-4 rounded-3xl p-6">
+                  <h3 className="font-display text-lg font-bold text-[#f5f0e8]">Official Source Management</h3>
+                  <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                    {catData.sources.map((src) => (
+                      <div key={src.id} className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-black/35 px-3.5 py-2.5">
+                        <div className="min-w-0">
+                          <div className="truncate text-xs font-bold text-[#f5f0e8]">{src.label}</div>
+                          <div className="truncate font-mono text-[10px] text-[#7c7873]">{src.languages.join(", ")} · {src.kind}</div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void callCatalogueAction({ action: "toggle_source", sourceId: src.id }, `Toggled ${src.label}`)}
+                            className={`rounded-full px-2.5 py-1 font-mono text-[10px] font-bold ${
+                              src.enabled ? "bg-emerald-400/20 text-emerald-300" : "bg-white/10 text-[#7c7873]"
+                            }`}
+                          >
+                            {src.enabled ? "ON" : "OFF"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void callCatalogueAction({ action: "delete_source", sourceId: src.id }, `Removed ${src.label}`)}
+                            className="rounded-full border border-white/10 px-2 py-1 text-[10px] text-rose-300 hover:bg-rose-500/15"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex flex-col gap-2 pt-2 sm:flex-row">
+                    <input value={newSrcLabel} onChange={(e) => setNewSrcLabel(e.target.value)} placeholder="New label / artist channel" className="flex-1 rounded-full border border-white/15 bg-black/45 px-4 py-2 text-xs text-white" />
+                    <input value={newSrcQuery} onChange={(e) => setNewSrcQuery(e.target.value)} placeholder="Search query hint" className="flex-1 rounded-full border border-white/15 bg-black/45 px-4 py-2 text-xs text-white" />
+                    <input value={newSrcLang} onChange={(e) => setNewSrcLang(e.target.value)} placeholder="hindi" className="w-28 rounded-full border border-white/15 bg-black/45 px-4 py-2 text-xs text-white" />
+                    <button
+                      type="button"
+                      disabled={!newSrcLabel.trim() || catBusy}
+                      onClick={() => {
+                        void callCatalogueAction(
+                          {
+                            action: "save_source",
+                            source: {
+                              label: newSrcLabel.trim(),
+                              queryHint: newSrcQuery.trim() || `${newSrcLabel.trim()} official song`,
+                              languages: [newSrcLang.trim().toLowerCase() || "hindi"],
+                              enabled: true,
+                              priority: 78,
+                              kind: "label",
+                            },
+                          },
+                          `Added official source "${newSrcLabel.trim()}"`,
+                        );
+                        setNewSrcLabel("");
+                        setNewSrcQuery("");
+                      }}
+                      className="rounded-full bg-[#c4b5fd] px-4 py-2 font-display text-xs font-bold text-[#0a0a0c] disabled:opacity-40"
+                    >
+                      + Add Source
+                    </button>
+                  </div>
+                </div>
+
+                {/* Song Approval Queue & Duplicate Detection */}
+                <div className="grid gap-6 lg:grid-cols-2">
+                  <div className="chrome-panel rounded-3xl p-6">
+                    <h3 className="font-display text-lg font-bold text-[#f5f0e8]">
+                      Song Approval Queue ({catData.pendingApproval.length})
+                    </h3>
+                    {catData.pendingApproval.length === 0 ? (
+                      <p className="mt-3 text-xs text-[#7c7873]">No pending songs waiting for approval.</p>
+                    ) : (
+                      <ul className="mt-3 space-y-2.5">
+                        {catData.pendingApproval.map((s) => (
+                          <li key={s.song_id} className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/35 p-3">
+                            <div className="min-w-0">
+                              <div className="truncate text-xs font-bold text-[#f5f0e8]">{s.title}</div>
+                              <div className="truncate text-[11px] text-[#a19e99]">
+                                {s.artist} · {s.official_channel || s.metadata_source}
+                                {s.youtube_views ? ` · ${s.youtube_views.toLocaleString()} views` : ""}
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => void callCatalogueAction({ action: "approve", songId: s.song_id }, `Approved "${s.title}"`)}
+                                className="rounded-full bg-emerald-400/20 px-3 py-1 font-mono text-[10px] font-bold text-emerald-300"
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void callCatalogueAction({ action: "reject", songId: s.song_id }, `Rejected "${s.title}"`)}
+                                className="rounded-full bg-rose-500/20 px-3 py-1 font-mono text-[10px] font-bold text-rose-300"
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  <div className="chrome-panel rounded-3xl p-6">
+                    <h3 className="font-display text-lg font-bold text-[#f5f0e8]">
+                      Duplicate Detection ({catData.duplicates.length})
+                    </h3>
+                    <p className="mt-0.5 text-[11px] text-[#a19e99]">
+                      Matches ISRC first, then YouTube ID, then normalized title/artist (preserves remixes &amp; live versions). Merging preserves all user playlists &amp; likes.
+                    </p>
+                    {catData.duplicates.length === 0 ? (
+                      <p className="mt-3 text-xs text-emerald-300">Clean — zero duplicates detected!</p>
+                    ) : (
+                      <ul className="mt-3 space-y-2.5">
+                        {catData.duplicates.slice(0, 12).map((g) => (
+                          <li key={`${g.reason}-${g.key}`} className="rounded-2xl border border-amber-400/25 bg-black/35 p-3 text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-[#f5f0e8]">{g.keepSong.title}</span>
+                              <span className="rounded-full bg-amber-400/15 px-2 py-0.5 font-mono text-[10px] text-amber-200">{g.reason}</span>
+                            </div>
+                            {g.duplicates.map((d) => (
+                              <div key={d.song_id} className="mt-2 flex items-center justify-between gap-2 border-t border-white/[0.06] pt-2">
+                                <span className="truncate text-[11px] text-[#a19e99]">dup: {d.title} — {d.artist}</span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void callCatalogueAction(
+                                      { action: "merge_duplicate", keepSongId: g.keepSong.song_id, duplicateSongId: d.song_id },
+                                      `Merged "${d.title}" safely (playlists & likes preserved)`,
+                                    )
+                                  }
+                                  className="shrink-0 rounded-full border border-[#c4b5fd]/40 bg-[#c4b5fd]/15 px-2.5 py-1 font-mono text-[10px] text-[#ede9fe]"
+                                >
+                                  Merge Safely
+                                </button>
+                              </div>
+                            ))}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+
+                {/* Inline Category & Mood Correction */}
+                <div className="chrome-panel space-y-3 rounded-3xl p-6">
+                  <h3 className="font-display text-lg font-bold text-[#f5f0e8]">Quick Category &amp; Mood Correction</h3>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <select
+                      value={moodEditSongId}
+                      onChange={(e) => {
+                        const id = e.target.value;
+                        setMoodEditSongId(id);
+                        const s = allSongs.find((x) => x.song_id === id);
+                        if (s) {
+                          setMoodEditLang(s.language);
+                          setMoodEditSubtype(s.subtype);
+                          setMoodEditTags((s.tags ?? []).filter((t) => t.startsWith("mood:")).map((t) => t.slice(5)));
+                        }
+                      }}
+                      className="rounded-xl border border-white/15 bg-black/55 px-3 py-2 text-xs text-white"
+                    >
+                      <option value="">Select a song to edit…</option>
+                      {allSongs.map((s) => (
+                        <option key={s.song_id} value={s.song_id}>
+                          {s.title} — {s.artist}
+                        </option>
+                      ))}
+                    </select>
+                    <input value={moodEditLang} onChange={(e) => setMoodEditLang(e.target.value)} placeholder="Language (hindi, english, assamese…)" className="rounded-xl border border-white/15 bg-black/45 px-3 py-2 text-xs text-white" />
+                    <input value={moodEditSubtype} onChange={(e) => setMoodEditSubtype(e.target.value)} placeholder="Subtype (pop, chill, romantic, hiphop…)" className="rounded-xl border border-white/15 bg-black/45 px-3 py-2 text-xs text-white" />
+                  </div>
+                  {moodEditSongId && (
+                    <div className="space-y-3 pt-1">
+                      <div className="flex flex-wrap gap-1.5">
+                        {catData.availableMoods.map((m) => {
+                          const on = moodEditTags.includes(m);
+                          return (
+                            <button
+                              key={m}
+                              type="button"
+                              onClick={() => setMoodEditTags((prev) => (on ? prev.filter((x) => x !== m) : [...prev, m]))}
+                              className={`rounded-full border px-3 py-1 font-mono text-[10px] transition ${
+                                on ? "border-[#c4b5fd] bg-[#c4b5fd] font-bold text-[#0a0a0c]" : "border-white/15 text-[#a19e99]"
+                              }`}
+                            >
+                              {m}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={catBusy}
+                        onClick={() =>
+                          void callCatalogueAction(
+                            { action: "update_mood", songId: moodEditSongId, language: moodEditLang, subtype: moodEditSubtype, moods: moodEditTags },
+                            "Updated song category & mood tags!",
+                          )
+                        }
+                        className="rounded-full bg-[#c4b5fd] px-5 py-2 font-display text-xs font-bold text-[#0a0a0c]"
+                      >
+                        Save Category &amp; Moods
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Import Run Analytics History */}
+                {catData.history.length > 0 && (
+                  <div className="chrome-panel rounded-3xl p-6">
+                    <h3 className="font-display text-lg font-bold text-[#f5f0e8]">Recent Import &amp; Enrichment Runs</h3>
+                    <div className="mt-3 overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="border-b border-white/10 font-mono text-[10px] uppercase text-[#7c7873]">
+                          <tr>
+                            <th className="py-2 pr-3">When</th>
+                            <th className="py-2 pr-3">Mode</th>
+                            <th className="py-2 pr-3">Sources</th>
+                            <th className="py-2 pr-2 text-right">Imported</th>
+                            <th className="py-2 pr-2 text-right">Enriched</th>
+                            <th className="py-2 text-right">Filtered</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/[0.06]">
+                          {catData.history.slice(0, 8).map((r) => (
+                            <tr key={r.id}>
+                              <td className="py-2 pr-3 font-mono text-[10px] text-[#a19e99]">{relativeTime(r.ran_at)}</td>
+                              <td className="py-2 pr-3 font-mono uppercase text-[#c4b5fd]">{r.mode}</td>
+                              <td className="py-2 pr-3 text-[#d6d0c7]">{r.sources_used.join(", ")}</td>
+                              <td className="py-2 pr-2 text-right font-mono text-emerald-300">{r.imported}</td>
+                              <td className="py-2 pr-2 text-right font-mono text-[#ede9fe]">{r.enriched}</td>
+                              <td className="py-2 text-right font-mono text-[#7c7873]">{r.skipped_short + r.skipped_unofficial + r.duplicates_found}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
           </div>
         )}
 

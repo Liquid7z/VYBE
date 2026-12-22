@@ -3,6 +3,23 @@ import type { SongCue } from "@/lib/domain/types";
 
 export type ListeningContext = "auto" | "riders" | "room" | "party";
 
+export const MOOD_SELECTOR_OPTIONS = [
+  { id: "all", label: "All Moods", emoji: "✦" },
+  { id: "hiphop", label: "Hip-Hop", emoji: "🎤" },
+  { id: "gangsta", label: "Gangsta Vibe", emoji: "🕶" },
+  { id: "love", label: "Love", emoji: "❤️" },
+  { id: "chill", label: "Chill", emoji: "🌙" },
+  { id: "party", label: "Party", emoji: "🎉" },
+  { id: "sad", label: "Sad", emoji: "🌧" },
+  { id: "feel-good", label: "Feel-Good", emoji: "☀️" },
+  { id: "late-night", label: "Late Night", emoji: "🌌" },
+  { id: "dark", label: "Dark", emoji: "🖤" },
+  { id: "aggressive", label: "Aggressive", emoji: "⚡" },
+  { id: "roadtrip", label: "Road Trip", emoji: "🛣" },
+] as const;
+
+export type MoodSelectorId = (typeof MOOD_SELECTOR_OPTIONS)[number]["id"];
+
 export type MoodCluster =
   | "chill"
   | "acoustic"
@@ -528,6 +545,7 @@ function describeOfficialNote(
 export interface SequenceMixOptions {
   limit: number;
   context?: ListeningContext;
+  moodFilter?: string | null;
   storedMetadata: Record<string, StoredTrackMetadata>;
   seedSong?: SongCue | null;
   recentSessionSongs?: SongCue[];
@@ -681,7 +699,26 @@ export function sequenceDiscoverMix(
 
   // When user explicitly toggled Riders / Room / Party, strictly filter to context-specific tracks
   let pool = rawPool;
-  if (explicitContext) {
+  const reqMood = (options.moodFilter ?? "").toLowerCase().trim();
+  if (reqMood && reqMood !== "all") {
+    const moodMatches = rawPool.filter((item) => {
+      const tagsLow = (item.song.tags ?? []).map((t) => t.toLowerCase());
+      if (tagsLow.includes(`mood:${reqMood}`)) return true;
+      const hay = `${item.song.subtype} ${item.song.style} ${item.song.title} ${item.song.artist} ${tagsLow.join(" ")}`.toLowerCase();
+      if (reqMood === "love") return item.profile.mood === "romantic" || /\b(romantic|love|ishq|pyaar|dil)\b/.test(hay);
+      if (reqMood === "hiphop") return item.profile.mood === "hiphop" || item.profile.mood === "trap" || /\b(hiphop|hip-hop|rap|dhh)\b/.test(hay);
+      if (reqMood === "gangsta") return /\b(gangsta|gangster|badmash|russian bandana|no cap|still rollin|cheques|winning speech|brown munde|295|drill|trap|krsna|dhanda|sidhu|divine)\b/.test(hay);
+      if (reqMood === "dark") return /\b(dark|timeless|starboy|drill|trap|phonk|295|still rollin)\b/.test(hay) || (item.profile.valence < 0.45 && item.profile.energy >= 0.65);
+      if (reqMood === "aggressive") return /\b(aggressive|drill|krsna|seedhe maut|badmash|russian bandana|no cap|295|mass|kuthu)\b/.test(hay) || item.profile.energy >= 0.88;
+      if (reqMood === "late-night") return item.profile.energy <= 0.56 || ["chill", "acoustic", "sufi", "romantic"].includes(item.profile.mood);
+      if (reqMood === "feel-good") return ["roadtrip", "pop", "indie", "dance"].includes(item.profile.mood) && item.profile.valence >= 0.55;
+      if (reqMood === "sad") return item.profile.mood === "acoustic" || /\b(sad|heartbreak|channa mereya|agar tum|glimpse of us|dard)\b/.test(hay);
+      return item.profile.mood === reqMood || item.song.subtype === reqMood;
+    });
+    if (moodMatches.length >= Math.min(limit, 5)) {
+      pool = moodMatches;
+    }
+  } else if (explicitContext) {
     const strictMatches = rawPool.filter((item) => item.strictContextMatch);
     if (strictMatches.length >= Math.min(limit, 8)) {
       pool = strictMatches;

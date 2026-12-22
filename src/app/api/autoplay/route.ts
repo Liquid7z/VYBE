@@ -35,6 +35,7 @@ export async function POST(req: NextRequest) {
     const body = (await req.json()) as {
       seedSong?: SongCue;
       context?: ListeningContext;
+      mood?: string | null;
       session?: string | null;
       exclude?: string[];
       skipped?: string[];
@@ -167,6 +168,7 @@ export async function POST(req: NextRequest) {
     const { cues, diagnostics } = sequenceDiscoverMix(officialSongs, {
       limit,
       context: body.context ?? "auto",
+      moodFilter: body.mood ?? null,
       storedMetadata,
       seedSong,
       recentSessionSongs: [seedSong],

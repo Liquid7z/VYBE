@@ -13,7 +13,7 @@ import { Deck } from "./Deck";
 import { LikeAuthModal } from "./LikeAuthModal";
 import { PlayNextModal } from "./PlayNextModal";
 
-import type { ListeningContext } from "@/lib/music/audio-profile";
+import { MOOD_SELECTOR_OPTIONS, type ListeningContext } from "@/lib/music/audio-profile";
 
 interface NowPlayingProps {
   engine: PlayerEngine;
@@ -29,6 +29,8 @@ interface NowPlayingProps {
   canEditCuts?: boolean;
   listeningContext?: ListeningContext;
   onContextChange?: (ctx: ListeningContext) => void | Promise<void>;
+  activeMood?: string;
+  onMoodChange?: (moodId: string) => void | Promise<void>;
   onAutoplayFromSeed?: (cue: SongCue) => void;
   onAuthChange?: () => void;
 }
@@ -128,10 +130,13 @@ export function NowPlaying({
   canEditCuts = true,
   listeningContext,
   onContextChange,
+  activeMood = "all",
+  onMoodChange,
   onAutoplayFromSeed,
   onAuthChange,
 }: NowPlayingProps) {
   const [vibeOpen, setVibeOpen] = useState(false);
+  const [moodOpen, setMoodOpen] = useState(false);
   const [playNextOpen, setPlayNextOpen] = useState(false);
   const [editingCue, setEditingCue] = useState<SongCue | null>(null);
   const [authModalSong, setAuthModalSong] = useState<SongCue | null>(null);
@@ -661,6 +666,27 @@ export function NowPlaying({
               })}
             </div>
           )}
+          {onMoodChange && !state.finished && (
+            <button
+              type="button"
+              aria-expanded={moodOpen}
+              onClick={() => setMoodOpen((o) => !o)}
+              className={`flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[10px] font-semibold transition ${
+                activeMood !== "all" || moodOpen
+                  ? "border-[#c4b5fd] bg-[#c4b5fd] text-[#0a0a0c] shadow-[0_0_12px_rgba(196,181,253,0.3)]"
+                  : "border-[#c4b5fd]/35 bg-[#c4b5fd]/10 text-[#ede9fe] hover:border-[#c4b5fd]/70"
+              }`}
+            >
+              <span>
+                {MOOD_SELECTOR_OPTIONS.find((m) => m.id === activeMood)?.emoji ?? "✦"}
+              </span>
+              <span>
+                {activeMood === "all"
+                  ? "Mood"
+                  : MOOD_SELECTOR_OPTIONS.find((m) => m.id === activeMood)?.label ?? activeMood}
+              </span>
+            </button>
+          )}
           <TickerLine text={agentNarration} />
 
           {!state.finished && activeCue && (
@@ -712,6 +738,41 @@ export function NowPlaying({
             </div>
           )}
         </div>
+
+        {/* Expandable Mood Selector Tray */}
+        {moodOpen && onMoodChange && !state.finished && (
+          <div className="mb-3 flex flex-wrap items-center gap-1.5 border-b border-[#f5f0e8]/[0.08] pb-3">
+            {MOOD_SELECTOR_OPTIONS.map((m) => {
+              const selected = activeMood === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => {
+                    const next = selected && m.id !== "all" ? "all" : m.id;
+                    void onMoodChange(next);
+                    setMoodOpen(false);
+                    setTransient({
+                      text:
+                        next === "all"
+                          ? "Mood cleared · playing balanced official mix"
+                          : `${m.emoji} Mood: ${m.label} · smoothly queuing matching tracks`,
+                      until: Date.now() + 5000,
+                    });
+                  }}
+                  className={`rounded-full border px-3 py-1 font-mono text-[11px] font-medium transition active:scale-[0.97] ${
+                    selected
+                      ? "border-[#c4b5fd] bg-[#c4b5fd] font-bold text-[#0a0a0c]"
+                      : "border-white/12 bg-black/35 text-[#d6d0c7] hover:border-[#c4b5fd]/55 hover:text-white"
+                  }`}
+                >
+                  {m.emoji} {m.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Clean 2-Button Transport Dock */}
         {state.finished ? (
