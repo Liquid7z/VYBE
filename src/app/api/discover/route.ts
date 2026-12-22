@@ -384,11 +384,14 @@ async function handleDiscover(payload: DiscoverRequestPayload) {
       ) {
         continue;
       }
+      const dur = Math.max(60, Number(item.duration_sec) || 210);
+      const entrySec = Math.round(Math.max(10, Math.min(dur * 0.34, dur * 0.20)));
+      const exitSec = Math.min(dur - 10, entrySec + 68);
       liveAdditions.push({
         ...item,
-        entry_sec: 0,
-        exit_sec: null,
-        play_full: true,
+        entry_sec: entrySec,
+        exit_sec: exitSec,
+        play_full: false,
       });
     }
   }

@@ -1047,12 +1047,20 @@ export function sequenceDiscoverMix(
 
   const cues: SequencedCue[] = picked.map((entry) => {
     const p = entry.profile;
+    const dur = Math.max(60, Number(entry.song.duration_sec) || 210);
+    const hasHook =
+      (Number(entry.song.entry_sec) || 0) > 0 &&
+      Number(entry.song.exit_sec) > Number(entry.song.entry_sec) + 20;
+    const fallbackEntry = Math.round(Math.max(10, Math.min(dur * 0.34, dur * 0.20)));
+    const fallbackExit = Math.min(dur - 10, fallbackEntry + 68);
+    const entrySec = hasHook ? Number(entry.song.entry_sec) : fallbackEntry;
+    const exitSec = hasHook ? Number(entry.song.exit_sec) : fallbackExit;
     return {
       ...entry.song,
-      // Single official song playback: always full from 0:00, never merged/cut
-      entry_sec: 0,
-      exit_sec: null,
-      play_full: true,
+      // Single-track hook playback (never merged/overlapped; user can toggle PLAY FULL anytime)
+      entry_sec: entrySec,
+      exit_sec: exitSec,
+      play_full: false,
       dj_note: describeOfficialNote(
         entry.song,
         p,
