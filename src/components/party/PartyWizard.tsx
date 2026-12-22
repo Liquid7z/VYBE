@@ -87,7 +87,10 @@ export function PartyWizard({
     (item) => item.is_active !== false,
   );
   const discoverEnabled =
-    Boolean(onDiscover) && activeNavList.some((item) => item.kind === "discover");
+    Boolean(onDiscover) &&
+    activeNavList.some(
+      (item) => item.kind === "discover" || item.id === "discover" || item.href === "/discover",
+    );
   const [activePresetMode, setActivePresetMode] = useState<PartyModeRecord | null>(null);
   const [activeOccasionMode, setActiveOccasionMode] = useState<PartyModeRecord | null>(null);
   const [activeOccasionOpt, setActiveOccasionOpt] = useState<PartyModeOption | null>(null);
@@ -542,49 +545,16 @@ export function PartyWizard({
             {/* Compact Pill Mode Row */}
             {!shaadiOn ? (
             <div className="mb-9 flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
-              {discoverEnabled && (
-                <Link
-                  href="/discover"
-                  data-stagger
-                  className="group flex h-11 items-center gap-2.5 rounded-full border border-[#f5f0e8]/14 bg-[#17161e]/85 pl-2.5 pr-5 text-sm font-medium text-[#f5f0e8] shadow-[0_8px_24px_rgba(0,0,0,0.38)] backdrop-blur-xl transition duration-200 hover:-translate-y-0.5 hover:border-[#c4b5fd]/55 hover:bg-[#201e2b] active:scale-[0.98]"
-                >
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#c4b5fd]/16 text-base leading-none text-[#c4b5fd] transition group-hover:bg-[#c4b5fd]/28">
-                    ∞
-                  </span>
-                  <span>Discover</span>
-                </Link>
-              )}
-
-              <button
-                type="button"
+              <Link
+                href="/discover"
                 data-stagger
-                onClick={() => {
-                  const aiMode = modeList.find((m) => m.kind === "ai") ?? null;
-                  if (aiOpen) {
-                    setAiOpen(false);
-                    setActiveAiMode(null);
-                  } else {
-                    setActiveAiMode(aiMode);
-                    setAiOpen(true);
-                  }
-                }}
-                className={`group flex h-11 items-center gap-2.5 rounded-full border pl-2.5 pr-5 text-sm font-medium shadow-[0_8px_24px_rgba(0,0,0,0.38)] backdrop-blur-xl transition duration-200 hover:-translate-y-0.5 active:scale-[0.98] ${
-                  aiOpen
-                    ? "border-[#c4b5fd] bg-[#c4b5fd] text-[#0a0a0c]"
-                    : "border-[#f5f0e8]/14 bg-[#17161e]/85 text-[#f5f0e8] hover:border-[#c4b5fd]/55 hover:bg-[#201e2b]"
-                }`}
+                className="group flex h-11 items-center gap-2.5 rounded-full border border-[#c4b5fd]/40 bg-[#c4b5fd]/14 pl-2.5 pr-5 text-sm font-semibold text-[#ede9fe] shadow-[0_8px_24px_rgba(0,0,0,0.38)] backdrop-blur-xl transition duration-200 hover:-translate-y-0.5 hover:border-[#c4b5fd] hover:bg-[#c4b5fd]/24 active:scale-[0.98]"
               >
-                <span
-                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs leading-none transition"
-                  style={{
-                    background: aiOpen ? "rgba(10,10,12,0.16)" : "rgba(196,181,253,0.18)",
-                    color: aiOpen ? "#0a0a0c" : "#c4b5fd",
-                  }}
-                >
-                  ✦
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#c4b5fd]/25 text-base leading-none text-[#ede9fe] transition group-hover:bg-[#c4b5fd]/35">
+                  ∞
                 </span>
-                <span>AI</span>
-              </button>
+                <span>Discover</span>
+              </Link>
 
               <Link
                 href="/playlists"

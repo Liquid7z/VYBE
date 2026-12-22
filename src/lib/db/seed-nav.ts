@@ -11,21 +11,12 @@ export const SEED_NAV_ITEMS: NavItemRecord[] = [
     sort_order: 10,
   },
   {
-    id: "ai-studio",
-    label: "AI",
-    href: "/ai",
-    icon: "✦",
-    kind: "link",
-    is_active: true,
-    sort_order: 20,
-  },
-  {
     id: "playlists",
     label: "Playlists",
     href: "/playlists",
     icon: "♫",
     kind: "link",
     is_active: true,
-    sort_order: 30,
+    sort_order: 20,
   },
 ];

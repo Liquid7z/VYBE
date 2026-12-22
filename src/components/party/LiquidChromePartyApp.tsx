@@ -271,7 +271,11 @@ function SplashView({ children }: { children?: React.ReactNode }) {
   );
 }
 
-export function LiquidChromePartyApp() {
+export function LiquidChromePartyApp({
+  initialMode,
+}: {
+  initialMode?: "discover";
+} = {}) {
   const playerHostRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<PlayerEngine | null>(null);
 
@@ -702,7 +706,7 @@ export function LiquidChromePartyApp() {
     [engineReady, me.user, buildResult?.more, answers],
   );
 
-  const launchDiscover = useCallback((overrideCtx?: ListeningContext) => {
+  const launchDiscover = useCallback((overrideCtx?: ListeningContext, autoStart = false) => {
     const chosenCtx = overrideCtx ?? listeningContextRef.current;
     if (overrideCtx) updateListeningContext(overrideCtx);
     setFunnelErr(null);
@@ -766,7 +770,20 @@ export function LiquidChromePartyApp() {
             note: `∞ ${ctxLabel} · Verified official single tracks${hindiPct}`,
             more: "discover",
           });
-          setStage("review");
+          if (autoStart && engineRef.current) {
+            playedLogRef.current = [];
+            partyStartedAtRef.current = Date.now();
+            if (!me.user) markFreeSetUsed();
+            engineRef.current.setMinDuration(60);
+            engineRef.current.setPlayFullAll(false);
+            engineRef.current.start(cues);
+            moreCursorRef.current = "discover";
+            moreBackoffRef.current = 0;
+            setStage("playing");
+            cleanupPlaybackRef.current.push(keepAwake());
+          } else {
+            setStage("review");
+          }
         },
       )
       .catch(() => {
@@ -774,7 +791,7 @@ export function LiquidChromePartyApp() {
         setFunnelErr("Couldn't start Discover mode right now.");
         setStage("funnel");
       });
-  }, [updateListeningContext]);
+  }, [updateListeningContext, me.user]);
 
   const handleContextSwitchLive = useCallback(
     async (nextCtx: ListeningContext) => {
@@ -965,14 +982,21 @@ export function LiquidChromePartyApp() {
   }, [me.loaded, me.user]);
 
   // Handle deep-link ?set=...&lang=...&kind=... or ?playlist=slug or ?ai=sessionId
+  const autoDiscoverStartedRef = useRef(false);
   useEffect(() => {
-    if (!playersMounted || !me.loaded) return;
+    if (!playersMounted || !me.loaded || autoDiscoverStartedRef.current) return;
+    if (initialMode === "discover") {
+      autoDiscoverStartedRef.current = true;
+      launchDiscover(undefined, true);
+      return;
+    }
     const params = new URLSearchParams(window.location.search);
 
     const playlistSlug = params.get("playlist");
     if (params.get("discover") === "1") {
-      window.history.replaceState(null, "", "/");
-      launchDiscover();
+      autoDiscoverStartedRef.current = true;
+      window.history.replaceState(null, "", "/discover");
+      launchDiscover(undefined, true);
       return;
     }
     if (playlistSlug) {
