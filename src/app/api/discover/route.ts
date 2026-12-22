@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getActiveSessionIdentity } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/repository";
 import { computeSkipProfile, scoreSkipPenalty, splitArtists } from "@/lib/db/party-engine";
 import {
@@ -19,7 +20,7 @@ import {
   triggerBackgroundTrendingSyncIfStale,
 } from "@/lib/music/trending-sync";
 import { createSupabaseAdminClient, isSupabaseConfigured } from "@/lib/supabase/server";
-import type { SmartPlaylist, SongCue } from "@/lib/domain/types";
+import type { SavedSongEntry, SmartPlaylist, SongCue } from "@/lib/domain/types";
 
 export const dynamic = "force-dynamic";
 
@@ -105,15 +106,24 @@ function buildCoOccurrenceMap(
   return map;
 }
 
-async function readServerPlayHistory(sessionId: string | null | undefined): Promise<{
+async function readServerPlayHistory(
+  sessionId: string | null | undefined,
+  userId?: string | null,
+): Promise<{
   cooldownMap: Map<string, CooldownEntry>;
   globalPlayCounts: Map<string, number>;
+  skipRateMap: Map<string, number>;
+  likedSongIds: Set<string>;
+  likedArtists: Set<string>;
   sessionSequences: string[][];
   lastUnskippedSongIds: string[];
   serverSkippedIds: string[];
 }> {
   const cooldownMap = new Map<string, CooldownEntry>();
   const globalPlayCounts = new Map<string, number>();
+  const skipRateMap = new Map<string, number>();
+  const likedSongIds = new Set<string>();
+  const likedArtists = new Set<string>();
   const sessionSequences: string[][] = [];
   const serverSkippedIds: string[] = [];
   const lastUnskippedSongIds: string[] = [];
@@ -122,6 +132,9 @@ async function readServerPlayHistory(sessionId: string | null | undefined): Prom
     return {
       cooldownMap,
       globalPlayCounts,
+      skipRateMap,
+      likedSongIds,
+      likedArtists,
       sessionSequences,
       lastUnskippedSongIds,
       serverSkippedIds,
@@ -134,6 +147,9 @@ async function readServerPlayHistory(sessionId: string | null | undefined): Prom
       return {
         cooldownMap,
         globalPlayCounts,
+        skipRateMap,
+        likedSongIds,
+        likedArtists,
         sessionSequences,
         lastUnskippedSongIds,
         serverSkippedIds,
@@ -141,37 +157,62 @@ async function readServerPlayHistory(sessionId: string | null | undefined): Prom
     }
 
     const cutoffIso = new Date(Date.now() - SEVEN_DAYS_MS).toISOString();
-    const [globalRes, sessionRes] = await Promise.all([
+    const [globalRes, sessionRes, likedRes] = await Promise.all([
       sb
         .from("playback_events")
         .select("session_id,song_id,type,created_at")
         .gte("created_at", cutoffIso)
-        .in("type", ["play", "live", "playfull", "end", "played"])
+        .in("type", ["play", "live", "playfull", "complete", "skip", "end", "played"])
         .order("created_at", { ascending: false })
-        .limit(1000),
+        .limit(1200),
       sessionId && sessionId !== "anon"
         ? sb
             .from("playback_events")
             .select("song_id,type,created_at")
             .eq("session_id", sessionId)
             .gte("created_at", cutoffIso)
-            .in("type", ["play", "live", "skip", "playfull", "end"])
+            .in("type", ["play", "live", "complete", "skip", "playfull", "end"])
             .order("created_at", { ascending: false })
             .limit(300)
         : Promise.resolve({ data: [], error: null }),
+      userId
+        ? sb.from("saved_sets").select("name,answers,songs").eq("user_id", userId)
+        : Promise.resolve({ data: [] }),
     ]);
 
+    for (const s of likedRes.data ?? []) {
+      const ans = s.answers as { ai_prompt?: string } | null;
+      if (ans?.ai_prompt === "VYBE_LIKED_SONGS" || String(s.name ?? "").toLowerCase() === "liked songs") {
+        for (const item of (s.songs as SavedSongEntry[]) ?? []) {
+          if (item?.song_id) likedSongIds.add(item.song_id);
+          if (item?.artist) {
+            for (const a of splitArtists(item.artist)) likedArtists.add(a.toLowerCase());
+          }
+        }
+      }
+    }
+
     const bySession = new Map<string, string[]>();
+    const skipCounts = new Map<string, number>();
+    const attemptCounts = new Map<string, number>();
     for (const row of globalRes.data ?? []) {
       const sid = row.song_id as string | null;
       const sess = row.session_id as string | null;
       if (!sid || sid.includes("|")) continue;
+      attemptCounts.set(sid, (attemptCounts.get(sid) ?? 0) + 1);
+      if (row.type === "skip") {
+        skipCounts.set(sid, (skipCounts.get(sid) ?? 0) + 1);
+        continue;
+      }
       globalPlayCounts.set(sid, (globalPlayCounts.get(sid) ?? 0) + 1);
       if (sess) {
         const list = bySession.get(sess) ?? [];
         if (list[list.length - 1] !== sid) list.push(sid);
         bySession.set(sess, list);
       }
+    }
+    for (const [sid, total] of attemptCounts.entries()) {
+      if (total >= 2) skipRateMap.set(sid, (skipCounts.get(sid) ?? 0) / total);
     }
     for (const seq of bySession.values()) {
       if (seq.length >= 2) sessionSequences.push(seq.reverse().slice(-30));
@@ -204,6 +245,9 @@ async function readServerPlayHistory(sessionId: string | null | undefined): Prom
   return {
     cooldownMap,
     globalPlayCounts,
+    skipRateMap,
+    likedSongIds,
+    likedArtists,
     sessionSequences,
     lastUnskippedSongIds,
     serverSkippedIds,
@@ -217,11 +261,12 @@ async function handleDiscover(payload: DiscoverRequestPayload) {
   const vibe = (payload.vibe ?? "").trim();
   const effectiveContext = resolveEffectiveContext(payload.context);
 
+  const identity = await getActiveSessionIdentity().catch(() => null);
   const [db, storedMetadata, syncState, serverHistory] = await Promise.all([
     getDb(),
     readTrackAudioProfiles(),
     readTrendingSyncState(),
-    readServerPlayHistory(payload.session),
+    readServerPlayHistory(payload.session, identity?.uid),
   ]);
 
   const [allSongs, playlists] = await Promise.all([
@@ -359,6 +404,9 @@ async function handleDiscover(payload: DiscoverRequestPayload) {
     cooldownMap,
     artistCooldownMap,
     globalPlayCounts: serverHistory.globalPlayCounts,
+    likedSongIds: serverHistory.likedSongIds,
+    likedArtists: serverHistory.likedArtists,
+    skipRateMap: serverHistory.skipRateMap,
     refreshSeed: payload.nonce ?? (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0,
     skipPenaltyFn: (song) => scoreSkipPenalty(song, skipProfile),
     excludeIds,

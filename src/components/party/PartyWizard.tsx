@@ -541,96 +541,63 @@ export function PartyWizard({
           >
             {/* Compact Pill Mode Row */}
             {!shaadiOn ? (
-              <div className="mx-auto mb-9 flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
-                {discoverEnabled && onDiscover && (
-                  <button
-                    type="button"
-                    data-stagger
-                    onClick={() => onDiscover()}
-                    className="group flex h-11 items-center gap-2.5 rounded-full border border-[#f5f0e8]/14 bg-[#17161e]/85 pl-2.5 pr-5 text-sm font-medium text-[#f5f0e8] shadow-[0_8px_24px_rgba(0,0,0,0.38)] backdrop-blur-xl transition duration-200 hover:-translate-y-0.5 hover:border-[#c4b5fd]/55 hover:bg-[#201e2b] active:scale-[0.98]"
-                  >
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#c4b5fd]/16 text-base leading-none text-[#c4b5fd] transition group-hover:bg-[#c4b5fd]/28">
-                      ∞
-                    </span>
-                    <span>Discover Radio</span>
-                  </button>
-                )}
+            <div className="mb-9 flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
+              {discoverEnabled && (
+                <button
+                  type="button"
+                  data-stagger
+                  onClick={() => onDiscover?.()}
+                  className="group flex h-11 items-center gap-2.5 rounded-full border border-[#f5f0e8]/14 bg-[#17161e]/85 pl-2.5 pr-5 text-sm font-medium text-[#f5f0e8] shadow-[0_8px_24px_rgba(0,0,0,0.38)] backdrop-blur-xl transition duration-200 hover:-translate-y-0.5 hover:border-[#c4b5fd]/55 hover:bg-[#201e2b] active:scale-[0.98]"
+                >
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#c4b5fd]/16 text-base leading-none text-[#c4b5fd] transition group-hover:bg-[#c4b5fd]/28">
+                    ∞
+                  </span>
+                  <span>Discover</span>
+                </button>
+              )}
 
-                {modeList.map((m) => {
-                  const isLink = m.kind === "link";
-                  const isAiActive =
-                    m.kind === "ai" && aiOpen && (activeAiMode?.id === m.id || !activeAiMode);
-                  const iconGlyph =
-                    m.kind === "ai" ? "✦" : m.kind === "link" ? "♫" : "★";
-                  const accent = m.accent || "#c4b5fd";
-                  const label = m.label.replace(/^✦\s*/, "");
-
-                  const pillInner = (
-                    <>
-                      <span
-                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs leading-none transition"
-                        style={{
-                          background: isAiActive ? "rgba(10,10,12,0.16)" : `${accent}24`,
-                          color: isAiActive ? "#0a0a0c" : accent,
-                        }}
-                      >
-                        {iconGlyph}
-                      </span>
-                      <span>{label}</span>
-                    </>
-                  );
-
-                  if (isLink) {
-                    return (
-                      <Link
-                        key={m.id}
-                        href={m.href || "/playlists"}
-                        data-stagger
-                        className="group flex h-11 items-center gap-2.5 rounded-full border border-[#f5f0e8]/14 bg-[#17161e]/85 pl-2.5 pr-5 text-sm font-medium text-[#f5f0e8] shadow-[0_8px_24px_rgba(0,0,0,0.38)] backdrop-blur-xl transition duration-200 hover:-translate-y-0.5 hover:border-[#c4b5fd]/55 hover:bg-[#201e2b] active:scale-[0.98]"
-                      >
-                        {pillInner}
-                      </Link>
-                    );
+              <button
+                type="button"
+                data-stagger
+                onClick={() => {
+                  const aiMode = modeList.find((m) => m.kind === "ai") ?? null;
+                  if (aiOpen) {
+                    setAiOpen(false);
+                    setActiveAiMode(null);
+                  } else {
+                    setActiveAiMode(aiMode);
+                    setAiOpen(true);
                   }
+                }}
+                className={`group flex h-11 items-center gap-2.5 rounded-full border pl-2.5 pr-5 text-sm font-medium shadow-[0_8px_24px_rgba(0,0,0,0.38)] backdrop-blur-xl transition duration-200 hover:-translate-y-0.5 active:scale-[0.98] ${
+                  aiOpen
+                    ? "border-[#c4b5fd] bg-[#c4b5fd] text-[#0a0a0c]"
+                    : "border-[#f5f0e8]/14 bg-[#17161e]/85 text-[#f5f0e8] hover:border-[#c4b5fd]/55 hover:bg-[#201e2b]"
+                }`}
+              >
+                <span
+                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs leading-none transition"
+                  style={{
+                    background: aiOpen ? "rgba(10,10,12,0.16)" : "rgba(196,181,253,0.18)",
+                    color: aiOpen ? "#0a0a0c" : "#c4b5fd",
+                  }}
+                >
+                  ✦
+                </span>
+                <span>AI</span>
+              </button>
 
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      data-stagger
-                      onClick={() => {
-                        if (m.kind === "ai") {
-                          if (aiOpen && activeAiMode?.id === m.id) {
-                            setAiOpen(false);
-                            setActiveAiMode(null);
-                          } else {
-                            setActiveAiMode(m);
-                            setAiOpen(true);
-                          }
-                        } else if (m.kind === "preset") {
-                          setActivePresetMode(m);
-                          setXmasOn(m.id === "christmas");
-                          setXmasKind(null);
-                          setStep(-2);
-                        } else if (m.kind === "occasion") {
-                          setActiveOccasionMode(m);
-                          setActiveOccasionOpt(null);
-                          setShaadiOn(true);
-                          setOccasion(null);
-                          setStep(-1);
-                        }
-                      }}
-                      className={`group flex h-11 items-center gap-2.5 rounded-full border pl-2.5 pr-5 text-sm font-medium shadow-[0_8px_24px_rgba(0,0,0,0.38)] backdrop-blur-xl transition duration-200 hover:-translate-y-0.5 active:scale-[0.98] ${
-                        isAiActive
-                          ? "border-[#c4b5fd] bg-[#c4b5fd] text-[#0a0a0c]"
-                          : "border-[#f5f0e8]/14 bg-[#17161e]/85 text-[#f5f0e8] hover:border-[#c4b5fd]/55 hover:bg-[#201e2b]"
-                      }`}
-                    >
-                      {pillInner}
-                    </button>
-                  );
-                })}
-              </div>
+              <Link
+                href="/playlists"
+                data-stagger
+                className="group flex h-11 items-center gap-2.5 rounded-full border border-[#f5f0e8]/14 bg-[#17161e]/85 pl-2.5 pr-5 text-sm font-medium text-[#f5f0e8] shadow-[0_8px_24px_rgba(0,0,0,0.38)] backdrop-blur-xl transition duration-200 hover:-translate-y-0.5 hover:border-[#c4b5fd]/55 hover:bg-[#201e2b] active:scale-[0.98]"
+              >
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#c4b5fd]/16 text-xs leading-none text-[#c4b5fd] transition group-hover:bg-[#c4b5fd]/28">
+                  ♫
+                </span>
+                <span>Playlists</span>
+              </Link>
+            </div>
             ) : (
               <div className="mb-6 flex justify-center">
                 <button
@@ -772,11 +739,10 @@ export function PartyWizard({
 
             <footer className="mt-10 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-[#f5f0e8]/[0.07] pt-5 text-xs text-[#7c7873]">
               {[
-                ["/ai", "AI Studio"],
-                ["/playlists", "Smart Playlists"],
-                ["/songs", "Song Lists"],
-                ["/tune", "Tune Hooks"],
+                ["/songs", "Catalog"],
+                ["/tune", "Tune"],
                 ["/sets", "My Sets"],
+                ["/contact", "Contact"],
                 ["/privacy", "Privacy"],
                 ["/terms", "Terms"],
               ].map(([href, label]) => (

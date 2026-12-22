@@ -33,6 +33,7 @@ export interface EngineState {
 export type EngineEvent =
   | { type: "live"; deck: "A" | "B"; cue: SongCue }
   | { type: "skip"; cue: SongCue; at: number }
+  | { type: "complete"; cue: SongCue; at: number; duration: number }
   | { type: "seek"; cue: SongCue; from: number; to: number; playFull: boolean }
   | { type: "playfull"; cue: SongCue; at: number }
   | { type: "paused"; cue: SongCue; at: number }
@@ -592,7 +593,10 @@ export class PlayerEngine {
       deck.status === "live" &&
       !this.crossfading
     ) {
-      this.log(`${deck.cue.title} ended.`);
+      const dur = deck.player?.getDuration?.() ?? deck.cue.duration_sec ?? 0;
+      const at = deck.player?.getCurrentTime?.() ?? dur;
+      this.log(`${deck.cue.title} ended (completed).`);
+      this.event({ type: "complete", cue: deck.cue, at, duration: dur });
       if (this.pendingHandoff || this.awaitingStart) this.pendingHandoff = "ended";
       else this.requestHandoff("ended");
     }

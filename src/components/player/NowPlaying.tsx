@@ -29,6 +29,7 @@ interface NowPlayingProps {
   canEditCuts?: boolean;
   listeningContext?: ListeningContext;
   onContextChange?: (ctx: ListeningContext) => void | Promise<void>;
+  onAutoplayFromSeed?: (cue: SongCue) => void;
   onAuthChange?: () => void;
 }
 
@@ -127,6 +128,7 @@ export function NowPlaying({
   canEditCuts = true,
   listeningContext,
   onContextChange,
+  onAutoplayFromSeed,
   onAuthChange,
 }: NowPlayingProps) {
   const [vibeOpen, setVibeOpen] = useState(false);
@@ -752,8 +754,9 @@ export function NowPlaying({
           onPick={(cue) => {
             setPlayNextOpen(false);
             engine.playNext(cue);
+            onAutoplayFromSeed?.(cue);
             setTransient({
-              text: `Your pick: ${cue.title} drops next`,
+              text: `Your pick: ${cue.title} · queuing similar official songs`,
               until: Date.now() + 7000,
             });
           }}

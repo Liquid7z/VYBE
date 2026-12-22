@@ -535,6 +535,9 @@ export interface SequenceMixOptions {
   cooldownMap: Map<string, CooldownEntry>;
   artistCooldownMap: Map<string, number>;
   globalPlayCounts?: Map<string, number>;
+  likedSongIds?: Set<string>;
+  likedArtists?: Set<string>;
+  skipRateMap?: Map<string, number>; // 0..1 skip rate over last 7 days
   refreshSeed?: number;
   skipPenaltyFn: (song: SongCue) => number;
   excludeIds: Set<string>;
@@ -557,6 +560,9 @@ export function sequenceDiscoverMix(
     cooldownMap,
     artistCooldownMap,
     globalPlayCounts,
+    likedSongIds,
+    likedArtists,
+    skipRateMap,
     refreshSeed,
     skipPenaltyFn,
     excludeIds,
@@ -697,6 +703,10 @@ export function sequenceDiscoverMix(
     if (env.preferredMoods.includes(p.mood)) s += 20;
     if (env.avoidMoods.includes(p.mood)) s -= 34;
 
+    // Prefer modern official releases over old 90s / classic era tracks
+    if (song.era === "classic" || song.era === "90s") s -= 38;
+    else if (song.era === "post2020") s += 8;
+
     // Hindi-first major label priority (play Hindi songs most, especially T-Series / YRF / Sony / Zee)
     if (song.language === "hindi") {
       s += env.hindiWeight;
@@ -729,13 +739,24 @@ export function sequenceDiscoverMix(
         clamp01(1 - Math.abs(initialSessionEmb.energy - p.energy) / 0.55) * 18;
     }
 
+    // BaRT-style liked boost & global 7-day high skip-rate reduction
+    const isLiked = likedSongIds?.has(cand.song.song_id) ?? false;
+    const isLikedArtist = likedArtists
+      ? splitArtists(cand.song.artist).some((a) => likedArtists.has(a))
+      : false;
+    const likeBoost = (isLiked ? 22 : 0) + (isLikedArtist ? 14 : 0);
+    const globalSkipRate = skipRateMap?.get(cand.song.song_id) ?? 0;
+    const skipRatePen = globalSkipRate >= 0.45 ? Math.round(globalSkipRate * 48) : 0;
+
     const score =
       ctxScore +
       sessionBonus +
+      likeBoost +
       (p.popularity / 100) * 20 +
       trendBonus +
       freshBonus -
       skipPen * 0.6 -
+      skipRatePen -
       cdPen -
       userPlayPen -
       globalPlayPen +
@@ -827,6 +848,15 @@ export function sequenceDiscoverMix(
         ? (cand.cooldownTier === 0 ? 18 : 0) + (mSim >= 0.4 && mSim <= 0.85 ? 14 : 0) - coHits * 2
         : collabScore * 0.4;
 
+      // Personalization: boost liked songs & liked artists; reduce high skip-rate tracks for 7 days
+      const isLiked = likedSongIds?.has(cand.song.song_id) ?? false;
+      const isLikedArtist = likedArtists
+        ? splitArtists(cand.song.artist).some((a) => likedArtists.has(a))
+        : false;
+      const likeBoost = (isLiked ? 24 : 0) + (isLikedArtist ? 14 : 0);
+      const globalSkipRate = skipRateMap?.get(cand.song.song_id) ?? 0;
+      const skipRatePen = globalSkipRate >= 0.45 ? Math.round(globalSkipRate * 50) : 0;
+
       // Cooldown, history & skip avoidance
       const cdPen =
         cand.cooldownTier === 3 ? 65 : cand.cooldownTier === 2 ? 34 : cand.cooldownTier === 1 ? 14 : 0;
@@ -839,6 +869,7 @@ export function sequenceDiscoverMix(
         hindiBalanceAdj +
         collabScore +
         exploreBonus +
+        likeBoost +
         mSim * (isExploreSlot ? 16 : 24) +
         gSim * 14 +
         bSim * 20 +
@@ -852,7 +883,8 @@ export function sequenceDiscoverMix(
         cdPen -
         userPlayPen -
         globalPlayPen -
-        skipPen +
+        skipPen -
+        skipRatePen +
         rng() * (isExploreSlot ? 16 : 10);
 
       stepScores.push({ idx: i, score });

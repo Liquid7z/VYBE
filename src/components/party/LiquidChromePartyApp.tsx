@@ -59,116 +59,141 @@ const TAGLINES = [
   "Autonomous AI aux, engineered in chrome.",
 ];
 
-const SPLASH_TILES = [
-  { title: "Levels", tag: "EDM", accent: "#00f0ff", pos: "left-[5%] top-[10%] -rotate-6" },
-  { title: "Blue Eyes", tag: "DESI RAP", accent: "#f59e0b", pos: "right-[6%] top-[9%] rotate-6" },
-  { title: "Cheques", tag: "TRAP", accent: "#a78bfa", pos: "left-[14%] top-[34%] rotate-3" },
-  { title: "Tauba Tauba", tag: "PARTY", accent: "#ec4899", pos: "right-[13%] top-[32%] -rotate-3" },
-  { title: "Kun Faya Kun", tag: "SUFI", accent: "#c4b5fd", pos: "left-[4%] bottom-[26%] rotate-6" },
-  { title: "Russian Bandana", tag: "DRILL", accent: "#10b981", pos: "right-[5%] bottom-[28%] -rotate-6" },
-  { title: "Zingaat", tag: "MARATHI", accent: "#fb923c", pos: "left-[18%] bottom-[10%] -rotate-3" },
-  { title: "Animals", tag: "HARD BASS", accent: "#38bdf8", pos: "right-[19%] bottom-[9%] rotate-3" },
-  { title: "Baarishein", tag: "CHILL", accent: "#60a5fa", pos: "left-[36%] top-[6%] rotate-2" },
-  { title: "No Cap", tag: "DHH", accent: "#ef4444", pos: "right-[35%] top-[7%] -rotate-2" },
-  { title: "Ilahi", tag: "ROADTRIP", accent: "#facc15", pos: "left-[36%] bottom-[6%] -rotate-2" },
-  { title: "Kesariya", tag: "ROMANTIC", accent: "#f472b6", pos: "right-[36%] bottom-[6%] rotate-2" },
+interface ShowcaseTile {
+  song_id: string;
+  title: string;
+  artist: string;
+  artwork_url: string;
+  tag: string;
+}
+
+const TILE_POSITIONS = [
+  "left-[5%] top-[10%] -rotate-6",
+  "right-[6%] top-[9%] rotate-6",
+  "left-[13%] top-[35%] rotate-3",
+  "right-[12%] top-[33%] -rotate-3",
+  "left-[4%] bottom-[26%] rotate-6",
+  "right-[5%] bottom-[28%] -rotate-6",
+  "left-[18%] bottom-[10%] -rotate-3",
+  "right-[19%] bottom-[9%] rotate-3",
+  "left-[35%] top-[6%] rotate-2",
+  "right-[34%] top-[7%] -rotate-2",
+  "left-[36%] bottom-[6%] -rotate-2",
+  "right-[35%] bottom-[6%] rotate-2",
 ];
 
 function SplashView({ children }: { children?: React.ReactNode }) {
   const rootRef = useRef<HTMLElement | null>(null);
   const [line, setLine] = useState<string | null>(null);
+  const [tiles, setTiles] = useState<ShowcaseTile[]>([]);
 
   useEffect(() => {
     setLine(TAGLINES[Math.floor(Math.random() * TAGLINES.length)]);
   }, []);
 
   useEffect(() => {
+    if (children) return;
+    let active = true;
+    fetch("/api/songs/showcase", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d: { items?: ShowcaseTile[] }) => {
+        if (active && Array.isArray(d.items) && d.items.length) {
+          setTiles(d.items.slice(0, 12));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [children]);
+
+  useEffect(() => {
     const el = rootRef.current;
     if (!el || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
     const ctx = gsap.context(() => {
-      // Pop song cards across the full screen with playful staggered spring
-      gsap.fromTo(
-        "[data-pop-tile]",
-        { scale: 0.35, opacity: 0, y: 24 },
-        {
-          scale: 1,
-          opacity: 1,
-          y: 0,
-          duration: 0.65,
-          stagger: { amount: 0.72, from: "random" },
-          ease: "back.out(1.6)",
-        },
-      );
-
-      // Gentle ambient drift after pop-in
-      gsap.to("[data-pop-tile]", {
-        y: (i) => (i % 2 === 0 ? -8 : 8),
-        duration: 2.2,
-        repeat: -1,
-        yoyo: true,
-        stagger: { amount: 0.6, from: "random" },
-        ease: "sine.inOut",
-        delay: 0.7,
-      });
-
       const tl = gsap.timeline({ defaults: { ease: "power3.out" } });
       tl.fromTo(
         "[data-splash-card]",
-        { scale: 0.9, opacity: 0, y: 18 },
-        { scale: 1, opacity: 1, y: 0, duration: 0.5 },
+        { scale: 0.92, opacity: 0, y: 16 },
+        { scale: 1, opacity: 1, y: 0, duration: 0.45 },
       )
         .fromTo(
           "[data-splash-letter]",
-          { y: 20, opacity: 0 },
-          { y: 0, opacity: 1, duration: 0.42, stagger: 0.05 },
-          "-=0.28",
+          { y: 18, opacity: 0 },
+          { y: 0, opacity: 1, duration: 0.38, stagger: 0.045 },
+          "-=0.25",
         )
         .fromTo(
           "[data-splash-sub]",
           { y: 8, opacity: 0 },
-          { y: 0, opacity: 1, duration: 0.35, stagger: 0.06 },
-          "-=0.2",
+          { y: 0, opacity: 1, duration: 0.32, stagger: 0.05 },
+          "-=0.18",
         );
 
       gsap.fromTo(
         "[data-splash-rail]",
         { xPercent: -110 },
-        { xPercent: 220, duration: 1.35, repeat: -1, ease: "power2.inOut" },
+        { xPercent: 220, duration: 1.3, repeat: -1, ease: "power2.inOut" },
       );
     }, el);
 
     return () => ctx.revert();
   }, []);
 
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el || !tiles.length || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      return;
+    }
+
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        "[data-pop-tile]",
+        { scale: 0.72, opacity: 0, y: 20 },
+        {
+          scale: 1,
+          opacity: 1,
+          y: 0,
+          duration: 0.5,
+          stagger: 0.075,
+          ease: "power3.out",
+        },
+      );
+    }, el);
+
+    return () => ctx.revert();
+  }, [tiles]);
+
   return (
     <main
       ref={rootRef}
       className="relative z-10 flex min-h-dvh flex-col items-center justify-center overflow-hidden px-6 text-center"
     >
-      {/* Full-Screen Popping Song Cards Field */}
-      {!children && (
+      {/* Sequential Real Song Artwork & Titles Field */}
+      {!children && tiles.length > 0 && (
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-          {SPLASH_TILES.map((tile, idx) => (
+          {tiles.map((tile, idx) => (
             <div
-              key={tile.title}
+              key={tile.song_id}
               data-pop-tile
-              className={`absolute flex items-center gap-2.5 rounded-2xl border border-[#f5f0e8]/12 bg-[#14131a]/72 px-3.5 py-2.5 shadow-[0_14px_34px_rgba(0,0,0,0.45)] backdrop-blur-xl will-change-transform ${tile.pos} ${
-                idx >= 8 ? "hidden md:flex" : "flex"
-              }`}
+              className={`absolute flex max-w-[210px] items-center gap-2.5 rounded-2xl border border-[#f5f0e8]/14 bg-[#14131a]/78 p-2 pr-3.5 shadow-[0_14px_34px_rgba(0,0,0,0.5)] backdrop-blur-xl will-change-transform ${
+                TILE_POSITIONS[idx % TILE_POSITIONS.length]
+              } ${idx >= 8 ? "hidden md:flex" : "flex"}`}
             >
-              <span
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-bold text-[#0a0a0c]"
-                style={{ background: tile.accent }}
-              >
-                ♪
-              </span>
-              <div className="text-left">
-                <div className="font-display text-xs font-bold leading-tight text-[#f5f0e8]">
+              <img
+                src={tile.artwork_url}
+                alt=""
+                loading="eager"
+                decoding="async"
+                className="h-10 w-10 shrink-0 rounded-xl object-cover"
+              />
+              <div className="min-w-0 text-left">
+                <div className="truncate font-display text-xs font-bold leading-tight text-[#f5f0e8]">
                   {tile.title}
                 </div>
-                <div className="font-mono text-[9px] tracking-wider text-[#a19e99]">
-                  {tile.tag}
+                <div className="truncate font-mono text-[9px] tracking-wider text-[#a19e99]">
+                  {tile.artist}
                 </div>
               </div>
             </div>
@@ -259,6 +284,42 @@ export function LiquidChromePartyApp() {
   const eventSeqRef = useRef(0);
 
   const [stage, setStage] = useState<"funnel" | "building" | "review" | "playing" | "summary" | "welcome">("funnel");
+  const fromPopStateRef = useRef(false);
+  const lastHistoryStageRef = useRef<string>("funnel");
+
+  // Preserve playback, queue & player state across browser Back/Forward
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (!window.history.state?.vybeStage) {
+      window.history.replaceState({ vybeStage: "funnel" }, "", window.location.pathname + window.location.search);
+    }
+    const onPopState = (e: PopStateEvent) => {
+      const target = e.state?.vybeStage as typeof stage | undefined;
+      if (!target || target === "building") {
+        fromPopStateRef.current = true;
+        setStage("funnel");
+        return;
+      }
+      fromPopStateRef.current = true;
+      setStage(target);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (stage === "building") return;
+    if (fromPopStateRef.current) {
+      fromPopStateRef.current = false;
+      lastHistoryStageRef.current = stage;
+      return;
+    }
+    if (lastHistoryStageRef.current !== stage) {
+      lastHistoryStageRef.current = stage;
+      window.history.pushState({ vybeStage: stage }, "", window.location.pathname + window.location.search);
+    }
+  }, [stage]);
   const [shaadi, setShaadi] = useState<{ on: boolean; occasion: OccasionId | null }>({
     on: false,
     occasion: null,
@@ -399,6 +460,14 @@ export function LiquidChromePartyApp() {
             iosVariantRef.current.asked = true;
             setTimeout(() => setIosAskSongNo(count), 4000);
           }
+        } else if (ev.type === "complete") {
+          reportEvent({
+            type: "complete",
+            song_id: ev.cue.song_id,
+            video_id: ev.cue.youtube_ids[0] ?? null,
+            at_sec: ev.at,
+            to_sec: ev.duration,
+          });
         } else if (ev.type === "skip") {
           const item = [...playedLogRef.current].reverse().find((x) => x.song_id === ev.cue.song_id);
           if (item) item.skipped = true;
@@ -735,6 +804,46 @@ export function LiquidChromePartyApp() {
     [updateListeningContext],
   );
 
+  const handleAutoplayFromSeed = useCallback((seedCue: SongCue) => {
+    const exclude = [
+      ...new Set([
+        seedCue.song_id,
+        ...playedLogRef.current.map((s) => s.song_id),
+        ...getRecentlyPlayedIds(),
+      ]),
+    ].slice(-200);
+    fetch("/api/autoplay", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      cache: "no-store",
+      body: JSON.stringify({
+        seedSong: seedCue,
+        context: listeningContextRef.current,
+        session: sessionId(),
+        exclude,
+        skipped: getRecentlySkippedIds().slice(0, 100),
+        recentPlayed: getRecentPlayHistory(),
+        count: 14,
+      }),
+    })
+      .then((r) => r.json())
+      .then((data: { cues?: SongCue[] }) => {
+        const fresh = (data.cues ?? []).filter((c) => c.song_id !== seedCue.song_id);
+        const eng = engineRef.current;
+        if (!eng || !fresh.length) return;
+        fresh.forEach((c) => discoverSeenIdsRef.current.add(c.song_id));
+        discoverLastSeedRef.current = fresh[fresh.length - 1].song_id;
+        // Keep the user's searched pick first if it hasn't started playing yet
+        const liveId = engineState?.live ? engineState.decks[engineState.live].cue?.song_id : null;
+        if (liveId === seedCue.song_id) {
+          eng.requeue(fresh);
+        } else {
+          eng.requeue([seedCue, ...fresh]);
+        }
+      })
+      .catch(() => {});
+  }, [engineState]);
+
   const handleRetune = async (next: PartyAnswers) => {
     const played = new Set(playedLogRef.current.map((s) => s.song_id));
     const res = await fetchSet(next, [...played], moreCursorRef.current);
@@ -1055,6 +1164,7 @@ export function LiquidChromePartyApp() {
         playedIds={() => playedLogRef.current.map((s) => s.song_id)}
         listeningContext={discoverModeRef.current ? listeningContext : undefined}
         onContextChange={discoverModeRef.current ? handleContextSwitchLive : undefined}
+        onAutoplayFromSeed={handleAutoplayFromSeed}
         onAuthChange={() => void me.refresh()}
       />
     );
@@ -1111,6 +1221,20 @@ export function LiquidChromePartyApp() {
       <ChristmasFX on={activeXmas.on} kind={activeXmas.kind} calm={stage === "playing"} />
 
       {body}
+
+      {stage !== "playing" && engineState?.live && !engineState.finished && (
+        <button
+          type="button"
+          onClick={() => setStage("playing")}
+          className="chrome-panel fixed bottom-5 right-5 z-40 flex items-center gap-2 rounded-full border border-[#c4b5fd]/55 bg-[#15141d]/92 px-4 py-2.5 font-display text-xs font-bold text-[#ede9fe] shadow-[0_12px_36px_rgba(0,0,0,0.55)] backdrop-blur-xl transition hover:border-[#c4b5fd] hover:bg-[#1e1c2b]"
+        >
+          <span className="h-2 w-2 animate-pulse rounded-full bg-[#c4b5fd]" />
+          <span className="max-w-[160px] truncate">
+            {engineState.decks[engineState.live].cue?.title ?? "Back to Player"}
+          </span>
+          <span className="font-mono text-[10px] text-[#c4b5fd]">OPEN →</span>
+        </button>
+      )}
 
       {iosAskSongNo !== null && stage === "playing" && iosVariantRef.current && (
         <div

@@ -27,6 +27,7 @@ import type { LiveMusicSearchResult } from "@/lib/music/search-provider";
 
 type AdminTab =
   | "overview"
+  | "analytics"
   | "nav"
   | "modes"
   | "categories"
@@ -34,8 +35,57 @@ type AdminTab =
   | "tuning"
   | "requests"
   | "searches"
+  | "likes"
   | "playlists"
   | "users";
+
+interface AdminAnalyticsPayload {
+  summary: {
+    totalPlays: number;
+    totalCompletions: number;
+    totalSkips: number;
+    totalLikes: number;
+    completionRate: number;
+    skipRate: number;
+  };
+  mostPlayed: {
+    song_id: string;
+    title: string;
+    artist: string;
+    plays: number;
+    completions: number;
+    skips: number;
+    likes: number;
+    skipRate: number;
+    completionRate: number;
+  }[];
+  mostLiked: {
+    song_id: string;
+    title: string;
+    artist: string;
+    likes: number;
+    plays: number;
+  }[];
+  mostSkipped: {
+    song_id: string;
+    title: string;
+    artist: string;
+    skips: number;
+    plays: number;
+    skipRate: number;
+  }[];
+  artists: {
+    artist: string;
+    plays: number;
+    completions: number;
+    skips: number;
+    likes: number;
+    skipRate: number;
+    completionRate: number;
+  }[];
+  daily: { label: string; plays: number; skips: number; completions: number }[];
+  weekly: { label: string; plays: number; skips: number; completions: number }[];
+}
 
 interface AdminUserSearchItem {
   song_id: string;
@@ -105,6 +155,42 @@ export default function AdminDashboardPage() {
     roster: { id: string; name: string; role: "male" | "female" | "band"; track_count: number }[];
   } | null>(null);
   const [artistBusy, setArtistBusy] = useState(false);
+  const [adminLikes, setAdminLikes] = useState<{
+    summary: { totalLikes: number; usersWithLikes: number; uniqueSongsLiked: number };
+    users: {
+      user_id: string;
+      email: string;
+      name: string | null;
+      liked_count: number;
+      updated_at: string;
+      songs: { song_id: string; title: string; artist: string }[];
+    }[];
+    topSongs: {
+      song_id: string;
+      title: string;
+      artist: string;
+      likes_count: number;
+      liked_by: string[];
+    }[];
+  } | null>(null);
+  const [expandedLikeUser, setExpandedLikeUser] = useState<string | null>(null);
+  const [analytics, setAnalytics] = useState<AdminAnalyticsPayload | null>(null);
+  const [analyticsBusy, setAnalyticsBusy] = useState(false);
+  const [mixUrl, setMixUrl] = useState("");
+  const [mixContext, setMixContext] = useState<"riders" | "room" | "party">("riders");
+  const [mixCreatePl, setMixCreatePl] = useState(true);
+  const [mixBusy, setMixBusy] = useState(false);
+  const [mixResult, setMixResult] = useState<{
+    preview: boolean;
+    video: { ytId: string; title: string; channel: string; lengthSec: number };
+    context: string;
+    usedLlm: boolean;
+    summary: string;
+    extracted?: { title: string; artist?: string; timestamp?: string }[];
+    imported?: { song_id: string; title: string; artist: string; channel: string; status: string }[];
+    skipped?: { title: string; reason: string }[];
+    createdPlaylist?: { slug: string; title: string } | null;
+  } | null>(null);
   const [songs, setSongs] = useState<SongCue[]>([]);
   const [allSongs, setAllSongs] = useState<SongCue[]>([]);
   const [songQuery, setSongQuery] = useState("");
@@ -525,6 +611,63 @@ export default function AdminDashboardPage() {
     }
   }, []);
 
+  const loadAdminLikes = useCallback(async () => {
+    const res = await fetch("/api/admin/likes", { cache: "no-store" });
+    if (res.ok) {
+      const data = (await res.json()) as typeof adminLikes;
+      if (data) setAdminLikes(data);
+    }
+  }, []);
+
+  const loadAnalytics = useCallback(async () => {
+    setAnalyticsBusy(true);
+    try {
+      const res = await fetch("/api/admin/analytics", { cache: "no-store" });
+      if (res.ok) {
+        const data = (await res.json()) as AdminAnalyticsPayload;
+        setAnalytics(data);
+      }
+    } finally {
+      setAnalyticsBusy(false);
+    }
+  }, []);
+
+  const runMixAnalyzer = async (importTracks: boolean) => {
+    if (!mixUrl.trim() || mixBusy) return;
+    setMixBusy(true);
+    try {
+      const res = await fetch("/api/admin/playlists/analyze-mix", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          url: mixUrl.trim(),
+          context: mixContext,
+          importTracks,
+          createPlaylist: mixCreatePl,
+          maxTracks: 18,
+        }),
+      });
+      const data = (await res.json()) as typeof mixResult & { error?: string };
+      if (!res.ok) {
+        notify(data?.error || "Failed to analyze YouTube mix");
+      } else {
+        setMixResult(data);
+        if (importTracks) {
+          notify(
+            `Imported ${data?.imported?.length ?? 0} verified official songs for ${mixContext}!`,
+          );
+          void Promise.all([loadOverview(), loadSongs(), loadAllSongs(), loadPlaylists()]);
+        } else {
+          notify(`Extracted ${data?.extracted?.length ?? 0} tracks from mix`);
+        }
+      }
+    } catch {
+      notify("Couldn't analyze YouTube mix right now");
+    } finally {
+      setMixBusy(false);
+    }
+  };
+
   useEffect(() => {
     void loadOverview().then((ok) => {
       if (ok) {
@@ -539,12 +682,14 @@ export default function AdminDashboardPage() {
           loadTuning(),
           loadRequests(),
           loadUserSearches(),
+          loadAdminLikes(),
+          loadAnalytics(),
           loadPlaylists(),
           loadUsers(),
         ]);
       }
     });
-  }, [loadOverview, loadNavItems, loadSyncState, loadDailyArtists, loadPartyModes, loadCategories, loadSongs, loadAllSongs, loadTuning, loadRequests, loadUserSearches, loadPlaylists, loadUsers]);
+  }, [loadOverview, loadNavItems, loadSyncState, loadDailyArtists, loadPartyModes, loadCategories, loadSongs, loadAllSongs, loadTuning, loadRequests, loadUserSearches, loadAdminLikes, loadAnalytics, loadPlaylists, loadUsers]);
 
   useEffect(() => {
     if (authState === "ready") void loadSongs();
@@ -572,6 +717,8 @@ export default function AdminDashboardPage() {
         loadTuning(),
         loadRequests(),
         loadPlaylists(),
+        loadAnalytics(),
+        loadAdminLikes(),
         loadUsers(),
       ]);
     } catch (err) {
@@ -1437,6 +1584,7 @@ export default function AdminDashboardPage() {
           {(
             [
               { id: "overview", label: "Overview" },
+              { id: "analytics", label: "Analytics" },
               { id: "nav", label: `Nav (${navItems.filter((n) => n.is_active).length}/${navItems.length})` },
               { id: "modes", label: `Modes (${partyModes.length})` },
               { id: "categories", label: `Categories (${categoryOptions.length})` },
@@ -1445,6 +1593,7 @@ export default function AdminDashboardPage() {
               { id: "tuning", label: `Hook Tuning (${consensus.length})` },
               { id: "requests", label: `Requests (${stats?.pendingRequests ?? 0})` },
               { id: "searches", label: `User Searches (${userSearches.length})` },
+              { id: "likes", label: `Liked Songs (${adminLikes?.summary.totalLikes ?? 0})` },
               { id: "playlists", label: `Playlists (${playlists.length})` },
             ] as const
           ).map((t) => (
@@ -3028,9 +3177,498 @@ export default function AdminDashboardPage() {
           </div>
         )}
 
+        {/* TAB: USERS LIKED SONGS */}
+        {tab === "likes" && (
+          <div className="mt-7 space-y-6">
+            <div className="grid gap-4 sm:grid-cols-3">
+              <KpiCard
+                label="Total Liked Saves"
+                value={adminLikes?.summary.totalLikes ?? 0}
+                hint="Across all registered listeners"
+              />
+              <KpiCard
+                label="Users With Likes"
+                value={adminLikes?.summary.usersWithLikes ?? 0}
+                hint="Active taste profiles"
+              />
+              <KpiCard
+                label="Unique Songs Liked"
+                value={adminLikes?.summary.uniqueSongsLiked ?? 0}
+                hint="Saved to VYBE Liked Songs"
+              />
+            </div>
+
+            <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
+              <div className="chrome-panel rounded-3xl p-6">
+                <h2 className="font-display text-xl font-bold text-[#f5f0e8]">
+                  Most Liked Songs
+                </h2>
+                <p className="mt-1 text-xs text-[#a19e99]">
+                  Tracks saved most frequently by VYBE listeners.
+                </p>
+                {!adminLikes?.topSongs.length ? (
+                  <p className="mt-5 text-sm text-[#7c7873]">No liked songs recorded yet.</p>
+                ) : (
+                  <ol className="mt-4 divide-y divide-white/[0.08]">
+                    {adminLikes.topSongs.slice(0, 25).map((song, idx) => (
+                      <li key={song.song_id} className="flex items-center justify-between gap-3 py-2.5">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span className="w-6 font-mono text-xs text-[#7c7873]">
+                            {String(idx + 1).padStart(2, "0")}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="truncate font-display text-sm font-bold text-[#f5f0e8]">
+                              {song.title}
+                            </div>
+                            <div className="truncate text-xs text-[#a19e99]">
+                              {song.artist} · {song.liked_by.slice(0, 2).join(", ")}
+                            </div>
+                          </div>
+                        </div>
+                        <span className="shrink-0 rounded-full border border-rose-400/40 bg-rose-500/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-rose-200">
+                          ♥ {song.likes_count}
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </div>
+
+              <div className="chrome-panel rounded-3xl p-6">
+                <h2 className="font-display text-xl font-bold text-[#f5f0e8]">
+                  Liked Songs By User
+                </h2>
+                <p className="mt-1 text-xs text-[#a19e99]">
+                  Expand any user to inspect their saved Liked Songs library.
+                </p>
+                {!adminLikes?.users.length ? (
+                  <p className="mt-5 text-sm text-[#7c7873]">No users have liked songs yet.</p>
+                ) : (
+                  <div className="mt-4 space-y-3">
+                    {adminLikes.users.map((u) => {
+                      const open = expandedLikeUser === u.user_id;
+                      return (
+                        <div
+                          key={u.user_id}
+                          className="rounded-2xl border border-white/10 bg-black/35 p-4"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setExpandedLikeUser(open ? null : u.user_id)}
+                            className="flex w-full items-center justify-between gap-3 text-left"
+                          >
+                            <div className="min-w-0">
+                              <div className="truncate font-display text-base font-bold text-[#f5f0e8]">
+                                {u.name || u.email}
+                              </div>
+                              <div className="truncate font-mono text-[11px] text-[#a19e99]">
+                                {u.email} · Updated {relativeTime(u.updated_at)}
+                              </div>
+                            </div>
+                            <span className="shrink-0 rounded-full border border-[#c4b5fd]/40 bg-[#c4b5fd]/15 px-3 py-1 font-mono text-[11px] text-[#ede9fe]">
+                              ♥ {u.liked_count} {open ? "▲" : "▼"}
+                            </span>
+                          </button>
+
+                          {open && (
+                            <ol className="mt-3 max-h-72 space-y-1 overflow-y-auto border-t border-white/10 pt-3 lc-scroll">
+                              {u.songs.map((s, idx) => (
+                                <li
+                                  key={`${s.song_id}-${idx}`}
+                                  className="flex items-center justify-between gap-3 rounded-xl px-2.5 py-1.5 text-xs hover:bg-white/[0.04]"
+                                >
+                                  <span className="truncate text-[#f5f0e8]">
+                                    <span className="mr-2 font-mono text-[#7c7873]">
+                                      {idx + 1}.
+                                    </span>
+                                    {s.title}
+                                  </span>
+                                  <span className="shrink-0 truncate text-[#a19e99]">
+                                    {s.artist}
+                                  </span>
+                                </li>
+                              ))}
+                            </ol>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB: REAL ANALYTICS */}
+        {tab === "analytics" && (
+          <div className="mt-7 space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-2xl font-bold text-[#f5f0e8]">
+                  Real Listening Analytics (Last 30 Days)
+                </h2>
+                <p className="mt-0.5 text-xs text-[#a19e99]">
+                  Live data from Supabase playback events &amp; saved liked sets. Songs with skip rate &ge;45% automatically drop in recommendation priority for 7 days.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadAnalytics()}
+                disabled={analyticsBusy}
+                className="rounded-full border border-[#c4b5fd]/40 bg-[#c4b5fd]/15 px-4 py-2 font-mono text-xs text-[#ede9fe] transition hover:bg-[#c4b5fd]/25 disabled:opacity-50"
+              >
+                {analyticsBusy ? "Refreshing…" : "Refresh Analytics"}
+              </button>
+            </div>
+
+            {!analytics ? (
+              <div className="chrome-panel rounded-3xl p-8 text-center text-sm text-[#a19e99]">
+                {analyticsBusy ? "Loading live analytics from Supabase…" : "No analytics loaded yet."}
+              </div>
+            ) : (
+              <>
+                {/* 6 KPI Summary Cards */}
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
+                  <KpiCard label="Total Plays" value={analytics.summary.totalPlays} hint="30d plays" />
+                  <KpiCard label="Completions" value={analytics.summary.totalCompletions} hint="Finished naturally" />
+                  <KpiCard label="Total Skips" value={analytics.summary.totalSkips} hint="30d skips" />
+                  <KpiCard label="Total Likes" value={analytics.summary.totalLikes} hint="Saved likes" />
+                  <KpiCard label="Completion Rate" value={`${analytics.summary.completionRate}%`} hint="Completions / plays" />
+                  <KpiCard label="Skip Rate" value={`${analytics.summary.skipRate}%`} hint="Skips / attempts" />
+                </div>
+
+                {/* Daily (7d) & Weekly (4w) Bar Charts */}
+                <div className="grid gap-6 lg:grid-cols-2">
+                  <div className="chrome-panel rounded-3xl p-6">
+                    <h3 className="font-display text-lg font-bold text-[#f5f0e8]">Daily Stats (Last 7 Days)</h3>
+                    <div className="mt-5 flex h-44 items-end gap-2.5">
+                      {analytics.daily.map((d) => {
+                        const maxV = Math.max(1, ...analytics.daily.map((x) => Math.max(x.plays, x.skips)));
+                        const playH = Math.round((d.plays / maxV) * 100);
+                        const skipH = Math.round((d.skips / maxV) * 100);
+                        return (
+                          <div key={d.label} className="flex flex-1 flex-col items-center gap-1.5">
+                            <div className="flex h-32 w-full items-end justify-center gap-1">
+                              <div
+                                title={`${d.plays} plays`}
+                                className="w-2.5 rounded-t-full bg-[#c4b5fd] transition-all"
+                                style={{ height: `${Math.max(d.plays ? 6 : 2, playH)}%` }}
+                              />
+                              <div
+                                title={`${d.skips} skips`}
+                                className="w-2.5 rounded-t-full bg-rose-400/75 transition-all"
+                                style={{ height: `${Math.max(d.skips ? 6 : 2, skipH)}%` }}
+                              />
+                            </div>
+                            <span className="font-mono text-[10px] text-[#a19e99]">{d.label}</span>
+                            <span className="font-mono text-[9px] text-[#7c7873]">{d.plays}/{d.skips}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div className="mt-3 flex gap-4 font-mono text-[10px] text-[#a19e99]">
+                      <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#c4b5fd]" /> Plays</span>
+                      <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-rose-400/75" /> Skips</span>
+                    </div>
+                  </div>
+
+                  <div className="chrome-panel rounded-3xl p-6">
+                    <h3 className="font-display text-lg font-bold text-[#f5f0e8]">Weekly Stats (Last 4 Weeks)</h3>
+                    <div className="mt-5 flex h-44 items-end gap-4">
+                      {analytics.weekly.map((w) => {
+                        const maxV = Math.max(1, ...analytics.weekly.map((x) => Math.max(x.plays, x.skips)));
+                        const playH = Math.round((w.plays / maxV) * 100);
+                        const skipH = Math.round((w.skips / maxV) * 100);
+                        const compH = Math.round((w.completions / maxV) * 100);
+                        return (
+                          <div key={w.label} className="flex flex-1 flex-col items-center gap-1.5">
+                            <div className="flex h-32 w-full items-end justify-center gap-1.5">
+                              <div
+                                title={`${w.plays} plays`}
+                                className="w-4 rounded-t-full bg-[#c4b5fd] transition-all"
+                                style={{ height: `${Math.max(w.plays ? 6 : 2, playH)}%` }}
+                              />
+                              <div
+                                title={`${w.completions} completions`}
+                                className="w-4 rounded-t-full bg-emerald-400/80 transition-all"
+                                style={{ height: `${Math.max(w.completions ? 6 : 2, compH)}%` }}
+                              />
+                              <div
+                                title={`${w.skips} skips`}
+                                className="w-4 rounded-t-full bg-rose-400/75 transition-all"
+                                style={{ height: `${Math.max(w.skips ? 6 : 2, skipH)}%` }}
+                              />
+                            </div>
+                            <span className="font-mono text-[10px] text-[#a19e99]">{w.label}</span>
+                            <span className="font-mono text-[9px] text-[#7c7873]">
+                              {w.plays}p · {w.completions}c · {w.skips}s
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div className="mt-3 flex gap-4 font-mono text-[10px] text-[#a19e99]">
+                      <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#c4b5fd]" /> Plays</span>
+                      <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-emerald-400/80" /> Completed</span>
+                      <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-rose-400/75" /> Skips</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Most Played & Most Liked */}
+                <div className="grid gap-6 lg:grid-cols-2">
+                  <div className="chrome-panel rounded-3xl p-6">
+                    <h3 className="font-display text-lg font-bold text-[#f5f0e8]">Most Played Songs</h3>
+                    {analytics.mostPlayed.length === 0 ? (
+                      <p className="mt-4 text-xs text-[#7c7873]">No play events recorded yet.</p>
+                    ) : (
+                      <div className="mt-4 overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead className="border-b border-white/10 font-mono text-[10px] uppercase tracking-wider text-[#7c7873]">
+                            <tr>
+                              <th className="py-2 pr-3">Song</th>
+                              <th className="py-2 pr-2 text-right">Plays</th>
+                              <th className="py-2 pr-2 text-right">Comp%</th>
+                              <th className="py-2 text-right">Skip%</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-white/[0.06]">
+                            {analytics.mostPlayed.map((s) => (
+                              <tr key={s.song_id}>
+                                <td className="py-2 pr-3">
+                                  <div className="font-medium text-[#f5f0e8]">{s.title}</div>
+                                  <div className="text-[11px] text-[#7c7873]">{s.artist}</div>
+                                </td>
+                                <td className="py-2 pr-2 text-right font-mono text-[#c4b5fd]">{s.plays}</td>
+                                <td className="py-2 pr-2 text-right font-mono text-emerald-300">{s.completionRate}%</td>
+                                <td className="py-2 text-right font-mono text-rose-300">{s.skipRate}%</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="chrome-panel rounded-3xl p-6">
+                    <h3 className="font-display text-lg font-bold text-[#f5f0e8]">Most Liked Songs</h3>
+                    {analytics.mostLiked.length === 0 ? (
+                      <p className="mt-4 text-xs text-[#7c7873]">No liked songs saved yet.</p>
+                    ) : (
+                      <ul className="mt-4 divide-y divide-white/[0.06] text-xs">
+                        {analytics.mostLiked.map((s) => (
+                          <li key={s.song_id} className="flex items-center justify-between gap-3 py-2.5">
+                            <div className="min-w-0">
+                              <div className="truncate font-medium text-[#f5f0e8]">{s.title}</div>
+                              <div className="truncate text-[11px] text-[#7c7873]">{s.artist}</div>
+                            </div>
+                            <span className="shrink-0 rounded-full border border-[#c4b5fd]/30 bg-[#c4b5fd]/15 px-2.5 py-0.5 font-mono text-[11px] text-[#ede9fe]">
+                              ♥ {s.likes}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+
+                {/* Most Skipped & Artist Analytics */}
+                <div className="grid gap-6 lg:grid-cols-2">
+                  <div className="chrome-panel rounded-3xl p-6">
+                    <h3 className="font-display text-lg font-bold text-[#f5f0e8]">Most Skipped Songs</h3>
+                    <p className="mt-0.5 text-[11px] text-[#a19e99]">
+                      Tracks flagged &ldquo;Lower Priority&rdquo; (&ge;45% skip rate) are automatically down-ranked for 7 days.
+                    </p>
+                    {analytics.mostSkipped.length === 0 ? (
+                      <p className="mt-4 text-xs text-[#7c7873]">No skip events recorded yet.</p>
+                    ) : (
+                      <div className="mt-4 overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead className="border-b border-white/10 font-mono text-[10px] uppercase tracking-wider text-[#7c7873]">
+                            <tr>
+                              <th className="py-2 pr-3">Song</th>
+                              <th className="py-2 pr-2 text-right">Skips</th>
+                              <th className="py-2 pr-2 text-right">Rate</th>
+                              <th className="py-2 text-right">Priority</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-white/[0.06]">
+                            {analytics.mostSkipped.map((s) => (
+                              <tr key={s.song_id}>
+                                <td className="py-2 pr-3">
+                                  <div className="font-medium text-[#f5f0e8]">{s.title}</div>
+                                  <div className="text-[11px] text-[#7c7873]">{s.artist}</div>
+                                </td>
+                                <td className="py-2 pr-2 text-right font-mono text-rose-300">{s.skips}</td>
+                                <td className="py-2 pr-2 text-right font-mono text-[#d6d0c7]">{s.skipRate}%</td>
+                                <td className="py-2 text-right">
+                                  {s.skipRate >= 45 ? (
+                                    <span className="rounded-full border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 font-mono text-[10px] text-amber-200">
+                                      Lower Priority
+                                    </span>
+                                  ) : (
+                                    <span className="font-mono text-[10px] text-[#7c7873]">Normal</span>
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="chrome-panel rounded-3xl p-6">
+                    <h3 className="font-display text-lg font-bold text-[#f5f0e8]">Artist Analytics</h3>
+                    {analytics.artists.length === 0 ? (
+                      <p className="mt-4 text-xs text-[#7c7873]">No artist statistics yet.</p>
+                    ) : (
+                      <div className="mt-4 overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead className="border-b border-white/10 font-mono text-[10px] uppercase tracking-wider text-[#7c7873]">
+                            <tr>
+                              <th className="py-2 pr-3">Artist</th>
+                              <th className="py-2 pr-2 text-right">Plays</th>
+                              <th className="py-2 pr-2 text-right">Likes</th>
+                              <th className="py-2 pr-2 text-right">Skips</th>
+                              <th className="py-2 text-right">Comp%</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-white/[0.06]">
+                            {analytics.artists.map((a) => (
+                              <tr key={a.artist}>
+                                <td className="py-2 pr-3 font-medium text-[#f5f0e8]">{a.artist}</td>
+                                <td className="py-2 pr-2 text-right font-mono text-[#c4b5fd]">{a.plays}</td>
+                                <td className="py-2 pr-2 text-right font-mono text-pink-300">{a.likes}</td>
+                                <td className="py-2 pr-2 text-right font-mono text-rose-300">{a.skips}</td>
+                                <td className="py-2 text-right font-mono text-emerald-300">{a.completionRate}%</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
         {/* TAB 7: SMART PLAYLISTS */}
         {tab === "playlists" && (
           <div className="mt-7 space-y-6">
+            {/* AI YouTube Merge / Album Analyzer */}
+            <div className="chrome-panel space-y-4 rounded-3xl border border-[#c4b5fd]/35 p-6">
+              <div>
+                <span className="rounded-full border border-[#c4b5fd]/40 bg-[#c4b5fd]/15 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[#ede9fe]">
+                  ✦ AI Mix &amp; Album Analyzer
+                </span>
+                <h2 className="mt-2 font-display text-xl font-bold text-[#f5f0e8]">
+                  Analyze YouTube Merge / Album Link
+                </h2>
+                <p className="mt-0.5 text-xs text-[#a19e99]">
+                  Paste any YouTube compilation or album link (e.g. Zee Music Road Trip Album). AI
+                  extracts every song, finds its verified official single-track upload, removes
+                  (OG)/unofficial versions, and trains the selected VYBE AI mode.
+                </p>
+              </div>
+
+              <div className="flex flex-col gap-2.5 sm:flex-row">
+                <input
+                  value={mixUrl}
+                  onChange={(e) => setMixUrl(e.target.value)}
+                  placeholder="https://youtu.be/nO2um5nQmAA"
+                  className="flex-1 rounded-full border border-white/15 bg-black/50 px-5 py-2.5 font-mono text-xs text-white placeholder:text-[#7c7873] focus:border-[#c4b5fd] focus:outline-none"
+                />
+                <select
+                  value={mixContext}
+                  onChange={(e) => setMixContext(e.target.value as "riders" | "room" | "party")}
+                  className="rounded-full border border-white/15 bg-[#121116] px-4 py-2.5 text-xs text-white focus:border-[#c4b5fd] focus:outline-none"
+                >
+                  <option value="riders">🏍 Train: Riders</option>
+                  <option value="room">🛏 Train: Chilling in Room</option>
+                  <option value="party">🎉 Train: Party</option>
+                </select>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="flex items-center gap-2 text-xs text-[#d6d0c7]">
+                  <input
+                    type="checkbox"
+                    checked={mixCreatePl}
+                    onChange={(e) => setMixCreatePl(e.target.checked)}
+                    className="h-4 w-4 accent-[#c4b5fd]"
+                  />
+                  Also save extracted single tracks as a curated playlist
+                </label>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={mixBusy || !mixUrl.trim()}
+                    onClick={() => void runMixAnalyzer(false)}
+                    className="rounded-full border border-[#c4b5fd]/45 px-5 py-2 font-display text-xs font-bold uppercase tracking-wider text-[#ede9fe] transition hover:bg-[#c4b5fd]/15 disabled:opacity-40"
+                  >
+                    {mixBusy ? "Analyzing…" : "Preview Tracklist"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={mixBusy || !mixUrl.trim()}
+                    onClick={() => void runMixAnalyzer(true)}
+                    className="chrome-cta-primary rounded-full px-5 py-2 font-display text-xs font-bold uppercase tracking-wider disabled:opacity-40"
+                  >
+                    {mixBusy ? "Importing…" : "Import Official & Train AI →"}
+                  </button>
+                </div>
+              </div>
+
+              {mixResult && (
+                <div className="rounded-2xl border border-white/10 bg-black/40 p-4 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-display text-sm font-bold text-[#f5f0e8]">
+                      {mixResult.video.title}
+                    </span>
+                    <span className="font-mono text-[10px] text-[#c4b5fd]">
+                      {mixResult.video.channel} · {mixResult.usedLlm ? "LLM Assisted" : "Smart Parser"}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[#a19e99]">{mixResult.summary}</p>
+                  {mixResult.preview && mixResult.extracted && (
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      {mixResult.extracted.slice(0, 20).map((t, idx) => (
+                        <span
+                          key={idx}
+                          className="rounded-full border border-white/12 bg-white/[0.04] px-2.5 py-1 text-[11px] text-[#d6d0c7]"
+                        >
+                          {t.title}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {!mixResult.preview && mixResult.imported && (
+                    <div className="mt-3 space-y-1">
+                      <p className="font-mono text-[10px] uppercase text-emerald-300">
+                        Imported / Tagged {mixResult.imported.length} official single tracks
+                        {mixResult.skipped?.length ? ` · Skipped ${mixResult.skipped.length}` : ""}
+                        {mixResult.createdPlaylist ? ` · Saved playlist "${mixResult.createdPlaylist.title}"` : ""}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {mixResult.imported.slice(0, 14).map((t) => (
+                          <span
+                            key={t.song_id}
+                            className="rounded-full border border-emerald-400/25 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] text-emerald-200"
+                          >
+                            {t.title} · {t.channel.replace(/\s*-\s*Topic$/i, "")}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
             {/* Daily Featured Artists Control (Male, Female, Band — synced via Supabase) */}
             <div className="chrome-panel space-y-4 rounded-3xl border border-[#c4b5fd]/30 p-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -4234,7 +4872,7 @@ export default function AdminDashboardPage() {
   );
 }
 
-function KpiCard({ label, value, hint }: { label: string; value: number; hint: string }) {
+function KpiCard({ label, value, hint }: { label: string; value: number | string; hint: string }) {
   return (
     <div className="chrome-panel rounded-3xl p-5">
       <p className="font-mono text-[10px] uppercase tracking-widest text-[#a19e99]">{label}</p>
