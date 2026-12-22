@@ -109,18 +109,42 @@ interface ContextEnvelope {
   hindiWeight: number;
 }
 
+const RIDERS_TRAINED_ARTISTS = new Set([
+  "arijit singh",
+  "ankit tiwari",
+  "amit trivedi",
+  "atif aslam",
+  "mithoon",
+  "yasser desai",
+  "stebin ben",
+  "jubin nautiyal",
+  "darshan raval",
+  "arko",
+  "sachet tandon",
+  "akhil sachdeva",
+  "benny dayal",
+  "apeksha dandekar",
+  "sunidhi chauhan",
+  "priya saraiya",
+  "sachin-jigar",
+  "pritam",
+  "lucky ali",
+  "mohit chauhan",
+  "a.r. rahman",
+]);
+
 export const CONTEXT_ENVELOPES: Record<Exclude<ListeningContext, "auto">, ContextEnvelope> = {
   riders: {
     label: "Riders",
-    energyMin: 0.56,
-    energyMax: 0.94,
-    energyTarget: 0.74,
-    bpmMin: 98,
-    bpmMax: 140,
-    danceMin: 0.62,
-    preferredMoods: ["roadtrip", "pop", "hiphop", "trap", "dance", "indie"],
-    avoidMoods: ["acoustic"],
-    hindiWeight: 32,
+    energyMin: 0.36,
+    energyMax: 0.76,
+    energyTarget: 0.54,
+    bpmMin: 76,
+    bpmMax: 122,
+    danceMin: 0.44,
+    preferredMoods: ["roadtrip", "romantic", "chill", "indie", "sufi", "pop"],
+    avoidMoods: ["mass", "edm", "trap"],
+    hindiWeight: 38,
   },
   room: {
     label: "Chilling in Room",
@@ -658,7 +682,16 @@ export function sequenceDiscoverMix(
     }
     // Danceability for party / riders
     if (effCtx === "party" && p.danceability < env.danceMin) s -= 24;
-    if (effCtx === "riders" && p.danceability >= env.danceMin) s += 10;
+    if (effCtx === "riders") {
+      // Trained from user's YouTube riding references (Zee Music Road Trip, Galliyan, Peekaboo/Coke Studio)
+      const tagsLow = (song.tags ?? []).map((t) => t.toLowerCase());
+      if (tagsLow.includes("user-trained-riders")) s += 32;
+      else if (tagsLow.includes("riders") || tagsLow.includes("roadtrip")) s += 20;
+      if (tagsLow.includes("coke-studio")) s += 14;
+      if (song.subtype === "dance" && p.energy >= 0.78) s -= 28; // Avoid loud club/party cuts on rides
+      const artistMatches = splitArtists(song.artist).some((a) => RIDERS_TRAINED_ARTISTS.has(a));
+      if (artistMatches) s += 18;
+    }
 
     // Preferred vs avoided mood clusters
     if (env.preferredMoods.includes(p.mood)) s += 20;

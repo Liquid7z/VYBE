@@ -29,9 +29,9 @@ const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 // Official YouTube Hindi-first discovery fallback queries by listening context
 const CONTEXT_OFFICIAL_YT_QUERIES: Record<Exclude<ListeningContext, "auto">, string[]> = {
   riders: [
-    "hindi roadtrip songs T-Series official",
-    "hindi highway drive songs YRF Sony Music India",
-    "latest hindi punjabi anthem T-Series official",
+    "hindi road trip melodic romantic songs Zee Music Company official",
+    "bollywood highway drive soulful songs T-Series Sony Music India",
+    "coke studio hindi soulful travel songs official",
   ],
   room: [
     "hindi acoustic chill romantic T-Series official",
