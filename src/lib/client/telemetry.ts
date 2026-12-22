@@ -331,10 +331,27 @@ export function keepAwake(): () => void {
 }
 
 export function warnBeforeUnload(): () => void {
-  const handler = (e: BeforeUnloadEvent) => {
-    e.preventDefault();
-    e.returnValue = "";
-  };
-  window.addEventListener("beforeunload", handler);
-  return () => window.removeEventListener("beforeunload", handler);
+  // Intentionally allow clean browser refresh without a "Leave site?" prompt.
+  return () => {};
+}
+
+const LAST_DISCOVER_BATCH_KEY = "lc.lastDiscoverBatch";
+
+export function recordLastDiscoverBatch(ids: string[]): void {
+  try {
+    const clean = [...new Set(ids.filter(Boolean))].slice(0, 60);
+    localStorage.setItem(LAST_DISCOVER_BATCH_KEY, JSON.stringify(clean));
+  } catch {
+    // ignore
+  }
+}
+
+export function getLastDiscoverBatchIds(): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LAST_DISCOVER_BATCH_KEY) ?? "[]") as unknown;
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((x): x is string => typeof x === "string" && x.length > 0).slice(0, 60);
+  } catch {
+    return [];
+  }
 }

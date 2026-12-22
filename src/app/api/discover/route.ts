@@ -45,6 +45,7 @@ interface DiscoverRequestPayload {
   vibe?: string;
   session?: string | null;
   seedId?: string | null;
+  nonce?: number;
   exclude?: string[];
   skipped?: string[];
   recentPlayed?: { id: string; at: number }[];
@@ -61,36 +62,52 @@ function normTitle(s: string): string {
 
 async function readServerPlayHistory(sessionId: string | null | undefined): Promise<{
   cooldownMap: Map<string, CooldownEntry>;
+  globalPlayCounts: Map<string, number>;
   lastUnskippedSongId: string | null;
   serverSkippedIds: string[];
 }> {
   const cooldownMap = new Map<string, CooldownEntry>();
+  const globalPlayCounts = new Map<string, number>();
   const serverSkippedIds: string[] = [];
   let lastUnskippedSongId: string | null = null;
 
-  if (!sessionId || sessionId === "anon" || !isSupabaseConfigured()) {
-    return { cooldownMap, lastUnskippedSongId, serverSkippedIds };
+  if (!isSupabaseConfigured()) {
+    return { cooldownMap, globalPlayCounts, lastUnskippedSongId, serverSkippedIds };
   }
 
   try {
     const sb = createSupabaseAdminClient();
-    if (!sb) return { cooldownMap, lastUnskippedSongId, serverSkippedIds };
+    if (!sb) return { cooldownMap, globalPlayCounts, lastUnskippedSongId, serverSkippedIds };
 
     const cutoffIso = new Date(Date.now() - SEVEN_DAYS_MS).toISOString();
-    const { data, error } = await sb
-      .from("playback_events")
-      .select("song_id,type,created_at")
-      .eq("session_id", sessionId)
-      .gte("created_at", cutoffIso)
-      .in("type", ["play", "live", "skip", "playfull", "end"])
-      .order("created_at", { ascending: false })
-      .limit(250);
 
-    if (error || !data?.length) {
-      return { cooldownMap, lastUnskippedSongId, serverSkippedIds };
+    const [globalRes, sessionRes] = await Promise.all([
+      sb
+        .from("playback_events")
+        .select("song_id,type")
+        .gte("created_at", cutoffIso)
+        .in("type", ["play", "live", "playfull", "end", "played"])
+        .order("created_at", { ascending: false })
+        .limit(1000),
+      sessionId && sessionId !== "anon"
+        ? sb
+            .from("playback_events")
+            .select("song_id,type,created_at")
+            .eq("session_id", sessionId)
+            .gte("created_at", cutoffIso)
+            .in("type", ["play", "live", "skip", "playfull", "end"])
+            .order("created_at", { ascending: false })
+            .limit(300)
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+
+    for (const row of globalRes.data ?? []) {
+      const sid = row.song_id as string | null;
+      if (!sid || sid.includes("|")) continue;
+      globalPlayCounts.set(sid, (globalPlayCounts.get(sid) ?? 0) + 1);
     }
 
-    for (const row of data) {
+    for (const row of sessionRes.data ?? []) {
       const sid = row.song_id as string | null;
       if (!sid || sid.includes("|")) continue;
       const at = Date.parse(row.created_at as string);
@@ -114,7 +131,7 @@ async function readServerPlayHistory(sessionId: string | null | undefined): Prom
     // non-fatal; client history still applies
   }
 
-  return { cooldownMap, lastUnskippedSongId, serverSkippedIds };
+  return { cooldownMap, globalPlayCounts, lastUnskippedSongId, serverSkippedIds };
 }
 
 async function handleDiscover(payload: DiscoverRequestPayload) {
@@ -246,6 +263,8 @@ async function handleDiscover(payload: DiscoverRequestPayload) {
     seedSong,
     cooldownMap,
     artistCooldownMap,
+    globalPlayCounts: serverHistory.globalPlayCounts,
+    refreshSeed: payload.nonce ?? (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0,
     skipPenaltyFn: (song) => scoreSkipPenalty(song, skipProfile),
     excludeIds,
     excludeTitles,

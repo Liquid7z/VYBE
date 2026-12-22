@@ -401,11 +401,37 @@ export interface SequenceMixOptions {
   seedSong?: SongCue | null;
   cooldownMap: Map<string, CooldownEntry>;
   artistCooldownMap: Map<string, number>;
+  globalPlayCounts?: Map<string, number>;
+  refreshSeed?: number;
   skipPenaltyFn: (song: SongCue) => number;
   excludeIds: Set<string>;
   excludeTitles: Set<string>;
   excludeYtIds: Set<string>;
   shortFilteredCount?: number;
+}
+
+function makeRng(seed: number): () => number {
+  let s = (seed >>> 0) || (Date.now() >>> 0) || 1337;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+function pickWeightedTopK(scoredIndices: { idx: number; score: number }[], k: number, rng: () => number): number {
+  if (!scoredIndices.length) return 0;
+  scoredIndices.sort((a, b) => b.score - a.score);
+  const top = scoredIndices.slice(0, Math.max(1, Math.min(k, scoredIndices.length)));
+  if (top.length === 1) return top[0].idx;
+  const minScore = top[top.length - 1].score;
+  const weights = top.map((x) => Math.max(0.15, (x.score - minScore) + 4));
+  const total = weights.reduce((a, b) => a + b, 0);
+  let r = rng() * total;
+  for (let i = 0; i < top.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return top[i].idx;
+  }
+  return top[0].idx;
 }
 
 export function sequenceDiscoverMix(
@@ -418,12 +444,20 @@ export function sequenceDiscoverMix(
     seedSong,
     cooldownMap,
     artistCooldownMap,
+    globalPlayCounts,
+    refreshSeed,
     skipPenaltyFn,
     excludeIds,
     excludeTitles,
     excludeYtIds,
     shortFilteredCount = 0,
   } = options;
+
+  const rng = makeRng(
+    refreshSeed !== undefined
+      ? refreshSeed
+      : (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0,
+  );
 
   const now = Date.now();
   const HARD_COOLDOWN_MS = 24 * 60 * 60 * 1000; // 24h
@@ -498,20 +532,29 @@ export function sequenceDiscoverMix(
     ? buildTrackAudioProfile(seedSong, storedMetadata[seedSong.song_id])
     : null;
 
-  // Step 1: Select the best anchor track (closest to user's last unskipped song, or top fresh trending track)
+  // Step 1: Select a fresh anchor track (weighted top-K so every refresh shuffles cleanly!)
   const remaining = [...pool];
-  let anchorIdx = 0;
-  let bestAnchorScore = -Infinity;
+  const anchorScores: { idx: number; score: number }[] = [];
 
   for (let i = 0; i < remaining.length; i++) {
     const cand = remaining[i];
     const p = cand.profile;
     const skipPen = skipPenaltyFn(cand.song);
     const cdPen = cand.cooldownTier === 3 ? 60 : cand.cooldownTier === 2 ? 32 : cand.cooldownTier === 1 ? 14 : 0;
+    const userPlayPen = Math.min(50, (cooldownMap.get(cand.song.song_id)?.playCount ?? 0) * 16);
+    const globalPlayPen = Math.min(42, (globalPlayCounts?.get(cand.song.song_id) ?? 0) * 4.5);
     const trendBonus = p.chartRank ? Math.max(4, 24 - p.chartRank * 0.7) : 0;
-    const freshBonus = cand.cooldownTier === 0 ? 12 : 0;
+    const freshBonus = cand.cooldownTier === 0 ? 18 : 0;
 
-    let score = (p.popularity / 100) * 26 + trendBonus + freshBonus - skipPen * 0.6 - cdPen;
+    let score =
+      (p.popularity / 100) * 24 +
+      trendBonus +
+      freshBonus -
+      skipPen * 0.6 -
+      cdPen -
+      userPlayPen -
+      globalPlayPen +
+      rng() * 14;
     if (seedProfile) {
       const mSim = moodSimilarity(seedProfile.mood, p.mood);
       const gSim = genreSimilarity(seedProfile.genreCluster, p.genreCluster);
@@ -522,17 +565,14 @@ export function sequenceDiscoverMix(
         splitArtists(seedSong.artist).some((a) => splitArtists(cand.song.artist).includes(a))
           ? 24
           : 0;
-      score += mSim * 34 + gSim * 22 + bSim * 18 + eSim * 22 - sameArtistPen;
+      score += mSim * 30 + gSim * 20 + bSim * 16 + eSim * 20 - sameArtistPen;
     } else if (p.mood === "pop" || p.mood === "roadtrip" || p.mood === "dance" || p.mood === "chill") {
-      // Smooth opener moods when starting fresh
       score += 8;
     }
 
-    if (score > bestAnchorScore) {
-      bestAnchorScore = score;
-      anchorIdx = i;
-    }
+    anchorScores.push({ idx: i, score });
   }
+  const anchorIdx = pickWeightedTopK(anchorScores, 10, rng);
 
   const picked: { song: SongCue; profile: TrackAudioProfile }[] = [];
   const usedArtistsOrder: string[][] = [];
@@ -564,8 +604,7 @@ export function sequenceDiscoverMix(
     const prevArtists = usedArtistsOrder[usedArtistsOrder.length - 1] ?? [];
     const recentArtists = new Set(usedArtistsOrder.slice(-4).flat());
 
-    let bestIdx = 0;
-    let bestScore = -Infinity;
+    const stepScores: { idx: number; score: number }[] = [];
 
     for (let i = 0; i < remaining.length; i++) {
       const cand = remaining[i];
@@ -609,8 +648,10 @@ export function sequenceDiscoverMix(
           ? 11
           : 0;
 
-      // Freshness, popularity & skip avoidance
+      // Freshness, popularity, global history penalty & skip avoidance
       const cdPen = cand.cooldownTier === 3 ? 65 : cand.cooldownTier === 2 ? 34 : cand.cooldownTier === 1 ? 14 : 0;
+      const userPlayPen = Math.min(55, (cooldownMap.get(cand.song.song_id)?.playCount ?? 0) * 18);
+      const globalPlayPen = Math.min(44, (globalPlayCounts?.get(cand.song.song_id) ?? 0) * 4.5);
       const trendBonus = p.chartRank ? Math.max(2, 14 - p.chartRank * 0.45) : 0;
       const skipPen = skipPenaltyFn(cand.song) * 0.7;
 
@@ -631,14 +672,15 @@ export function sequenceDiscoverMix(
         whiplashPen -
         artistPen -
         cdPen -
-        skipPen;
+        userPlayPen -
+        globalPlayPen -
+        skipPen +
+        rng() * 11;
 
-      if (score > bestScore) {
-        bestScore = score;
-        bestIdx = i;
-      }
+      stepScores.push({ idx: i, score });
     }
 
+    const bestIdx = pickWeightedTopK(stepScores, 4, rng);
     const chosen = takeItem(bestIdx);
     bpmSteps += Math.abs(chosen.profile.bpm - prev.profile.bpm);
     energySteps += Math.abs(chosen.profile.energy - prev.profile.energy);

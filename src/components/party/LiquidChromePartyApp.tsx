@@ -27,6 +27,7 @@ import {
 import { PlayerEngine, type EngineEvent, type EngineState } from "@/lib/client/player-engine";
 import {
   captureSource,
+  getLastDiscoverBatchIds,
   getLastPlayedSongId,
   getRecentPlayHistory,
   getRecentlyPlayedIds,
@@ -35,11 +36,11 @@ import {
   keepAwake,
   logJump,
   logSkip,
+  recordLastDiscoverBatch,
   recordRecentlyPlayed,
   reportEvent,
   reportIosVote,
   sessionId,
-  warnBeforeUnload,
 } from "@/lib/client/telemetry";
 import { expandLanguages, expandSubtypes, LANGUAGES, occasionOf, xmasOf } from "@/lib/domain/catalog-meta";
 import type { CategoryRecord, CrowdSize, NavItemRecord, OccasionId, PartyAnswers, PartyModeRecord, SavedSongEntry, SetBuildResponse, SongCue, TimeVibe, XmasKindId } from "@/lib/domain/types";
@@ -588,7 +589,7 @@ export function LiquidChromePartyApp() {
       moreCursorRef.current = buildResult?.more ?? null;
       moreBackoffRef.current = 0;
       setStage("playing");
-      cleanupPlaybackRef.current.push(keepAwake(), warnBeforeUnload());
+      cleanupPlaybackRef.current.push(keepAwake());
 
       if (answers) {
         reportEvent({
@@ -606,7 +607,8 @@ export function LiquidChromePartyApp() {
     setStage("building");
     discoverModeRef.current = true;
     discoverSeenIdsRef.current.clear();
-    const recent = getRecentlyPlayedIds().slice(0, 150);
+    const lastBatch = getLastDiscoverBatchIds();
+    const recent = [...new Set([...getRecentlyPlayedIds(), ...lastBatch])].slice(0, 180);
     const skipped = getRecentlySkippedIds().slice(0, 100);
     const seedId = getLastPlayedSongId();
     recent.forEach((id) => discoverSeenIdsRef.current.add(id));
@@ -617,6 +619,7 @@ export function LiquidChromePartyApp() {
       body: JSON.stringify({
         count: 20,
         fresh: true,
+        nonce: Date.now() ^ Math.floor(Math.random() * 0x7fffffff),
         session: sessionId(),
         seedId,
         exclude: recent,
@@ -638,6 +641,7 @@ export function LiquidChromePartyApp() {
             return;
           }
           cues.forEach((c) => discoverSeenIdsRef.current.add(c.song_id));
+          recordLastDiscoverBatch(cues.map((c) => c.song_id));
           discoverLastSeedRef.current = cues[cues.length - 1].song_id;
           const flowText = data.mix_meta?.mood_flow?.slice(0, 4).join(" → ");
           const bpmText =
