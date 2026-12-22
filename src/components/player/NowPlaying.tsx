@@ -255,12 +255,21 @@ export function NowPlaying({
     return () => clearInterval(t);
   }, [engine]);
 
-  // Sweep visual beam on every crossfade
+  // Subtle liquid-chrome shimmer sheen on every song change / crossfade
   const prevFade = useRef(false);
+  const prevSongIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (state.crossfading && !prevFade.current) setSweepKey((k) => k + 1);
     prevFade.current = state.crossfading;
   }, [state.crossfading]);
+  useEffect(() => {
+    const id = liveCue?.song_id ?? null;
+    if (!id) return;
+    if (prevSongIdRef.current && prevSongIdRef.current !== id) {
+      setSweepKey((k) => k + 1);
+    }
+    prevSongIdRef.current = id;
+  }, [liveCue?.song_id]);
 
   // Hint bubbles & live AI agent narration
   const trackNumRef = useRef(0);

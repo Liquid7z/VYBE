@@ -527,19 +527,40 @@ function pickWeightedTopK(
   return top[0].idx;
 }
 
+const MOOD_PRETTY: Record<MoodCluster, string> = {
+  chill: "Chill",
+  acoustic: "Acoustic",
+  sufi: "Sufi",
+  romantic: "Romantic",
+  indie: "Indie",
+  pop: "Pop",
+  roadtrip: "Road Trip",
+  dance: "Dance",
+  party: "Party",
+  hiphop: "Hip-Hop",
+  trap: "Trap",
+  edm: "EDM",
+  mass: "Mass",
+};
+
 function describeOfficialNote(
+  song: SongCue,
   curr: TrackAudioProfile,
   context: Exclude<ListeningContext, "auto">,
+  explicitContext: boolean,
   isExplore: boolean,
 ): string {
-  const ctxLabel = CONTEXT_ENVELOPES[context].label;
   const ch = curr.officialChannel
     ? curr.officialChannel.replace(/\s*-\s*Topic$/i, "").slice(0, 22)
     : curr.featureSource === "spotify"
       ? "Spotify"
       : "Official";
-  const tag = isExplore ? "Fresh Pick" : ctxLabel;
-  return `${ch} · ${tag} · ${curr.bpm} BPM`;
+  const fitsContext = matchesContextStrict(song, curr, context);
+  const label =
+    explicitContext && fitsContext
+      ? CONTEXT_ENVELOPES[context].label
+      : MOOD_PRETTY[curr.mood] ?? (isExplore ? "Fresh Pick" : CONTEXT_ENVELOPES[context].label);
+  return `${ch} · ${label} · ${curr.bpm} BPM`;
 }
 
 export interface SequenceMixOptions {
@@ -571,42 +592,38 @@ export function matchesContextStrict(
   ctx: Exclude<ListeningContext, "auto">,
 ): boolean {
   const tagsLow = (song.tags ?? []).map((t) => t.toLowerCase());
-  const explicitTag = `ctx:${ctx}`;
-  if (tagsLow.includes(explicitTag)) return true;
-  if (ctx === "riders" && (tagsLow.includes("user-trained-riders") || tagsLow.includes("roadtrip"))) {
-    return true;
-  }
-
-  // If the song is explicitly tagged ONLY for another context, exclude it
-  const taggedOthers = (["riders", "room", "party"] as const).filter(
-    (c) => c !== ctx && tagsLow.includes(`ctx:${c}`),
-  );
-  if (taggedOthers.length > 0) return false;
-
   const env = CONTEXT_ENVELOPES[ctx];
-  if (env.avoidMoods.includes(profile.mood)) return false;
+
+  // ALWAYS enforce real music type, BPM, and energy bounds — never let a 130 BPM party song
+  // sneak into "Chilling in Room" even if it carries a context tag!
+  if (ctx === "room") {
+    if (["party", "dance", "edm", "trap", "mass"].includes(profile.mood)) return false;
+    if (["dance", "party"].includes((song.subtype ?? "").toLowerCase())) return false;
+    if (profile.energy > 0.62) return false;
+    if (profile.bpm > 114) return false;
+    if (tagsLow.includes("ctx:room")) return true;
+    return ["chill", "acoustic", "sufi", "romantic", "indie"].includes(profile.mood);
+  }
 
   if (ctx === "riders") {
-    return (
-      ["roadtrip", "indie", "romantic", "pop", "chill"].includes(profile.mood) &&
-      profile.energy >= 0.34 &&
-      profile.energy <= 0.80 &&
-      song.era !== "classic"
-    );
+    if (["mass", "edm", "trap"].includes(profile.mood)) return false;
+    if (song.era === "classic") return false;
+    if (profile.energy < 0.32 || profile.energy > 0.80) return false;
+    if (profile.bpm < 70 || profile.bpm > 128) return false;
+    if (tagsLow.includes("ctx:riders") || tagsLow.includes("user-trained-riders") || tagsLow.includes("roadtrip")) {
+      return true;
+    }
+    return ["roadtrip", "indie", "romantic", "pop", "chill"].includes(profile.mood);
   }
-  if (ctx === "room") {
-    return (
-      ["chill", "acoustic", "sufi", "romantic", "indie"].includes(profile.mood) &&
-      profile.energy <= 0.62 &&
-      song.subtype !== "dance" &&
-      song.subtype !== "party"
-    );
-  }
+
   // party
+  if (["acoustic", "sufi", "chill"].includes(profile.mood)) return false;
+  if (profile.energy < 0.66 || profile.bpm < 104) return false;
+  if (tagsLow.includes("ctx:party")) return true;
+  if (env.avoidMoods.includes(profile.mood)) return false;
   return (
     ["party", "dance", "edm", "hiphop", "mass", "trap"].includes(profile.mood) &&
-    profile.energy >= 0.68 &&
-    profile.danceability >= 0.68
+    profile.danceability >= 0.66
   );
 }
 
@@ -720,8 +737,14 @@ export function sequenceDiscoverMix(
     }
   } else if (explicitContext) {
     const strictMatches = rawPool.filter((item) => item.strictContextMatch);
-    if (strictMatches.length >= Math.min(limit, 8)) {
+    if (strictMatches.length >= Math.min(limit, 6)) {
       pool = strictMatches;
+    }
+  } else {
+    // Even in "auto" time-aware mode, prevent extreme BPM/energy mismatches (e.g. 130 BPM in Room)
+    const cleanMatches = rawPool.filter((item) => item.strictContextMatch);
+    if (cleanMatches.length >= Math.min(limit, 10)) {
+      pool = cleanMatches;
     }
   }
 
@@ -1020,7 +1043,7 @@ export function sequenceDiscoverMix(
       entry_sec: 0,
       exit_sec: null,
       play_full: true,
-      dj_note: describeOfficialNote(p, effCtx, entry.isExplore),
+      dj_note: describeOfficialNote(entry.song, p, effCtx, Boolean(explicitContext), entry.isExplore),
       audio_profile: {
         bpm: p.bpm,
         energy: p.energy,
