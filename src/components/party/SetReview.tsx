@@ -324,7 +324,7 @@ export function SetReview({ result, ready, onApprove, onBack, onHome }: SetRevie
               Audio-Only Decks Ready
             </div>
             <div className="text-xs font-medium text-[#f5f0e8]">
-              {cues.length} tracks staged · Equal-power crossfade
+              {cues.length} official single tracks · Zero overlap
             </div>
           </div>
 

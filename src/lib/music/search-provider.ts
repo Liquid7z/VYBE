@@ -1,5 +1,8 @@
 import { deterministicHeat } from "@/lib/domain/catalog-meta";
-import { isUnofficialTrackVersion } from "@/lib/domain/track-filter";
+import {
+  isOfficialYouTubeChannel,
+  isUnofficialTrackVersion,
+} from "@/lib/domain/track-filter";
 import type { SongCue } from "@/lib/domain/types";
 
 export type PlatformSource =
@@ -250,9 +253,16 @@ async function resolveExternalLink(rawUrl: string): Promise<{
   return null;
 }
 
-export async function searchYouTubeLive(query: string, limit = 8): Promise<LiveMusicSearchResult[]> {
+export async function searchYouTubeLive(
+  query: string,
+  limit = 8,
+  opts?: { officialOnly?: boolean },
+): Promise<LiveMusicSearchResult[]> {
   try {
-    const q = encodeURIComponent(`${query} official audio`);
+    const officialOnly = opts?.officialOnly !== false;
+    const q = encodeURIComponent(
+      officialOnly ? `${query} official` : `${query} official audio`,
+    );
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
     const res = await fetch(`https://www.youtube.com/results?search_query=${q}`, {
@@ -345,12 +355,14 @@ export async function searchYouTubeLive(query: string, limit = 8): Promise<LiveM
         seenIds.add(vr.videoId);
 
         const rawTitle = (vr.title?.runs?.map((r) => r.text).join("") ?? query).trim();
-        const owner = (vr.ownerText?.runs?.map((r) => r.text).join("") ?? "Artist").replace(
-          /\s*-\s*Topic$/i,
-          "",
-        );
-        // Restrict slowed, reverb, sped-up, nightcore, 8D, bass-boosted, status clips, etc.
-        if (isUnofficialTrackVersion(rawTitle, owner)) continue;
+        const ownerRaw = (vr.ownerText?.runs?.map((r) => r.text).join("") ?? "").trim();
+        const owner = ownerRaw.replace(/\s*-\s*Topic$/i, "");
+        // Restrict slowed, reverb, sped-up, nightcore, 8D, bass-boosted, status clips, mashups, etc.
+        if (isUnofficialTrackVersion(rawTitle, ownerRaw)) continue;
+        // Strictly verify official YouTube channel / label / Topic / artist channel when officialOnly is on
+        if (officialOnly && !isOfficialYouTubeChannel(ownerRaw, `${rawTitle} ${query}`)) {
+          continue;
+        }
         const dur = parseDurationText(vr.lengthText?.simpleText);
         if (dur < 60) continue;
         let title = rawTitle
@@ -393,7 +405,7 @@ export async function searchYouTubeLive(query: string, limit = 8): Promise<LiveM
           external: true,
           verified_embed: true,
           platform: "youtube",
-          platform_label: "YouTube",
+          platform_label: ownerRaw || "YouTube Official",
           platform_url: `https://www.youtube.com/watch?v=${vr.videoId}`,
         });
         if (out.length >= limit) break;

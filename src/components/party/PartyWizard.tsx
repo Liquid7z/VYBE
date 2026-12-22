@@ -34,6 +34,8 @@ import type {
   XmasKindId,
 } from "@/lib/domain/types";
 
+import type { ListeningContext } from "@/lib/music/audio-profile";
+
 interface PartyWizardProps {
   counts: Record<string, number>;
   categories?: CategoryRecord[];
@@ -44,7 +46,9 @@ interface PartyWizardProps {
   me: { loaded: boolean; enabled: boolean; user: UserProfile | null };
   onDone: (answers: PartyAnswers) => void;
   onAiGenerated: (payload: { answers: PartyAnswers; cues: SongCue[]; arc_summary: string }) => void;
-  onDiscover?: () => void;
+  onDiscover?: (ctx?: ListeningContext) => void;
+  listeningContext?: ListeningContext;
+  onContextChange?: (ctx: ListeningContext) => void;
   onHome: () => void;
   onShaadi: (on: boolean, occasion: OccasionId | null) => void;
   onChristmas: (on: boolean, kind: XmasKindId | null) => void;
@@ -61,6 +65,8 @@ export function PartyWizard({
   onDone,
   onAiGenerated,
   onDiscover,
+  listeningContext = "auto",
+  onContextChange,
   onHome,
   onShaadi,
   onChristmas,
@@ -336,7 +342,7 @@ export function PartyWizard({
                 <button
                   key={item.id}
                   type="button"
-                  onClick={onDiscover}
+                  onClick={() => onDiscover()}
                   className="rounded-full border border-[#f5f0e8]/18 bg-[#f5f0e8]/[0.08] px-3.5 py-1.5 text-xs font-semibold text-[#f5f0e8] transition hover:border-[#c4b5fd]/55 hover:bg-[#c4b5fd]/18"
                 >
                   {item.icon ? `${item.icon} ` : ""}
@@ -540,7 +546,7 @@ export function PartyWizard({
                   <button
                     type="button"
                     data-stagger
-                    onClick={onDiscover}
+                    onClick={() => onDiscover()}
                     className="group flex h-11 items-center gap-2.5 rounded-full border border-[#f5f0e8]/14 bg-[#17161e]/85 pl-2.5 pr-5 text-sm font-medium text-[#f5f0e8] shadow-[0_8px_24px_rgba(0,0,0,0.38)] backdrop-blur-xl transition duration-200 hover:-translate-y-0.5 hover:border-[#c4b5fd]/55 hover:bg-[#201e2b] active:scale-[0.98]"
                   >
                     <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#c4b5fd]/16 text-base leading-none text-[#c4b5fd] transition group-hover:bg-[#c4b5fd]/28">
@@ -684,6 +690,41 @@ export function PartyWizard({
                   </div>
                 ) : null}
               </form>
+            )}
+
+            {/* Compact Context Focus Selector (Riders / Chilling in Room / Party) */}
+            {!shaadiOn && discoverEnabled && onDiscover && (
+              <div className="mx-auto -mt-5 mb-7 flex flex-wrap items-center justify-center gap-2">
+                <span className="mr-1 font-mono text-[10px] uppercase tracking-wider text-[#7c7873]">
+                  Mode:
+                </span>
+                {(
+                  [
+                    { id: "riders", label: "🏍 Riders" },
+                    { id: "room", label: "🛏 Chilling in Room" },
+                    { id: "party", label: "🎉 Party" },
+                  ] as const
+                ).map((ctx) => {
+                  const active = listeningContext === ctx.id;
+                  return (
+                    <button
+                      key={ctx.id}
+                      type="button"
+                      onClick={() => {
+                        onContextChange?.(ctx.id);
+                        onDiscover(ctx.id);
+                      }}
+                      className={`rounded-full border px-3.5 py-1 text-xs font-medium transition ${
+                        active
+                          ? "border-[#c4b5fd] bg-[#c4b5fd]/22 text-[#ede9fe]"
+                          : "border-[#f5f0e8]/12 bg-black/30 text-[#a19e99] hover:border-[#c4b5fd]/50 hover:text-white"
+                      }`}
+                    >
+                      {ctx.label}
+                    </button>
+                  );
+                })}
+              </div>
             )}
 
             {/* Choose your sound section header */}

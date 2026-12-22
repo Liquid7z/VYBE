@@ -1,14 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db/repository";
 import { computeSkipProfile, scoreSkipPenalty, splitArtists } from "@/lib/db/party-engine";
-import { isOfficialPlayableTrack } from "@/lib/domain/track-filter";
 import {
-  buildTrackAudioProfile,
+  isOfficialPlayableTrack,
+  isOfficialYouTubeChannel,
+} from "@/lib/domain/track-filter";
+import {
+  resolveEffectiveContext,
   sequenceDiscoverMix,
   type CooldownEntry,
-  type MoodCluster,
+  type ListeningContext,
 } from "@/lib/music/audio-profile";
-import { searchLiveMusic } from "@/lib/music/search-provider";
+import { searchYouTubeLive } from "@/lib/music/search-provider";
 import {
   isSpotifyApiConfigured,
   readTrackAudioProfiles,
@@ -16,33 +19,37 @@ import {
   triggerBackgroundTrendingSyncIfStale,
 } from "@/lib/music/trending-sync";
 import { createSupabaseAdminClient, isSupabaseConfigured } from "@/lib/supabase/server";
-import type { SongCue } from "@/lib/domain/types";
+import type { SmartPlaylist, SongCue } from "@/lib/domain/types";
 
 export const dynamic = "force-dynamic";
 
 const MIN_DISCOVER_DURATION_SEC = 60;
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
-const MOOD_LIVE_QUERIES: Record<MoodCluster, string> = {
-  chill: "hindi english chill acoustic official audio",
-  acoustic: "indian unplugged acoustic ballad official audio",
-  sufi: "sufi soulful hindi songs official audio",
-  romantic: "romantic bollywood love songs official audio",
-  indie: "indian indie pop hits official audio",
-  roadtrip: "bollywood punjabi roadtrip songs official audio",
-  pop: "trending pop hits official audio",
-  dance: "bollywood punjabi dance hits official audio",
-  party: "trending party songs official audio",
-  hiphop: "desi hip hop rap official audio",
-  trap: "punjabi trap drill songs official audio",
-  edm: "trending electronic dance house official audio",
-  mass: "tamil telugu mass dance hits official audio",
+// Official YouTube Hindi-first discovery fallback queries by listening context
+const CONTEXT_OFFICIAL_YT_QUERIES: Record<Exclude<ListeningContext, "auto">, string[]> = {
+  riders: [
+    "hindi roadtrip songs T-Series official",
+    "hindi highway drive songs YRF Sony Music India",
+    "latest hindi punjabi anthem T-Series official",
+  ],
+  room: [
+    "hindi acoustic chill romantic T-Series official",
+    "hindi sufi soulful songs Sony Music India YRF",
+    "arijit singh chill official T-Series Zee Music",
+  ],
+  party: [
+    "hindi party dance songs T-Series YRF official",
+    "bollywood club bangers Sony Music India Zee Music",
+    "latest hindi dance hits Tips Official T-Series",
+  ],
 };
 
 interface DiscoverRequestPayload {
   count?: number;
   fresh?: boolean;
   vibe?: string;
+  context?: ListeningContext;
   session?: string | null;
   seedId?: string | null;
   nonce?: number;
@@ -60,31 +67,84 @@ function normTitle(s: string): string {
     .trim();
 }
 
+/**
+ * Builds Spotify-style collaborative co-occurrence matrix from real Supabase
+ * curated playlists (co-membership) + real sequential listening sessions.
+ */
+function buildCoOccurrenceMap(
+  playlists: SmartPlaylist[],
+  sessionSequences: string[][],
+): Map<string, Map<string, number>> {
+  const map = new Map<string, Map<string, number>>();
+  const bump = (a: string, b: string, weight: number) => {
+    if (!a || !b || a === b) return;
+    let inner = map.get(a);
+    if (!inner) {
+      inner = new Map();
+      map.set(a, inner);
+    }
+    inner.set(b, (inner.get(b) ?? 0) + weight);
+  };
+
+  for (const pl of playlists) {
+    const ids = pl.pinned_song_ids ?? [];
+    for (let i = 0; i < ids.length; i++) {
+      for (let j = i + 1; j < ids.length; j++) {
+        bump(ids[i], ids[j], 1);
+        bump(ids[j], ids[i], 1);
+      }
+    }
+  }
+
+  for (const seq of sessionSequences) {
+    for (let i = 0; i < seq.length - 1; i++) {
+      bump(seq[i], seq[i + 1], 2.2);
+      if (i + 2 < seq.length) bump(seq[i], seq[i + 2], 1.1);
+    }
+  }
+  return map;
+}
+
 async function readServerPlayHistory(sessionId: string | null | undefined): Promise<{
   cooldownMap: Map<string, CooldownEntry>;
   globalPlayCounts: Map<string, number>;
-  lastUnskippedSongId: string | null;
+  sessionSequences: string[][];
+  lastUnskippedSongIds: string[];
   serverSkippedIds: string[];
 }> {
   const cooldownMap = new Map<string, CooldownEntry>();
   const globalPlayCounts = new Map<string, number>();
+  const sessionSequences: string[][] = [];
   const serverSkippedIds: string[] = [];
-  let lastUnskippedSongId: string | null = null;
+  const lastUnskippedSongIds: string[] = [];
 
   if (!isSupabaseConfigured()) {
-    return { cooldownMap, globalPlayCounts, lastUnskippedSongId, serverSkippedIds };
+    return {
+      cooldownMap,
+      globalPlayCounts,
+      sessionSequences,
+      lastUnskippedSongIds,
+      serverSkippedIds,
+    };
   }
 
   try {
     const sb = createSupabaseAdminClient();
-    if (!sb) return { cooldownMap, globalPlayCounts, lastUnskippedSongId, serverSkippedIds };
+    if (!sb) {
+      return {
+        cooldownMap,
+        globalPlayCounts,
+        sessionSequences,
+        lastUnskippedSongIds,
+        serverSkippedIds,
+      };
+    }
 
     const cutoffIso = new Date(Date.now() - SEVEN_DAYS_MS).toISOString();
-
     const [globalRes, sessionRes] = await Promise.all([
       sb
         .from("playback_events")
-        .select("song_id,type")
+        .select("session_id,song_id,type,created_at")
         .gte("created_at", cutoffIso)
         .in("type", ["play", "live", "playfull", "end", "played"])
         .order("created_at", { ascending: false })
@@ -101,10 +161,20 @@ async function readServerPlayHistory(sessionId: string | null | undefined): Prom
         : Promise.resolve({ data: [], error: null }),
     ]);
 
+    const bySession = new Map<string, string[]>();
     for (const row of globalRes.data ?? []) {
       const sid = row.song_id as string | null;
+      const sess = row.session_id as string | null;
       if (!sid || sid.includes("|")) continue;
       globalPlayCounts.set(sid, (globalPlayCounts.get(sid) ?? 0) + 1);
+      if (sess) {
+        const list = bySession.get(sess) ?? [];
+        if (list[list.length - 1] !== sid) list.push(sid);
+        bySession.set(sess, list);
+      }
+    }
+    for (const seq of bySession.values()) {
+      if (seq.length >= 2) sessionSequences.push(seq.reverse().slice(-30));
     }
 
     for (const row of sessionRes.data ?? []) {
@@ -115,8 +185,8 @@ async function readServerPlayHistory(sessionId: string | null | undefined): Prom
 
       if (row.type === "skip") {
         serverSkippedIds.push(sid);
-      } else if (!lastUnskippedSongId) {
-        lastUnskippedSongId = sid;
+      } else if (lastUnskippedSongIds.length < 5 && !lastUnskippedSongIds.includes(sid)) {
+        lastUnskippedSongIds.push(sid);
       }
 
       const prev = cooldownMap.get(sid);
@@ -128,18 +198,24 @@ async function readServerPlayHistory(sessionId: string | null | undefined): Prom
       }
     }
   } catch {
-    // non-fatal; client history still applies
+    // non-fatal
   }
 
-  return { cooldownMap, globalPlayCounts, lastUnskippedSongId, serverSkippedIds };
+  return {
+    cooldownMap,
+    globalPlayCounts,
+    sessionSequences,
+    lastUnskippedSongIds,
+    serverSkippedIds,
+  };
 }
 
 async function handleDiscover(payload: DiscoverRequestPayload) {
-  // Fire-and-forget rate-limited trending sync (at most once per 6h)
   triggerBackgroundTrendingSyncIfStale();
 
   const limit = Math.max(6, Math.min(40, Number.isFinite(payload.count) ? Number(payload.count) : 18));
   const vibe = (payload.vibe ?? "").trim();
+  const effectiveContext = resolveEffectiveContext(payload.context);
 
   const [db, storedMetadata, syncState, serverHistory] = await Promise.all([
     getDb(),
@@ -148,18 +224,31 @@ async function handleDiscover(payload: DiscoverRequestPayload) {
     readServerPlayHistory(payload.session),
   ]);
 
-  const allSongs = await db.listSongs({ includeInactive: false });
+  const [allSongs, playlists] = await Promise.all([
+    db.listSongs({ includeInactive: false }),
+    db.listSmartPlaylists(false),
+  ]);
   const songsById = new Map(allSongs.map((s) => [s.song_id, s]));
 
-  // Strictly remove tracks shorter than 60s and unofficial versions from Discover (DB records stay intact)
+  // Strict gates: >= 60s, no unofficial title/version, AND verified official channel (if audited)
   let shortFilteredCount = 0;
+  let unofficialFilteredCount = 0;
   const officialFullSongs = allSongs.filter((s) => {
     const dur = Number(s.duration_sec) || 0;
     if (dur < MIN_DISCOVER_DURATION_SEC) {
       shortFilteredCount += 1;
       return false;
     }
-    return isOfficialPlayableTrack(s, MIN_DISCOVER_DURATION_SEC);
+    const meta = storedMetadata[s.song_id];
+    if (meta && meta.official_verified === false) {
+      unofficialFilteredCount += 1;
+      return false;
+    }
+    if (!isOfficialPlayableTrack(s, MIN_DISCOVER_DURATION_SEC)) {
+      unofficialFilteredCount += 1;
+      return false;
+    }
+    return true;
   });
 
   // Merge client 7-day history + server Supabase playback_events cooldowns
@@ -177,7 +266,7 @@ async function handleDiscover(payload: DiscoverRequestPayload) {
     }
   }
 
-  // Compute recent artist cooldowns from songs played in the last 24h
+  // Recent artist cooldowns (last 24h)
   const artistCooldownMap = new Map<string, number>();
   const twentyFourAgo = now - 24 * 60 * 60 * 1000;
   for (const cd of cooldownMap.values()) {
@@ -190,7 +279,6 @@ async function handleDiscover(payload: DiscoverRequestPayload) {
     }
   }
 
-  // Merge skipped IDs from client + server
   const skippedIds = [
     ...new Set([...(payload.skipped ?? []), ...serverHistory.serverSkippedIds]),
   ].slice(0, 120);
@@ -204,11 +292,13 @@ async function handleDiscover(payload: DiscoverRequestPayload) {
     allSongs.filter((s) => excludeIds.has(s.song_id)).flatMap((s) => s.youtube_ids ?? []),
   );
 
-  // Pick seed track for smooth continuous mood/energy continuation
-  const seedId = payload.seedId || serverHistory.lastUnskippedSongId || null;
+  // CoSeRNN-style short-term session songs (last 3–5 unskipped tracks)
+  const recentSessionSongs = serverHistory.lastUnskippedSongIds
+    .map((id) => songsById.get(id))
+    .filter((s): s is SongCue => Boolean(s));
+  const seedId = payload.seedId || serverHistory.lastUnskippedSongIds[0] || null;
   const seedSong = seedId ? songsById.get(seedId) ?? null : null;
 
-  // Build candidate pool (optional vibe filter gently narrows to matching query when provided)
   let candidates: SongCue[] = officialFullSongs;
   if (vibe.length >= 2) {
     const vLower = vibe.toLowerCase();
@@ -220,23 +310,24 @@ async function handleDiscover(payload: DiscoverRequestPayload) {
     if (matched.length >= 6) candidates = matched;
   }
 
-  // If the unplayed catalog pool is getting low, fetch mood-matched official >=60s live tracks first
+  // Fallback to verified official YouTube channels (T-Series, YRF, Sony Music India, Zee Music)
+  // when unplayed catalog pool is getting low
   const unplayedCount = candidates.filter(
     (s) => !excludeIds.has(s.song_id) && !cooldownMap.has(s.song_id),
   ).length;
   const liveAdditions: SongCue[] = [];
 
   if (unplayedCount < limit + 4) {
-    const anchorMood = seedSong
-      ? buildTrackAudioProfile(seedSong, storedMetadata[seedSong.song_id]).mood
-      : "pop";
-    const query = vibe.length >= 2 ? `${vibe} official audio` : MOOD_LIVE_QUERIES[anchorMood];
-    const live = await searchLiveMusic(query, 12);
+    const queries = CONTEXT_OFFICIAL_YT_QUERIES[effectiveContext];
+    const query =
+      vibe.length >= 2
+        ? `${vibe} T-Series YRF Sony Music official`
+        : queries[Math.floor(Math.random() * queries.length)];
+    const live = await searchYouTubeLive(query, 10, { officialOnly: true });
     for (const item of live) {
-      if (!isOfficialPlayableTrack(item, MIN_DISCOVER_DURATION_SEC)) {
-        if ((Number(item.duration_sec) || 0) < MIN_DISCOVER_DURATION_SEC) {
-          shortFilteredCount += 1;
-        }
+      if (!isOfficialPlayableTrack(item, MIN_DISCOVER_DURATION_SEC)) continue;
+      if (!isOfficialYouTubeChannel(item.platform_label ?? "", `${item.title} ${item.artist}`)) {
+        unofficialFilteredCount += 1;
         continue;
       }
       const nt = normTitle(item.title);
@@ -256,11 +347,15 @@ async function handleDiscover(payload: DiscoverRequestPayload) {
     }
   }
 
+  const coOccurrenceMap = buildCoOccurrenceMap(playlists, serverHistory.sessionSequences);
   const combinedCandidates = [...candidates, ...liveAdditions];
   const { cues, diagnostics } = sequenceDiscoverMix(combinedCandidates, {
     limit,
+    context: effectiveContext,
     storedMetadata,
     seedSong,
+    recentSessionSongs,
+    coOccurrenceMap,
     cooldownMap,
     artistCooldownMap,
     globalPlayCounts: serverHistory.globalPlayCounts,
@@ -270,6 +365,7 @@ async function handleDiscover(payload: DiscoverRequestPayload) {
     excludeTitles,
     excludeYtIds,
     shortFilteredCount,
+    unofficialFilteredCount,
   });
 
   return NextResponse.json(
@@ -277,13 +373,14 @@ async function handleDiscover(payload: DiscoverRequestPayload) {
       cues,
       remaining_catalog: Math.max(0, unplayedCount - cues.length),
       unlimited: true,
+      playback_mode: "single_official",
       mix_meta: {
         ...diagnostics,
         trending_last_synced: syncState.last_synced_at,
         trending_sources: syncState.sources,
-        trending_imported_total: syncState.imported_count,
         spotify_connected: isSpotifyApiConfigured(),
         min_duration_sec: MIN_DISCOVER_DURATION_SEC,
+        official_only: true,
       },
     },
     { headers: { "Cache-Control": "no-store, max-age=0" } },
@@ -300,6 +397,7 @@ export async function GET(req: NextRequest) {
       count: countParam,
       fresh: req.nextUrl.searchParams.get("fresh") === "1",
       vibe: req.nextUrl.searchParams.get("vibe") ?? "",
+      context: (req.nextUrl.searchParams.get("context") as ListeningContext) ?? "auto",
       session: req.nextUrl.searchParams.get("session"),
       seedId: req.nextUrl.searchParams.get("seed"),
       exclude: excludeParam.split(",").map((x) => x.trim()).filter(Boolean),

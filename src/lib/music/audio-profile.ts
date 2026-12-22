@@ -1,10 +1,13 @@
+import { isHindiMajorLabel } from "@/lib/domain/track-filter";
 import type { SongCue } from "@/lib/domain/types";
+
+export type ListeningContext = "auto" | "riders" | "room" | "party";
 
 export type MoodCluster =
   | "chill"
   | "acoustic"
-  | "romantic"
   | "sufi"
+  | "romantic"
   | "indie"
   | "pop"
   | "roadtrip"
@@ -34,9 +37,11 @@ export interface StoredTrackMetadata {
   popularity?: number | null; // 0..100
   chart_rank?: number | null;
   trending_source?: string | null;
+  official_channel?: string | null;
+  official_verified?: boolean | null;
   release_date?: string | null;
   explicit?: boolean | null;
-  feature_source?: "spotify" | "deezer" | "apple" | "inferred";
+  feature_source?: "spotify" | "youtube" | "deezer" | "apple" | "inferred";
   updated_at?: string;
 }
 
@@ -51,7 +56,9 @@ export interface TrackAudioProfile {
   popularity: number; // 0..100
   chartRank: number | null;
   trendingSource: string | null;
-  featureSource: "spotify" | "deezer" | "apple" | "inferred";
+  officialChannel: string | null;
+  officialVerified: boolean;
+  featureSource: "spotify" | "youtube" | "deezer" | "apple" | "inferred";
 }
 
 export interface CooldownEntry {
@@ -61,12 +68,16 @@ export interface CooldownEntry {
 }
 
 export interface MixDiagnostics {
+  context: Exclude<ListeningContext, "auto">;
+  context_label: string;
   anchor_mood: MoodCluster | null;
   anchor_song: string | null;
+  hindi_ratio: number;
   avg_bpm_step: number;
   avg_energy_step: number;
   cooldown_filtered: number;
   short_filtered: number;
+  unofficial_filtered: number;
   mood_flow: string[];
   genre_flow: string[];
 }
@@ -80,29 +91,88 @@ export interface SequencedCue extends SongCue {
     mood: MoodCluster;
     genre: GenreCluster;
     popularity: number;
+    official_channel?: string | null;
     source: string;
   };
 }
 
-const MOOD_LIST: MoodCluster[] = [
-  "chill",
-  "acoustic",
-  "sufi",
-  "romantic",
-  "indie",
-  "roadtrip",
-  "pop",
-  "dance",
-  "party",
-  "hiphop",
-  "trap",
-  "edm",
-  "mass",
-];
+interface ContextEnvelope {
+  label: string;
+  energyMin: number;
+  energyMax: number;
+  energyTarget: number;
+  bpmMin: number;
+  bpmMax: number;
+  danceMin: number;
+  preferredMoods: MoodCluster[];
+  avoidMoods: MoodCluster[];
+  hindiWeight: number;
+}
 
-// Symmetric-friendly similarity graph between moods (1 = exact, 0.72 = very smooth, 0.45 = bridgeable, 0.1 = abrupt)
+export const CONTEXT_ENVELOPES: Record<Exclude<ListeningContext, "auto">, ContextEnvelope> = {
+  riders: {
+    label: "Riders",
+    energyMin: 0.56,
+    energyMax: 0.94,
+    energyTarget: 0.74,
+    bpmMin: 98,
+    bpmMax: 140,
+    danceMin: 0.62,
+    preferredMoods: ["roadtrip", "pop", "hiphop", "trap", "dance", "indie"],
+    avoidMoods: ["acoustic"],
+    hindiWeight: 32,
+  },
+  room: {
+    label: "Chilling in Room",
+    energyMin: 0.16,
+    energyMax: 0.64,
+    energyTarget: 0.42,
+    bpmMin: 66,
+    bpmMax: 112,
+    danceMin: 0.32,
+    preferredMoods: ["chill", "acoustic", "sufi", "romantic", "indie", "roadtrip"],
+    avoidMoods: ["mass", "edm", "trap"],
+    hindiWeight: 34,
+  },
+  party: {
+    label: "Party",
+    energyMin: 0.70,
+    energyMax: 1.0,
+    energyTarget: 0.86,
+    bpmMin: 110,
+    bpmMax: 148,
+    danceMin: 0.72,
+    preferredMoods: ["party", "dance", "edm", "hiphop", "mass", "pop"],
+    avoidMoods: ["acoustic", "sufi", "chill"],
+    hindiWeight: 30,
+  },
+};
+
+export function resolveEffectiveContext(
+  requested?: ListeningContext | string | null,
+  hourIst?: number,
+): Exclude<ListeningContext, "auto"> {
+  const r = (requested ?? "").toLowerCase().trim();
+  if (r === "riders" || r === "room" || r === "party") return r;
+
+  // Time-aware default (Spotify context signal) using Asia/Kolkata hour
+  const h =
+    hourIst !== undefined
+      ? hourIst
+      : Number(
+          new Intl.DateTimeFormat("en-US", {
+            timeZone: "Asia/Kolkata",
+            hour: "numeric",
+            hour12: false,
+          }).format(new Date()),
+        );
+  if (h >= 21 || h < 5) return "room";
+  if (h >= 18 && h < 21) return "party";
+  return "riders";
+}
+
+// Mood similarity coordinates: [energyAxis, warmth/grooveAxis]
 const MOOD_COORDS: Record<MoodCluster, [number, number]> = {
-  // [energyAxis, warmth/grooveAxis]
   chill: [0.2, 0.2],
   acoustic: [0.25, 0.15],
   sufi: [0.3, 0.05],
@@ -166,8 +236,6 @@ function normalizeTitle(s: string): string {
 }
 
 export function inferMoodCluster(song: SongCue): MoodCluster {
-  // Prioritize authoritative subtype & style fields before tags/title to prevent
-  // false matches like "In Da Club" -> edm or "Indie India" -> indie.
   const sub = (song.subtype ?? "").toLowerCase();
   const sty = (song.style ?? "").toLowerCase();
   const tags = (song.tags ?? []).join(" ").toLowerCase();
@@ -187,7 +255,6 @@ export function inferMoodCluster(song: SongCue): MoodCluster {
   if (/\b(party|banger|workout|gym|beast)\b/.test(primary)) return "party";
   if (/\b(indie|alt|alternative|folk|retro|classic)\b/.test(primary)) return "indie";
 
-  // Secondary pass over tags (still avoiding ambiguous title words like "club")
   if (/\b(sufi|qawwali)\b/.test(tags)) return "sufi";
   if (/\b(lofi|lo-fi|chill|ambient|sunset)\b/.test(tags)) return "chill";
   if (/\b(acoustic|sad|heartbreak|ballad)\b/.test(tags)) return "acoustic";
@@ -224,7 +291,7 @@ export function inferGenreCluster(song: SongCue, mood: MoodCluster): GenreCluste
   if (lang === "punjabi") return "punjabi";
   if (lang === "hindi") return "bollywood";
   if (["tamil", "telugu", "kannada", "malayalam"].includes(lang)) return "south_mass";
-  if (["marathi", "haryanvi", "bhojpuri", "gujarati", "rajasthani", "bengali"].includes(lang)) {
+  if (["marathi", "haryanvi", "bhojpuri", "gujarati", "rajasthani", "bengali", "assamese"].includes(lang)) {
     return "regional_folk";
   }
   return "global_pop";
@@ -243,8 +310,6 @@ export function buildTrackAudioProfile(
       : (Math.max(1, Math.min(10, Number(song.energy) || 6)) - 0.5) / 10,
   );
 
-  // Use real BPM from Spotify/Deezer whenever stored; otherwise derive a deterministic
-  // metadata-based BPM estimate using mood, energy, era, language, and track duration pacing.
   const hasRealBpm = Boolean(stored?.bpm && stored.bpm >= 55 && stored.bpm <= 200);
   const durFactor = ((Math.min(360, Math.max(90, Number(song.duration_sec) || 210)) - 210) / 150) * -6;
   const langOffset =
@@ -264,7 +329,6 @@ export function buildTrackAudioProfile(
   );
   const bpm = hasRealBpm ? Math.round(stored!.bpm!) : Math.max(66, Math.min(176, inferredBpm));
 
-  // Danceability
   const moodDanceBase: Record<MoodCluster, number> = {
     chill: 0.44,
     acoustic: 0.42,
@@ -286,7 +350,6 @@ export function buildTrackAudioProfile(
       : moodDanceBase[mood] * 0.75 + rawEnergy * 0.25,
   );
 
-  // Valence (brightness/positivity)
   const moodValenceBase: Record<MoodCluster, number> = {
     chill: 0.42,
     acoustic: 0.34,
@@ -308,7 +371,6 @@ export function buildTrackAudioProfile(
       : moodValenceBase[mood],
   );
 
-  // Popularity: prefer real stored API popularity (Spotify 0..100 / Apple rank / Deezer rank), fallback to catalog fame
   let popularity = Math.min(100, Math.max(15, (song.fame ?? 3) * 16));
   if (stored?.popularity !== undefined && stored.popularity !== null && stored.popularity > 0) {
     popularity = Math.min(100, Math.max(1, Math.round(stored.popularity)));
@@ -325,8 +387,13 @@ export function buildTrackAudioProfile(
     popularity,
     chartRank: stored?.chart_rank ?? null,
     trendingSource: stored?.trending_source ?? null,
+    officialChannel: stored?.official_channel ?? null,
+    officialVerified: stored?.official_verified !== false,
     featureSource:
-      stored?.feature_source === "spotify" || stored?.feature_source === "deezer" || stored?.feature_source === "apple"
+      stored?.feature_source === "spotify" ||
+      stored?.feature_source === "youtube" ||
+      stored?.feature_source === "deezer" ||
+      stored?.feature_source === "apple"
         ? stored.feature_source
         : "inferred",
   };
@@ -336,8 +403,7 @@ export function moodSimilarity(a: MoodCluster, b: MoodCluster): number {
   if (a === b) return 1.0;
   const [ax, ay] = MOOD_COORDS[a];
   const [bx, by] = MOOD_COORDS[b];
-  const dist = Math.hypot(ax - bx, ay - by);
-  return clamp01(1 - dist / 1.15);
+  return clamp01(1 - Math.hypot(ax - bx, ay - by) / 1.15);
 }
 
 export function genreSimilarity(a: GenreCluster, b: GenreCluster): number {
@@ -348,66 +414,48 @@ export function genreSimilarity(a: GenreCluster, b: GenreCluster): number {
 
 export function bpmSimilarity(bpmA: number, bpmB: number): number {
   const direct = Math.abs(bpmA - bpmB);
-  // Half-time / double-time beat-match proximity (e.g. 74 BPM ↔ 148 BPM)
   const half = Math.abs(bpmA * 2 - bpmB);
   const dbl = Math.abs(bpmA - bpmB * 2);
   const effective = Math.min(direct, half + 8, dbl + 8);
   return clamp01(1 - effective / 55);
 }
 
-function phaseEnergyTarget(anchorEnergy: number, stepIndex: number, total: number): number {
-  const p = total <= 1 ? 0 : stepIndex / (total - 1);
-  // Hold steady near anchor vibe for first 3 tracks, then gently glide
-  if (stepIndex <= 2) return anchorEnergy;
-  if (anchorEnergy < 0.5) {
-    // Chill/romantic opener → gentle warm rise toward mid-high groove
-    return clamp01(anchorEnergy + Math.sin(p * Math.PI * 0.72) * 0.26);
-  }
-  if (anchorEnergy > 0.78) {
-    // High-energy opener → hold strong, slight breather curve then lift
-    return clamp01(anchorEnergy - Math.sin(p * Math.PI) * 0.14);
-  }
-  // Balanced opener → subtle wave around anchor
-  return clamp01(anchorEnergy + Math.sin(p * Math.PI) * 0.16);
+interface SessionEmbedding {
+  energy: number;
+  bpm: number;
+  danceability: number;
+  valence: number;
+  moods: MoodCluster[];
+  genres: GenreCluster[];
 }
 
-function describeTransition(
-  prev: TrackAudioProfile | null,
-  curr: TrackAudioProfile,
-  currSong: SongCue,
-  stepIdx: number,
-): string {
-  if (curr.chartRank && curr.chartRank <= 25 && curr.trendingSource) {
-    return `Trending #${curr.chartRank} · ${curr.trendingSource}`;
-  }
-  if (!prev || stepIdx === 0) {
-    const label = curr.mood.charAt(0).toUpperCase() + curr.mood.slice(1);
-    return `${label} · ${curr.bpm} BPM`;
-  }
-  const eDelta = curr.energy - prev.energy;
-  if (prev.mood !== curr.mood && moodSimilarity(prev.mood, curr.mood) >= 0.45) {
-    const fromL = prev.mood.charAt(0).toUpperCase() + prev.mood.slice(1);
-    const toL = curr.mood.charAt(0).toUpperCase() + curr.mood.slice(1);
-    return `${fromL} → ${toL} · ${curr.bpm} BPM`;
-  }
-  if (eDelta >= 0.12) return `Rising · ${curr.bpm} BPM`;
-  if (eDelta <= -0.12) return `Easing · ${curr.bpm} BPM`;
-  return `Smooth · ${curr.bpm} BPM`;
-}
-
-export interface SequenceMixOptions {
-  limit: number;
-  storedMetadata: Record<string, StoredTrackMetadata>;
-  seedSong?: SongCue | null;
-  cooldownMap: Map<string, CooldownEntry>;
-  artistCooldownMap: Map<string, number>;
-  globalPlayCounts?: Map<string, number>;
-  refreshSeed?: number;
-  skipPenaltyFn: (song: SongCue) => number;
-  excludeIds: Set<string>;
-  excludeTitles: Set<string>;
-  excludeYtIds: Set<string>;
-  shortFilteredCount?: number;
+/**
+ * CoSeRNN-style recency-weighted session embedding over the last 3–5 unskipped tracks.
+ */
+function buildSessionEmbedding(profiles: TrackAudioProfile[]): SessionEmbedding | null {
+  const window = profiles.slice(-5);
+  if (!window.length) return null;
+  let wSum = 0;
+  let eSum = 0;
+  let bSum = 0;
+  let dSum = 0;
+  let vSum = 0;
+  window.forEach((p, idx) => {
+    const w = Math.pow(1.45, idx); // More recent tracks carry stronger session signal
+    wSum += w;
+    eSum += p.energy * w;
+    bSum += p.bpm * w;
+    dSum += p.danceability * w;
+    vSum += p.valence * w;
+  });
+  return {
+    energy: eSum / wSum,
+    bpm: bSum / wSum,
+    danceability: dSum / wSum,
+    valence: vSum / wSum,
+    moods: window.map((p) => p.mood),
+    genres: window.map((p) => p.genreCluster),
+  };
 }
 
 function makeRng(seed: number): () => number {
@@ -418,13 +466,17 @@ function makeRng(seed: number): () => number {
   };
 }
 
-function pickWeightedTopK(scoredIndices: { idx: number; score: number }[], k: number, rng: () => number): number {
+function pickWeightedTopK(
+  scoredIndices: { idx: number; score: number }[],
+  k: number,
+  rng: () => number,
+): number {
   if (!scoredIndices.length) return 0;
   scoredIndices.sort((a, b) => b.score - a.score);
   const top = scoredIndices.slice(0, Math.max(1, Math.min(k, scoredIndices.length)));
   if (top.length === 1) return top[0].idx;
   const minScore = top[top.length - 1].score;
-  const weights = top.map((x) => Math.max(0.15, (x.score - minScore) + 4));
+  const weights = top.map((x) => Math.max(0.15, x.score - minScore + 4));
   const total = weights.reduce((a, b) => a + b, 0);
   let r = rng() * total;
   for (let i = 0; i < top.length; i++) {
@@ -432,6 +484,40 @@ function pickWeightedTopK(scoredIndices: { idx: number; score: number }[], k: nu
     if (r <= 0) return top[i].idx;
   }
   return top[0].idx;
+}
+
+function describeOfficialNote(
+  curr: TrackAudioProfile,
+  context: Exclude<ListeningContext, "auto">,
+  isExplore: boolean,
+): string {
+  const ctxLabel = CONTEXT_ENVELOPES[context].label;
+  const ch = curr.officialChannel
+    ? curr.officialChannel.replace(/\s*-\s*Topic$/i, "").slice(0, 22)
+    : curr.featureSource === "spotify"
+      ? "Spotify"
+      : "Official";
+  const tag = isExplore ? "Fresh Pick" : ctxLabel;
+  return `${ch} · ${tag} · ${curr.bpm} BPM`;
+}
+
+export interface SequenceMixOptions {
+  limit: number;
+  context?: ListeningContext;
+  storedMetadata: Record<string, StoredTrackMetadata>;
+  seedSong?: SongCue | null;
+  recentSessionSongs?: SongCue[];
+  coOccurrenceMap?: Map<string, Map<string, number>>;
+  cooldownMap: Map<string, CooldownEntry>;
+  artistCooldownMap: Map<string, number>;
+  globalPlayCounts?: Map<string, number>;
+  refreshSeed?: number;
+  skipPenaltyFn: (song: SongCue) => number;
+  excludeIds: Set<string>;
+  excludeTitles: Set<string>;
+  excludeYtIds: Set<string>;
+  shortFilteredCount?: number;
+  unofficialFilteredCount?: number;
 }
 
 export function sequenceDiscoverMix(
@@ -442,6 +528,8 @@ export function sequenceDiscoverMix(
     limit,
     storedMetadata,
     seedSong,
+    recentSessionSongs = [],
+    coOccurrenceMap,
     cooldownMap,
     artistCooldownMap,
     globalPlayCounts,
@@ -451,8 +539,11 @@ export function sequenceDiscoverMix(
     excludeTitles,
     excludeYtIds,
     shortFilteredCount = 0,
+    unofficialFilteredCount = 0,
   } = options;
 
+  const effCtx = resolveEffectiveContext(options.context);
+  const env = CONTEXT_ENVELOPES[effCtx];
   const rng = makeRng(
     refreshSeed !== undefined
       ? refreshSeed
@@ -460,12 +551,17 @@ export function sequenceDiscoverMix(
   );
 
   const now = Date.now();
-  const HARD_COOLDOWN_MS = 24 * 60 * 60 * 1000; // 24h
-  const STRONG_COOLDOWN_MS = 72 * 60 * 60 * 1000; // 3d
-  const SOFT_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000; // 7d
+  const HARD_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+  const STRONG_COOLDOWN_MS = 72 * 60 * 60 * 1000;
+  const SOFT_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
 
-  // Deduplicate candidates and build audio profiles
-  const pool: { song: SongCue; profile: TrackAudioProfile; normTitle: string; cooldownTier: number }[] = [];
+  // Deduplicate & build audio profiles
+  const pool: {
+    song: SongCue;
+    profile: TrackAudioProfile;
+    normTitle: string;
+    cooldownTier: number;
+  }[] = [];
   const seenYt = new Set<string>(excludeYtIds);
   const seenTitles = new Set<string>(excludeTitles);
   let cooldownFiltered = 0;
@@ -497,11 +593,15 @@ export function sequenceDiscoverMix(
     song.youtube_ids.forEach((id) => seenYt.add(id));
   }
 
-  // Fallback if hard cooldown eliminated almost everything: keep pool usable with recency ordering
+  // Fallback if hard cooldown eliminated almost everything
   if (pool.length < Math.min(limit, 4) && candidates.length > pool.length) {
     const fallbackCandidates = candidates
       .filter((s) => !pool.some((p) => p.song.song_id === s.song_id))
-      .sort((a, b) => (cooldownMap.get(a.song_id)?.lastPlayedAt ?? 0) - (cooldownMap.get(b.song_id)?.lastPlayedAt ?? 0));
+      .sort(
+        (a, b) =>
+          (cooldownMap.get(a.song_id)?.lastPlayedAt ?? 0) -
+          (cooldownMap.get(b.song_id)?.lastPlayedAt ?? 0),
+      );
     for (const song of fallbackCandidates) {
       const nt = normalizeTitle(song.title);
       if (!nt || seenTitles.has(nt)) continue;
@@ -516,38 +616,90 @@ export function sequenceDiscoverMix(
     return {
       cues: [],
       diagnostics: {
+        context: effCtx,
+        context_label: env.label,
         anchor_mood: null,
         anchor_song: null,
+        hindi_ratio: 0,
         avg_bpm_step: 0,
         avg_energy_step: 0,
         cooldown_filtered: cooldownFiltered,
         short_filtered: shortFilteredCount,
+        unofficial_filtered: unofficialFilteredCount,
         mood_flow: [],
         genre_flow: [],
       },
     };
   }
 
-  const seedProfile = seedSong
-    ? buildTrackAudioProfile(seedSong, storedMetadata[seedSong.song_id])
-    : null;
+  const seedHistoryProfiles = recentSessionSongs.map((s) =>
+    buildTrackAudioProfile(s, storedMetadata[s.song_id]),
+  );
+  if (seedSong && !recentSessionSongs.some((s) => s.song_id === seedSong.song_id)) {
+    seedHistoryProfiles.push(buildTrackAudioProfile(seedSong, storedMetadata[seedSong.song_id]));
+  }
+  const initialSessionEmb = buildSessionEmbedding(seedHistoryProfiles);
 
-  // Step 1: Select a fresh anchor track (weighted top-K so every refresh shuffles cleanly!)
+  const scoreContextFit = (song: SongCue, p: TrackAudioProfile): number => {
+    let s = 0;
+    // Energy envelope fit
+    if (p.energy >= env.energyMin && p.energy <= env.energyMax) {
+      s += 24 - Math.abs(p.energy - env.energyTarget) * 18;
+    } else {
+      const dist = p.energy < env.energyMin ? env.energyMin - p.energy : p.energy - env.energyMax;
+      s -= dist * 75;
+    }
+    // BPM envelope fit
+    if (p.bpm >= env.bpmMin && p.bpm <= env.bpmMax) {
+      s += 14;
+    } else {
+      const bDist = p.bpm < env.bpmMin ? env.bpmMin - p.bpm : p.bpm - env.bpmMax;
+      s -= Math.min(28, bDist * 0.7);
+    }
+    // Danceability for party / riders
+    if (effCtx === "party" && p.danceability < env.danceMin) s -= 24;
+    if (effCtx === "riders" && p.danceability >= env.danceMin) s += 10;
+
+    // Preferred vs avoided mood clusters
+    if (env.preferredMoods.includes(p.mood)) s += 20;
+    if (env.avoidMoods.includes(p.mood)) s -= 34;
+
+    // Hindi-first major label priority (play Hindi songs most, especially T-Series / YRF / Sony / Zee)
+    if (song.language === "hindi") {
+      s += env.hindiWeight;
+      if (p.officialChannel && isHindiMajorLabel(p.officialChannel)) s += 12;
+    } else if (song.language === "punjabi") {
+      s += 10;
+    }
+    return s;
+  };
+
+  // Step 1: Select Anchor Track using Spotify Context + Session + Hindi-first + Freshness
   const remaining = [...pool];
   const anchorScores: { idx: number; score: number }[] = [];
-
   for (let i = 0; i < remaining.length; i++) {
     const cand = remaining[i];
     const p = cand.profile;
+    const ctxScore = scoreContextFit(cand.song, p);
     const skipPen = skipPenaltyFn(cand.song);
-    const cdPen = cand.cooldownTier === 3 ? 60 : cand.cooldownTier === 2 ? 32 : cand.cooldownTier === 1 ? 14 : 0;
-    const userPlayPen = Math.min(50, (cooldownMap.get(cand.song.song_id)?.playCount ?? 0) * 16);
-    const globalPlayPen = Math.min(42, (globalPlayCounts?.get(cand.song.song_id) ?? 0) * 4.5);
-    const trendBonus = p.chartRank ? Math.max(4, 24 - p.chartRank * 0.7) : 0;
-    const freshBonus = cand.cooldownTier === 0 ? 18 : 0;
+    const cdPen =
+      cand.cooldownTier === 3 ? 65 : cand.cooldownTier === 2 ? 32 : cand.cooldownTier === 1 ? 14 : 0;
+    const userPlayPen = Math.min(55, (cooldownMap.get(cand.song.song_id)?.playCount ?? 0) * 18);
+    const globalPlayPen = Math.min(40, (globalPlayCounts?.get(cand.song.song_id) ?? 0) * 4);
+    const trendBonus = p.chartRank ? Math.max(4, 20 - p.chartRank * 0.6) : 0;
+    const freshBonus = cand.cooldownTier === 0 ? 16 : 0;
 
-    let score =
-      (p.popularity / 100) * 24 +
+    let sessionBonus = 0;
+    if (initialSessionEmb) {
+      sessionBonus =
+        bpmSimilarity(initialSessionEmb.bpm, p.bpm) * 16 +
+        clamp01(1 - Math.abs(initialSessionEmb.energy - p.energy) / 0.55) * 18;
+    }
+
+    const score =
+      ctxScore +
+      sessionBonus +
+      (p.popularity / 100) * 20 +
       trendBonus +
       freshBonus -
       skipPen * 0.6 -
@@ -555,147 +707,142 @@ export function sequenceDiscoverMix(
       userPlayPen -
       globalPlayPen +
       rng() * 14;
-    if (seedProfile) {
-      const mSim = moodSimilarity(seedProfile.mood, p.mood);
-      const gSim = genreSimilarity(seedProfile.genreCluster, p.genreCluster);
-      const bSim = bpmSimilarity(seedProfile.bpm, p.bpm);
-      const eSim = clamp01(1 - Math.abs(seedProfile.energy - p.energy) / 0.65);
-      const sameArtistPen =
-        seedSong &&
-        splitArtists(seedSong.artist).some((a) => splitArtists(cand.song.artist).includes(a))
-          ? 24
-          : 0;
-      score += mSim * 30 + gSim * 20 + bSim * 16 + eSim * 20 - sameArtistPen;
-    } else if (p.mood === "pop" || p.mood === "roadtrip" || p.mood === "dance" || p.mood === "chill") {
-      score += 8;
-    }
-
     anchorScores.push({ idx: i, score });
   }
-  const anchorIdx = pickWeightedTopK(anchorScores, 10, rng);
 
-  const picked: { song: SongCue; profile: TrackAudioProfile }[] = [];
+  const anchorIdx = pickWeightedTopK(anchorScores, 8, rng);
+  const picked: { song: SongCue; profile: TrackAudioProfile; isExplore: boolean }[] = [];
   const usedArtistsOrder: string[][] = [];
   const artistCounts = new Map<string, number>();
 
-  const takeItem = (idx: number) => {
+  const takeItem = (idx: number, isExplore: boolean) => {
     const [item] = remaining.splice(idx, 1);
-    picked.push({ song: item.song, profile: item.profile });
+    picked.push({ song: item.song, profile: item.profile, isExplore });
     const arts = splitArtists(item.song.artist);
     usedArtistsOrder.push(arts);
-    for (const a of arts) {
-      artistCounts.set(a, (artistCounts.get(a) ?? 0) + 1);
-    }
+    for (const a of arts) artistCounts.set(a, (artistCounts.get(a) ?? 0) + 1);
     return item;
   };
 
-  const anchor = takeItem(anchorIdx);
-  const anchorEnergy = seedProfile ? seedProfile.energy : anchor.profile.energy;
+  takeItem(anchorIdx, false);
 
-  // Step 2: Chain continuous DJ-mix transitions greedily from the immediately preceding track
+  // Step 2: Spotify Autoplay Loop — CoSeRNN session vector + Collaborative Co-Occurrence + BaRT Exploit/Explore
   let bpmSteps = 0;
   let energySteps = 0;
 
   while (picked.length < limit && remaining.length > 0) {
-    const prev = picked[picked.length - 1];
     const stepIdx = picked.length;
-    const vibeLock = stepIdx <= 3; // Hold tight mood/energy coherence for the opening wave
-    const targetEnergy = phaseEnergyTarget(anchorEnergy, stepIdx, limit);
+    const prev = picked[stepIdx - 1];
+    const isExploreSlot = stepIdx >= 3 && stepIdx % 4 === 3; // ~25-30% BaRT exploration slot
+
+    const runningSessionEmb = buildSessionEmbedding([
+      ...seedHistoryProfiles.slice(-2),
+      ...picked.map((x) => x.profile),
+    ])!;
+
     const prevArtists = usedArtistsOrder[usedArtistsOrder.length - 1] ?? [];
     const recentArtists = new Set(usedArtistsOrder.slice(-4).flat());
+    const prevCoMap = coOccurrenceMap?.get(prev.song.song_id);
 
     const stepScores: { idx: number; score: number }[] = [];
-
     for (let i = 0; i < remaining.length; i++) {
       const cand = remaining[i];
       const p = cand.profile;
       const arts = splitArtists(cand.song.artist);
 
-      // Core transition smoothness metrics from previous track
+      // Context fit (Riders / Chilling in Room / Party) + Hindi-first major label boost
+      const ctxScore = scoreContextFit(cand.song, p);
+
+      // Enforce Hindi majority (~65-75% Hindi when Hindi tracks remain)
+      const hindiSoFar = picked.filter((x) => x.song.language === "hindi").length / picked.length;
+      const hindiBalanceAdj =
+        cand.song.language === "hindi" && hindiSoFar < 0.68
+          ? 24
+          : cand.song.language !== "hindi" && hindiSoFar < 0.55
+            ? -18
+            : 0;
+
+      // Collaborative filtering co-occurrence (real Supabase playlists & sessions)
+      const coHits = prevCoMap?.get(cand.song.song_id) ?? 0;
+      const collabScore = Math.min(28, coHits * 9);
+
+      // Audio feature continuity vs immediately previous track & rolling session embedding
       const eDiff = Math.abs(prev.profile.energy - p.energy);
-      const targetEDiff = Math.abs(targetEnergy - p.energy);
+      const sessEDiff = Math.abs(runningSessionEmb.energy - p.energy);
       const mSim = moodSimilarity(prev.profile.mood, p.mood);
       const gSim = genreSimilarity(prev.profile.genreCluster, p.genreCluster);
       const bSim = bpmSimilarity(prev.profile.bpm, p.bpm);
-      const dSim = clamp01(1 - Math.abs(prev.profile.danceability - p.danceability));
-      const vSim = clamp01(1 - Math.abs(prev.profile.valence - p.valence));
-      const sameLangBonus = prev.song.language === cand.song.language ? (vibeLock ? 10 : 4) : 0;
+      const dSim = clamp01(1 - Math.abs(runningSessionEmb.danceability - p.danceability));
+      const vSim = clamp01(1 - Math.abs(runningSessionEmb.valence - p.valence));
+      const whiplashPen =
+        (eDiff > 0.28 ? (eDiff - 0.28) * 90 : 0) +
+        (Math.abs(prev.profile.bpm - p.bpm) > 30 && bSim < 0.55 ? 18 : 0);
 
-      // Penalize abrupt energy/tempo whiplash
-      const whiplashPen = (eDiff > 0.25 ? (eDiff - 0.25) * 90 : 0) + (Math.abs(prev.profile.bpm - p.bpm) > 28 && bSim < 0.55 ? 18 : 0);
-
-      // Artist variety & cooldown
+      // Artist variety
       const isBackToBackArtist = arts.some((a) => prevArtists.includes(a));
       const isRecentArtist = arts.some((a) => recentArtists.has(a));
       const batchArtistRepeats = Math.max(0, ...arts.map((a) => artistCounts.get(a) ?? 0));
-      const recentServerArtistPen = arts.reduce((mx, a) => Math.max(mx, artistCooldownMap.get(a) ?? 0), 0);
+      const serverArtistPen = arts.reduce((mx, a) => Math.max(mx, artistCooldownMap.get(a) ?? 0), 0);
       const artistPen =
-        (isBackToBackArtist ? 85 : 0) +
-        (isRecentArtist ? 26 : 0) +
-        batchArtistRepeats * 14 +
-        Math.min(18, recentServerArtistPen * 4);
+        (isBackToBackArtist ? 90 : 0) +
+        (isRecentArtist ? 28 : 0) +
+        batchArtistRepeats * 15 +
+        Math.min(18, serverArtistPen * 4);
 
-      // Gentle diversity nudge after track 3 so mix smoothly arcs across related moods/genres
-      const recentMoods = picked.slice(-3).map((x) => x.profile.mood);
-      const moodStreak = recentMoods.filter((m) => m === p.mood).length;
-      const streakPen = stepIdx >= 3 && moodStreak >= 3 ? 22 : stepIdx >= 4 && moodStreak >= 2 ? 9 : 0;
-      const explorationBonus =
-        !vibeLock && stepIdx >= 3 && prev.profile.mood !== p.mood && mSim >= 0.45 && mSim <= 0.88
-          ? 14
-          : 0;
-      const genreDriftBonus =
-        !vibeLock && stepIdx >= 5 && prev.profile.genreCluster !== p.genreCluster && gSim >= 0.6
-          ? 11
-          : 0;
+      // BaRT Exploit vs Explore adjustment
+      const exploreBonus = isExploreSlot
+        ? (cand.cooldownTier === 0 ? 18 : 0) + (mSim >= 0.4 && mSim <= 0.85 ? 14 : 0) - coHits * 2
+        : collabScore * 0.4;
 
-      // Freshness, popularity, global history penalty & skip avoidance
-      const cdPen = cand.cooldownTier === 3 ? 65 : cand.cooldownTier === 2 ? 34 : cand.cooldownTier === 1 ? 14 : 0;
+      // Cooldown, history & skip avoidance
+      const cdPen =
+        cand.cooldownTier === 3 ? 65 : cand.cooldownTier === 2 ? 34 : cand.cooldownTier === 1 ? 14 : 0;
       const userPlayPen = Math.min(55, (cooldownMap.get(cand.song.song_id)?.playCount ?? 0) * 18);
       const globalPlayPen = Math.min(44, (globalPlayCounts?.get(cand.song.song_id) ?? 0) * 4.5);
-      const trendBonus = p.chartRank ? Math.max(2, 14 - p.chartRank * 0.45) : 0;
-      const skipPen = skipPenaltyFn(cand.song) * 0.7;
+      const skipPen = skipPenaltyFn(cand.song) * 0.75;
 
       const score =
-        mSim * (vibeLock ? 38 : 24) +
-        gSim * (vibeLock ? 22 : 16) +
+        ctxScore +
+        hindiBalanceAdj +
+        collabScore +
+        exploreBonus +
+        mSim * (isExploreSlot ? 16 : 24) +
+        gSim * 14 +
         bSim * 20 +
-        clamp01(1 - eDiff / 0.55) * 26 +
-        clamp01(1 - targetEDiff / 0.55) * 14 +
+        clamp01(1 - eDiff / 0.55) * 20 +
+        clamp01(1 - sessEDiff / 0.55) * 14 +
         dSim * 9 +
         vSim * 8 +
-        sameLangBonus +
-        explorationBonus +
-        genreDriftBonus +
-        (p.popularity / 100) * 14 +
-        trendBonus -
-        streakPen -
+        (p.popularity / 100) * 14 -
         whiplashPen -
         artistPen -
         cdPen -
         userPlayPen -
         globalPlayPen -
         skipPen +
-        rng() * 11;
+        rng() * (isExploreSlot ? 16 : 10);
 
       stepScores.push({ idx: i, score });
     }
 
-    const bestIdx = pickWeightedTopK(stepScores, 4, rng);
-    const chosen = takeItem(bestIdx);
+    const bestIdx = pickWeightedTopK(stepScores, isExploreSlot ? 6 : 4, rng);
+    const chosen = takeItem(bestIdx, isExploreSlot);
     bpmSteps += Math.abs(chosen.profile.bpm - prev.profile.bpm);
     energySteps += Math.abs(chosen.profile.energy - prev.profile.energy);
   }
 
   const transitionCount = Math.max(1, picked.length - 1);
-  const cues: SequencedCue[] = picked.map((entry, idx) => {
-    const prev = idx > 0 ? picked[idx - 1].profile : seedProfile;
+  const hindiCount = picked.filter((x) => x.song.language === "hindi").length;
+
+  const cues: SequencedCue[] = picked.map((entry) => {
     const p = entry.profile;
     return {
       ...entry.song,
+      // Single official song playback: always full from 0:00, never merged/cut
       entry_sec: 0,
       exit_sec: null,
       play_full: true,
-      dj_note: describeTransition(prev, p, entry.song, idx),
+      dj_note: describeOfficialNote(p, effCtx, entry.isExplore),
       audio_profile: {
         bpm: p.bpm,
         energy: p.energy,
@@ -704,28 +851,34 @@ export function sequenceDiscoverMix(
         mood: p.mood,
         genre: p.genreCluster,
         popularity: p.popularity,
+        official_channel: p.officialChannel,
         source: p.featureSource,
       },
     };
   });
 
-  // Compact ordered flow without adjacent duplicates
   const moodFlow: string[] = [];
   const genreFlow: string[] = [];
   for (const entry of picked) {
     if (moodFlow[moodFlow.length - 1] !== entry.profile.mood) moodFlow.push(entry.profile.mood);
-    if (genreFlow[genreFlow.length - 1] !== entry.profile.genreCluster) genreFlow.push(entry.profile.genreCluster);
+    if (genreFlow[genreFlow.length - 1] !== entry.profile.genreCluster) {
+      genreFlow.push(entry.profile.genreCluster);
+    }
   }
 
   return {
     cues,
     diagnostics: {
+      context: effCtx,
+      context_label: env.label,
       anchor_mood: picked[0]?.profile.mood ?? null,
       anchor_song: picked[0]?.song.title ?? null,
+      hindi_ratio: Number((hindiCount / Math.max(1, picked.length)).toFixed(2)),
       avg_bpm_step: Number((bpmSteps / transitionCount).toFixed(1)),
       avg_energy_step: Number((energySteps / transitionCount).toFixed(3)),
       cooldown_filtered: cooldownFiltered,
       short_filtered: shortFilteredCount,
+      unofficial_filtered: unofficialFilteredCount,
       mood_flow: moodFlow,
       genre_flow: genreFlow,
     },

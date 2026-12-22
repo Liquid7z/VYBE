@@ -129,7 +129,7 @@ export class PlayerEngine {
   constructor(host: HTMLElement, opts: PlayerEngineOptions = {}) {
     this.host = host;
     this.opts = opts;
-    this.mode = opts.handoff ?? "fade";
+    this.mode = opts.handoff ?? "stop";
   }
 
   async init(): Promise<void> {
@@ -917,13 +917,21 @@ export class PlayerEngine {
     incoming.status = "live";
     incoming.role = "live";
     this.liveId = incoming.id;
-    this.crossfading = true;
+    this.crossfading = this.mode === "fade";
 
-    this.log(`Crossfading into ${incoming.cue?.title} on deck ${incoming.id}`);
+    this.log(`Playing single official track: ${incoming.cue?.title} on deck ${incoming.id}`);
     if (incoming.cue) this.event({ type: "live", deck: incoming.id, cue: incoming.cue });
     this.emit();
 
-    if (this.mode !== "fade") {
+    if (this.mode !== "fade" || (this.opts.crossfadeMs ?? 0) <= 0) {
+      if (outgoing && outgoing !== incoming) {
+        try {
+          outgoing.player?.pauseVideo();
+          outgoing.player?.mute();
+        } catch {
+          // ignore
+        }
+      }
       this.endFade(outgoing && outgoing !== incoming ? outgoing : null);
       return;
     }

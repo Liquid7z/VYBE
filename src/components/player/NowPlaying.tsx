@@ -13,6 +13,8 @@ import { Deck } from "./Deck";
 import { LikeAuthModal } from "./LikeAuthModal";
 import { PlayNextModal } from "./PlayNextModal";
 
+import type { ListeningContext } from "@/lib/music/audio-profile";
+
 interface NowPlayingProps {
   engine: PlayerEngine;
   state: EngineState;
@@ -25,6 +27,8 @@ interface NowPlayingProps {
   onRetune: (next: PartyAnswers) => Promise<string | null>;
   playedIds: () => string[];
   canEditCuts?: boolean;
+  listeningContext?: ListeningContext;
+  onContextChange?: (ctx: ListeningContext) => void | Promise<void>;
   onAuthChange?: () => void;
 }
 
@@ -121,6 +125,8 @@ export function NowPlaying({
   onRetune,
   playedIds,
   canEditCuts = true,
+  listeningContext,
+  onContextChange,
   onAuthChange,
 }: NowPlayingProps) {
   const [vibeOpen, setVibeOpen] = useState(false);
@@ -293,7 +299,7 @@ export function NowPlaying({
               skipSuppressUntil.current = Date.now() + 9000;
               return "Skipped fast? Drag to the best part next time — that teaches the engine";
             }
-            return `Skipped ${e.cue.title}${nextCue ? `, crossfading into ${nextCue.title}` : ""}`;
+            return `Skipped ${e.cue.title}${nextCue ? ` · next: ${nextCue.title}` : ""}`;
           case "holding":
             return "Next deck buffering; riding this groove a bit longer";
           case "unavailable":
@@ -455,12 +461,12 @@ export function NowPlaying({
       const loadingCue = liveDeck?.cue;
       return loadingCue ? `Lining up ${loadingCue.title}` : "Syncing decks…";
     }
-    if (cutAt !== null && pos) {
+        if (cutAt !== null && pos) {
       const left = cutAt - pos.seconds;
       if (left <= 10 && left > 0) {
         return nextCue
-          ? `Crossfading into ${nextCue.title} in ${Math.ceil(left)}s`
-          : `Fading out set in ${Math.ceil(left)}s`;
+          ? `Up next: ${nextCue.title} in ${Math.ceil(left)}s`
+          : `Ending set in ${Math.ceil(left)}s`;
       }
     }
     if (playFull || liveCue.play_full) return "Playing full track through the outro";
@@ -613,8 +619,41 @@ export function NowPlaying({
         <div className="mb-3 flex flex-wrap items-center gap-3 border-b border-[#f5f0e8]/[0.08] pb-3 [@media(max-height:500px)]:hidden">
           <div className="flex shrink-0 items-center gap-2 rounded-full border border-[#c4b5fd]/30 bg-[#c4b5fd]/12 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-widest text-[#ddd6fe]">
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#c4b5fd]" />
-            AUDIO
+            OFFICIAL
           </div>
+          {onContextChange && !state.finished && (
+            <div className="hidden items-center gap-1 lg:flex">
+              {(
+                [
+                  { id: "riders", label: "🏍 Riders" },
+                  { id: "room", label: "🛏 Room" },
+                  { id: "party", label: "🎉 Party" },
+                ] as const
+              ).map((ctx) => {
+                const active = listeningContext === ctx.id;
+                return (
+                  <button
+                    key={ctx.id}
+                    type="button"
+                    onClick={() => {
+                      void onContextChange(ctx.id);
+                      setTransient({
+                        text: `Updated next official tracks for ${ctx.label}`,
+                        until: Date.now() + 4500,
+                      });
+                    }}
+                    className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] transition ${
+                      active
+                        ? "border-[#c4b5fd] bg-[#c4b5fd]/22 text-[#ede9fe]"
+                        : "border-white/12 bg-white/[0.03] text-[#a19e99] hover:border-[#c4b5fd]/50 hover:text-white"
+                    }`}
+                  >
+                    {ctx.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <TickerLine text={agentNarration} />
 
           {!state.finished && activeCue && (

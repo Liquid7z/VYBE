@@ -43,6 +43,7 @@ import {
   sessionId,
 } from "@/lib/client/telemetry";
 import { expandLanguages, expandSubtypes, LANGUAGES, occasionOf, xmasOf } from "@/lib/domain/catalog-meta";
+import type { ListeningContext } from "@/lib/music/audio-profile";
 import type { CategoryRecord, CrowdSize, NavItemRecord, OccasionId, PartyAnswers, PartyModeRecord, SavedSongEntry, SetBuildResponse, SongCue, TimeVibe, XmasKindId } from "@/lib/domain/types";
 import { FreeLimitPaywall, WelcomeOnboarding } from "./OnboardingAndPaywall";
 import { PartyWizard } from "./PartyWizard";
@@ -275,6 +276,31 @@ export function LiquidChromePartyApp() {
   const [catalogErr, setCatalogErr] = useState<string | null>(null);
 
   const [funnelErr, setFunnelErr] = useState<string | null>(null);
+  const [listeningContext, setListeningContext] = useState<ListeningContext>("auto");
+  const listeningContextRef = useRef<ListeningContext>("auto");
+  listeningContextRef.current = listeningContext;
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("vybe.context") as ListeningContext | null;
+      if (saved === "riders" || saved === "room" || saved === "party" || saved === "auto") {
+        setListeningContext(saved);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const updateListeningContext = useCallback((ctx: ListeningContext) => {
+    setListeningContext(ctx);
+    listeningContextRef.current = ctx;
+    try {
+      localStorage.setItem("vybe.context", ctx);
+    } catch {
+      // ignore
+    }
+  }, []);
+
   const [answers, setAnswers] = useState<PartyAnswers | null>(null);
   const [buildResult, setBuildResult] = useState<(SetBuildResponse & { fillersSet: Set<string> }) | null>(null);
 
@@ -333,18 +359,18 @@ export function LiquidChromePartyApp() {
     };
   }, []);
 
-  // Mount dual YouTube players
+  // Mount dual YouTube players in clean SINGLE-TRACK mode (no overlapping song merge)
   useEffect(() => {
     const host = playerHostRef.current;
     if (!host) return;
-    let mode: "fade" | "single" = "fade";
+    let mode: "stop" | "single" = "stop";
     if (isIOS()) {
       mode = "single";
       iosVariantRef.current = { variant: 4, askAt: 4 };
     }
     const engine = new PlayerEngine(host, {
       handoff: mode,
-      crossfadeMs: me.settings?.crossfade_ms ?? 1500,
+      crossfadeMs: 0,
       styleHost: false,
       onDeckChange: setEngineState,
       onLog: (msg) => console.log("[VYBE]", msg),
@@ -488,6 +514,7 @@ export function LiquidChromePartyApp() {
           cache: "no-store",
           body: JSON.stringify({
             count: 16,
+            context: listeningContextRef.current,
             session: sessionId(),
             seedId,
             exclude,
@@ -585,6 +612,7 @@ export function LiquidChromePartyApp() {
       partyStartedAtRef.current = Date.now();
       if (!me.user) markFreeSetUsed();
       eng.setMinDuration(discoverModeRef.current ? 60 : 0);
+      eng.setPlayFullAll(true);
       eng.start(cues);
       moreCursorRef.current = buildResult?.more ?? null;
       moreBackoffRef.current = 0;
@@ -602,7 +630,9 @@ export function LiquidChromePartyApp() {
     [engineReady, me.user, buildResult?.more, answers],
   );
 
-  const launchDiscover = useCallback(() => {
+  const launchDiscover = useCallback((overrideCtx?: ListeningContext) => {
+    const chosenCtx = overrideCtx ?? listeningContextRef.current;
+    if (overrideCtx) updateListeningContext(overrideCtx);
     setFunnelErr(null);
     setStage("building");
     discoverModeRef.current = true;
@@ -619,6 +649,7 @@ export function LiquidChromePartyApp() {
       body: JSON.stringify({
         count: 20,
         fresh: true,
+        context: chosenCtx,
         nonce: Date.now() ^ Math.floor(Math.random() * 0x7fffffff),
         session: sessionId(),
         seedId,
@@ -631,38 +662,36 @@ export function LiquidChromePartyApp() {
       .then(
         (data: {
           cues?: SongCue[];
-          mix_meta?: { mood_flow?: string[]; avg_bpm_step?: number };
+          mix_meta?: { context_label?: string; hindi_ratio?: number; avg_bpm_step?: number };
         }) => {
           const cues = data.cues ?? [];
           if (!cues.length) {
             discoverModeRef.current = false;
-            setFunnelErr("Could not load Discover tracks right now.");
+            setFunnelErr("Could not load verified official Discover tracks right now.");
             setStage("funnel");
             return;
           }
           cues.forEach((c) => discoverSeenIdsRef.current.add(c.song_id));
           recordLastDiscoverBatch(cues.map((c) => c.song_id));
           discoverLastSeedRef.current = cues[cues.length - 1].song_id;
-          const flowText = data.mix_meta?.mood_flow?.slice(0, 4).join(" → ");
-          const bpmText =
-            data.mix_meta?.avg_bpm_step !== undefined
-              ? ` · avg Δ${data.mix_meta.avg_bpm_step} BPM`
+          const ctxLabel = data.mix_meta?.context_label ?? "Official Mix";
+          const hindiPct =
+            data.mix_meta?.hindi_ratio !== undefined
+              ? ` · ${Math.round(data.mix_meta.hindi_ratio * 100)}% Hindi`
               : "";
           const a: PartyAnswers = {
             languages: ["hindi", "punjabi", "english"],
             subtypes: [],
             time: "peak",
             crowd: "medium",
-            ai_prompt: "Discover Continuous DJ Mix",
+            ai_prompt: `Discover · ${ctxLabel}`,
           };
           setAnswers(a);
           setBuildResult({
             cues,
             fillers: [],
             fillersSet: new Set(),
-            note: flowText
-              ? `∞ Discover · Smooth flow: ${flowText}${bpmText}`
-              : "∞ Unlimited Discover · smooth mood-transition DJ mix",
+            note: `∞ ${ctxLabel} · Verified official single tracks${hindiPct}`,
             more: "discover",
           });
           setStage("review");
@@ -673,7 +702,38 @@ export function LiquidChromePartyApp() {
         setFunnelErr("Couldn't start Discover mode right now.");
         setStage("funnel");
       });
-  }, []);
+  }, [updateListeningContext]);
+
+  const handleContextSwitchLive = useCallback(
+    async (nextCtx: ListeningContext) => {
+      updateListeningContext(nextCtx);
+      if (!discoverModeRef.current || !engineRef.current) return;
+      const played = playedLogRef.current.map((s) => s.song_id);
+      const exclude = [...new Set([...played, ...getRecentlyPlayedIds()])].slice(-180);
+      const res = await fetch("/api/discover", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({
+          count: 18,
+          fresh: true,
+          context: nextCtx,
+          nonce: Date.now() ^ Math.floor(Math.random() * 0x7fffffff),
+          session: sessionId(),
+          exclude,
+          skipped: getRecentlySkippedIds().slice(0, 100),
+          recentPlayed: getRecentPlayHistory(),
+        }),
+      });
+      const data = (await res.json()) as { cues?: SongCue[] };
+      if (data.cues?.length) {
+        data.cues.forEach((c) => discoverSeenIdsRef.current.add(c.song_id));
+        discoverLastSeedRef.current = data.cues[data.cues.length - 1].song_id;
+        engineRef.current.requeue(data.cues);
+      }
+    },
+    [updateListeningContext],
+  );
 
   const handleRetune = async (next: PartyAnswers) => {
     const played = new Set(playedLogRef.current.map((s) => s.song_id));
@@ -935,6 +995,8 @@ export function LiquidChromePartyApp() {
         me={me}
         onHome={resetHome}
         onDiscover={launchDiscover}
+        listeningContext={listeningContext}
+        onContextChange={updateListeningContext}
         onShaadi={handleShaadi}
         onChristmas={handleChristmas}
         onAiGenerated={({ answers: aiAnswers, cues, arc_summary }) => {
@@ -991,6 +1053,8 @@ export function LiquidChromePartyApp() {
         categories={categories}
         onRetune={handleRetune}
         playedIds={() => playedLogRef.current.map((s) => s.song_id)}
+        listeningContext={discoverModeRef.current ? listeningContext : undefined}
+        onContextChange={discoverModeRef.current ? handleContextSwitchLive : undefined}
         onAuthChange={() => void me.refresh()}
       />
     );
