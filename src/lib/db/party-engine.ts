@@ -520,6 +520,7 @@ export function buildPartySet(
       s.is_active !== false &&
       !excludeSet.has(s.song_id) &&
       s.youtube_ids.length > 0 &&
+      (Number(s.duration_sec) || 0) >= 60 &&
       !isUnofficialTrackVersion(s.title, s.artist),
   );
 

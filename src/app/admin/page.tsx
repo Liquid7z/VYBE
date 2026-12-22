@@ -87,6 +87,17 @@ export default function AdminDashboardPage() {
   const [navIcon, setNavIcon] = useState("");
   const [navKind, setNavKind] = useState<"discover" | "link">("link");
   const [navActive, setNavActive] = useState(true);
+  const [syncState, setSyncState] = useState<{
+    last_synced_at: string | null;
+    sources: string[];
+    fetched_count: number;
+    imported_count: number;
+    updated_count: number;
+    skipped_short: number;
+    skipped_unofficial: number;
+    spotify_configured: boolean;
+  } | null>(null);
+  const [syncBusy, setSyncBusy] = useState(false);
   const [songs, setSongs] = useState<SongCue[]>([]);
   const [allSongs, setAllSongs] = useState<SongCue[]>([]);
   const [songQuery, setSongQuery] = useState("");
@@ -255,6 +266,43 @@ export default function AdminDashboardPage() {
     }
   }, []);
 
+  const loadSyncState = useCallback(async () => {
+    const res = await fetch("/api/admin/discover/sync", { cache: "no-store" });
+    if (res.ok) {
+      const data = (await res.json()) as { state?: typeof syncState };
+      if (data.state) setSyncState(data.state);
+    }
+  }, []);
+
+  const triggerTrendingSync = async () => {
+    if (syncBusy) return;
+    setSyncBusy(true);
+    try {
+      const res = await fetch("/api/admin/discover/sync", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ maxNewImports: 14 }),
+      });
+      const data = (await res.json()) as {
+        state?: typeof syncState;
+        error?: string;
+      };
+      if (!res.ok) {
+        notify(data.error || "Trending sync failed");
+      } else if (data.state) {
+        setSyncState(data.state);
+        notify(
+          `Synced ${data.state.imported_count} new & updated ${data.state.updated_count} trending tracks`,
+        );
+        void Promise.all([loadOverview(), loadSongs(), loadAllSongs()]);
+      }
+    } catch {
+      notify("Couldn't reach trending sync service");
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
   const resetNavForm = () => {
     setNavEditingId(null);
     setNavLabel("");
@@ -418,6 +466,7 @@ export default function AdminDashboardPage() {
       if (ok) {
         void Promise.all([
           loadNavItems(),
+          loadSyncState(),
           loadPartyModes(),
           loadCategories(),
           loadSongs(),
@@ -430,7 +479,7 @@ export default function AdminDashboardPage() {
         ]);
       }
     });
-  }, [loadOverview, loadNavItems, loadPartyModes, loadCategories, loadSongs, loadAllSongs, loadTuning, loadRequests, loadUserSearches, loadPlaylists, loadUsers]);
+  }, [loadOverview, loadNavItems, loadSyncState, loadPartyModes, loadCategories, loadSongs, loadAllSongs, loadTuning, loadRequests, loadUserSearches, loadPlaylists, loadUsers]);
 
   useEffect(() => {
     if (authState === "ready") void loadSongs();
@@ -1361,6 +1410,39 @@ export default function AdminDashboardPage() {
               />
               <KpiCard label="Pending Requests" value={stats.pendingRequests} hint="1-click auto-fulfill" />
               <KpiCard label="Playback Events" value={stats.totalEvents} hint={`${stats.activeUsersCount}/${stats.totalUsers} active accounts`} />
+            </div>
+
+            {/* Discover Trending Sync Status Card */}
+            <div className="chrome-panel flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-[#c4b5fd]/25 p-5">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-display text-lg font-bold text-[#f5f0e8]">
+                    Discover Trending Sync
+                  </h2>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 font-mono text-[9px] uppercase ${
+                      syncState?.spotify_configured
+                        ? "bg-emerald-400/15 text-emerald-300"
+                        : "bg-white/10 text-[#a19e99]"
+                    }`}
+                  >
+                    {syncState?.spotify_configured ? "Spotify Connected" : "Spotify Optional (Unset)"}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-[#a19e99]">
+                  {syncState?.last_synced_at
+                    ? `Last synced ${relativeTime(syncState.last_synced_at)} · Sources: ${syncState.sources.join(", ") || "Apple/Deezer"} · +${syncState.imported_count} new · ${syncState.updated_count} refreshed · filtered ${syncState.skipped_short} short / ${syncState.skipped_unofficial} unofficial`
+                    : "Auto-syncs every 6 hours from Apple Charts, Deezer Charts & Spotify (when configured)."}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={syncBusy}
+                onClick={() => void triggerTrendingSync()}
+                className="chrome-cta-primary rounded-full px-5 py-2.5 font-display text-xs font-bold uppercase tracking-wider disabled:opacity-50"
+              >
+                {syncBusy ? "Syncing…" : "↻ Sync Trending Now"}
+              </button>
             </div>
 
             {!stats.supabaseConfigured && (

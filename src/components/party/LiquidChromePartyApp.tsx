@@ -27,6 +27,8 @@ import {
 import { PlayerEngine, type EngineEvent, type EngineState } from "@/lib/client/player-engine";
 import {
   captureSource,
+  getLastPlayedSongId,
+  getRecentPlayHistory,
   getRecentlyPlayedIds,
   getRecentlySkippedIds,
   isIOS,
@@ -36,6 +38,7 @@ import {
   recordRecentlyPlayed,
   reportEvent,
   reportIosVote,
+  sessionId,
   warnBeforeUnload,
 } from "@/lib/client/telemetry";
 import { expandLanguages, expandSubtypes, LANGUAGES, occasionOf, xmasOf } from "@/lib/domain/catalog-meta";
@@ -279,6 +282,7 @@ export function LiquidChromePartyApp() {
   const fetchingMoreRef = useRef(false);
   const discoverModeRef = useRef(false);
   const discoverSeenIdsRef = useRef<Set<string>>(new Set());
+  const discoverLastSeedRef = useRef<string | null>(null);
   const cleanupPlaybackRef = useRef<(() => void)[]>([]);
   const playedLogRef = useRef<SavedSongEntry[]>([]);
   const partyStartedAtRef = useRef(0);
@@ -470,14 +474,32 @@ export function LiquidChromePartyApp() {
 
       if (discoverModeRef.current || cursor === "discover") {
         fetchingMoreRef.current = true;
-        const exclude = [...new Set([...discoverSeenIdsRef.current, ...getRecentlyPlayedIds()])].slice(-140).join(",");
-        const skipped = getRecentlySkippedIds().slice(0, 60).join(",");
-        fetch(`/api/discover?count=16&exclude=${encodeURIComponent(exclude)}&skipped=${encodeURIComponent(skipped)}`, { cache: "no-store" })
+        const exclude = [...new Set([...discoverSeenIdsRef.current, ...getRecentlyPlayedIds()])].slice(-200);
+        const skipped = getRecentlySkippedIds().slice(0, 100);
+        const upcoming = eng.upcoming();
+        const seedId =
+          upcoming[upcoming.length - 1]?.song_id ??
+          discoverLastSeedRef.current ??
+          getLastPlayedSongId();
+        fetch("/api/discover", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({
+            count: 16,
+            session: sessionId(),
+            seedId,
+            exclude,
+            skipped,
+            recentPlayed: getRecentPlayHistory(),
+          }),
+        })
           .then((r) => r.json())
           .then((data: { cues?: SongCue[] }) => {
             const fresh = (data.cues ?? []).filter((c) => !discoverSeenIdsRef.current.has(c.song_id));
             if (!fresh.length) return;
             fresh.forEach((c) => discoverSeenIdsRef.current.add(c.song_id));
+            discoverLastSeedRef.current = fresh[fresh.length - 1].song_id;
             engineRef.current?.append(fresh);
           })
           .catch(() => {
@@ -529,6 +551,7 @@ export function LiquidChromePartyApp() {
     setBuildResult(null);
     discoverModeRef.current = false;
     discoverSeenIdsRef.current.clear();
+    discoverLastSeedRef.current = null;
     setShaadi({ on: false, occasion: null });
     setChristmas({ on: false, kind: null });
     setFunnelKey((k) => k + 1);
@@ -560,7 +583,7 @@ export function LiquidChromePartyApp() {
       playedLogRef.current = [];
       partyStartedAtRef.current = Date.now();
       if (!me.user) markFreeSetUsed();
-      eng.setMinDuration(discoverModeRef.current ? 75 : 0);
+      eng.setMinDuration(discoverModeRef.current ? 60 : 0);
       eng.start(cues);
       moreCursorRef.current = buildResult?.more ?? null;
       moreBackoffRef.current = 0;
@@ -583,40 +606,64 @@ export function LiquidChromePartyApp() {
     setStage("building");
     discoverModeRef.current = true;
     discoverSeenIdsRef.current.clear();
-    const recent = getRecentlyPlayedIds().slice(0, 100);
-    const skipped = getRecentlySkippedIds().slice(0, 60);
+    const recent = getRecentlyPlayedIds().slice(0, 150);
+    const skipped = getRecentlySkippedIds().slice(0, 100);
+    const seedId = getLastPlayedSongId();
     recent.forEach((id) => discoverSeenIdsRef.current.add(id));
-    fetch(
-      `/api/discover?count=20&fresh=1&exclude=${encodeURIComponent(recent.join(","))}&skipped=${encodeURIComponent(skipped.join(","))}&t=${Date.now()}`,
-      { cache: "no-store" },
-    )
+    fetch("/api/discover", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      cache: "no-store",
+      body: JSON.stringify({
+        count: 20,
+        fresh: true,
+        session: sessionId(),
+        seedId,
+        exclude: recent,
+        skipped,
+        recentPlayed: getRecentPlayHistory(),
+      }),
+    })
       .then((r) => r.json())
-      .then((data: { cues?: SongCue[] }) => {
-        const cues = data.cues ?? [];
-        if (!cues.length) {
-          discoverModeRef.current = false;
-          setFunnelErr("Could not load Discover tracks right now.");
-          setStage("funnel");
-          return;
-        }
-        cues.forEach((c) => discoverSeenIdsRef.current.add(c.song_id));
-        const a: PartyAnswers = {
-          languages: ["hindi", "punjabi", "english"],
-          subtypes: [],
-          time: "peak",
-          crowd: "medium",
-          ai_prompt: "Discover Unlimited Radio",
-        };
-        setAnswers(a);
-        setBuildResult({
-          cues,
-          fillers: [],
-          fillersSet: new Set(),
-          note: "∞ Unlimited Discover · fresh random tracks with zero repeats",
-          more: "discover",
-        });
-        setStage("review");
-      })
+      .then(
+        (data: {
+          cues?: SongCue[];
+          mix_meta?: { mood_flow?: string[]; avg_bpm_step?: number };
+        }) => {
+          const cues = data.cues ?? [];
+          if (!cues.length) {
+            discoverModeRef.current = false;
+            setFunnelErr("Could not load Discover tracks right now.");
+            setStage("funnel");
+            return;
+          }
+          cues.forEach((c) => discoverSeenIdsRef.current.add(c.song_id));
+          discoverLastSeedRef.current = cues[cues.length - 1].song_id;
+          const flowText = data.mix_meta?.mood_flow?.slice(0, 4).join(" → ");
+          const bpmText =
+            data.mix_meta?.avg_bpm_step !== undefined
+              ? ` · avg Δ${data.mix_meta.avg_bpm_step} BPM`
+              : "";
+          const a: PartyAnswers = {
+            languages: ["hindi", "punjabi", "english"],
+            subtypes: [],
+            time: "peak",
+            crowd: "medium",
+            ai_prompt: "Discover Continuous DJ Mix",
+          };
+          setAnswers(a);
+          setBuildResult({
+            cues,
+            fillers: [],
+            fillersSet: new Set(),
+            note: flowText
+              ? `∞ Discover · Smooth flow: ${flowText}${bpmText}`
+              : "∞ Unlimited Discover · smooth mood-transition DJ mix",
+            more: "discover",
+          });
+          setStage("review");
+        },
+      )
       .catch(() => {
         discoverModeRef.current = false;
         setFunnelErr("Couldn't start Discover mode right now.");
@@ -640,15 +687,27 @@ export function LiquidChromePartyApp() {
     const onOnline = () => {
       if (!discoverModeRef.current || fetchingMoreRef.current) return;
       fetchingMoreRef.current = true;
-      const exclude = [...discoverSeenIdsRef.current].slice(-120).join(",");
-      fetch(`/api/discover?count=16&fresh=1&exclude=${encodeURIComponent(exclude)}&t=${Date.now()}`, {
+      const exclude = [...discoverSeenIdsRef.current].slice(-200);
+      fetch("/api/discover", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
         cache: "no-store",
+        body: JSON.stringify({
+          count: 16,
+          fresh: true,
+          session: sessionId(),
+          seedId: discoverLastSeedRef.current ?? getLastPlayedSongId(),
+          exclude,
+          skipped: getRecentlySkippedIds().slice(0, 100),
+          recentPlayed: getRecentPlayHistory(),
+        }),
       })
         .then((r) => r.json())
         .then((data: { cues?: SongCue[] }) => {
           const fresh = (data.cues ?? []).filter((c) => !discoverSeenIdsRef.current.has(c.song_id));
           if (!fresh.length) return;
           fresh.forEach((c) => discoverSeenIdsRef.current.add(c.song_id));
+          discoverLastSeedRef.current = fresh[fresh.length - 1].song_id;
           if (stage === "playing") {
             engineRef.current?.append(fresh);
           } else if (stage === "review") {

@@ -250,7 +250,7 @@ async function resolveExternalLink(rawUrl: string): Promise<{
   return null;
 }
 
-async function searchYouTubeLive(query: string, limit = 8): Promise<LiveMusicSearchResult[]> {
+export async function searchYouTubeLive(query: string, limit = 8): Promise<LiveMusicSearchResult[]> {
   try {
     const q = encodeURIComponent(`${query} official audio`);
     const controller = new AbortController();
@@ -352,7 +352,7 @@ async function searchYouTubeLive(query: string, limit = 8): Promise<LiveMusicSea
         // Restrict slowed, reverb, sped-up, nightcore, 8D, bass-boosted, status clips, etc.
         if (isUnofficialTrackVersion(rawTitle, owner)) continue;
         const dur = parseDurationText(vr.lengthText?.simpleText);
-        if (dur < 75) continue;
+        if (dur < 60) continue;
         let title = rawTitle
           .replace(/\((official|music|lyric|audio|video|4k|hd)[^)]*\)/gi, "")
           .replace(/\[(official|music|lyric|audio|video|4k|hd)[^\]]*\]/gi, "")
