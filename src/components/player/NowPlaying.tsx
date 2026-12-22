@@ -663,38 +663,59 @@ export function NowPlaying({
                         until: Date.now() + 4500,
                       });
                     }}
-                    className={`flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[10px] transition active:scale-[0.96] ${
+                    className={`flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[10px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c4b5fd] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0c] active:scale-[0.96] ${
                       active
-                        ? "border-[#c4b5fd] bg-[#c4b5fd] font-bold text-[#0a0a0c] shadow-[0_0_12px_rgba(196,181,253,0.35)]"
+                        ? "border-[#c4b5fd] bg-[#c4b5fd] font-bold text-[#0a0a0c] shadow-[0_0_14px_rgba(196,181,253,0.42)]"
                         : "border-white/12 bg-white/[0.03] text-[#a19e99] hover:border-[#c4b5fd]/50 hover:text-white"
                     }`}
                   >
                     <span>{ctx.label}</span>
+                    {active && <span className="text-[9px] font-bold opacity-75">· ON</span>}
                   </button>
                 );
               })}
             </div>
           )}
           {onMoodChange && !state.finished && (
-            <button
-              type="button"
-              aria-expanded={moodOpen}
-              onClick={() => setMoodOpen((o) => !o)}
-              className={`flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[10px] font-semibold transition ${
-                activeMood !== "all" || moodOpen
-                  ? "border-[#c4b5fd] bg-[#c4b5fd] text-[#0a0a0c] shadow-[0_0_12px_rgba(196,181,253,0.3)]"
-                  : "border-[#c4b5fd]/35 bg-[#c4b5fd]/10 text-[#ede9fe] hover:border-[#c4b5fd]/70"
-              }`}
-            >
-              <span>
-                {MOOD_SELECTOR_OPTIONS.find((m) => m.id === activeMood)?.emoji ?? "✦"}
-              </span>
-              <span>
-                {activeMood === "all"
-                  ? "Mood"
-                  : MOOD_SELECTOR_OPTIONS.find((m) => m.id === activeMood)?.label ?? activeMood}
-              </span>
-            </button>
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                aria-expanded={moodOpen}
+                aria-pressed={activeMood !== "all"}
+                onClick={() => setMoodOpen((o) => !o)}
+                className={`flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[10px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c4b5fd] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0c] ${
+                  activeMood !== "all" || moodOpen
+                    ? "border-[#c4b5fd] bg-[#c4b5fd] font-bold text-[#0a0a0c] shadow-[0_0_14px_rgba(196,181,253,0.4)]"
+                    : "border-[#c4b5fd]/35 bg-[#c4b5fd]/10 text-[#ede9fe] hover:border-[#c4b5fd]/70"
+                }`}
+              >
+                <span>
+                  {MOOD_SELECTOR_OPTIONS.find((m) => m.id === activeMood)?.emoji ?? "✦"}
+                </span>
+                <span>
+                  {activeMood === "all"
+                    ? "Mood"
+                    : MOOD_SELECTOR_OPTIONS.find((m) => m.id === activeMood)?.label ?? activeMood}
+                </span>
+              </button>
+              {activeMood !== "all" && (
+                <button
+                  type="button"
+                  aria-label="Clear selected mood"
+                  onClick={() => {
+                    void onMoodChange("all");
+                    setMoodOpen(false);
+                    setTransient({
+                      text: "Mood cleared · playing balanced official mix",
+                      until: Date.now() + 4500,
+                    });
+                  }}
+                  className="flex h-6 w-6 items-center justify-center rounded-full border border-white/15 bg-black/40 text-[10px] text-[#d6d0c7] transition hover:border-white/40 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c4b5fd]"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
           )}
           <TickerLine text={agentNarration} />
 

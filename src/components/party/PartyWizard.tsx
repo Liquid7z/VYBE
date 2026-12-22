@@ -682,9 +682,9 @@ export function PartyWizard({
                         const next = active ? "auto" : ctx.id;
                         onContextChange?.(next);
                       }}
-                      className={`flex items-center gap-1.5 rounded-full border px-3.5 py-1 text-xs font-medium transition active:scale-[0.97] ${
+                      className={`flex items-center gap-1.5 rounded-full border px-3.5 py-1 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c4b5fd] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0c] active:scale-[0.97] ${
                         active
-                          ? "border-[#c4b5fd] bg-[#c4b5fd] text-[#0a0a0c] shadow-[0_0_16px_rgba(196,181,253,0.35)]"
+                          ? "border-[#c4b5fd] bg-[#c4b5fd] font-bold text-[#0a0a0c] shadow-[0_0_16px_rgba(196,181,253,0.4)]"
                           : "border-[#f5f0e8]/12 bg-black/30 text-[#a19e99] hover:border-[#c4b5fd]/50 hover:text-white"
                       }`}
                     >

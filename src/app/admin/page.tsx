@@ -29,6 +29,7 @@ type AdminTab =
   | "overview"
   | "analytics"
   | "catalogue"
+  | "reports"
   | "nav"
   | "modes"
   | "categories"
@@ -243,6 +244,18 @@ export default function AdminDashboardPage() {
   const [moodEditLang, setMoodEditLang] = useState("hindi");
   const [moodEditSubtype, setMoodEditSubtype] = useState("pop");
   const [moodEditTags, setMoodEditTags] = useState<string[]>([]);
+  const [bugReports, setBugReports] = useState<
+    {
+      id: string;
+      category: string;
+      message: string;
+      page_url: string | null;
+      user_email: string | null;
+      user_agent: string | null;
+      status: "open" | "resolved";
+      created_at: string;
+    }[]
+  >([]);
   const [mixUrl, setMixUrl] = useState("");
   const [mixContext, setMixContext] = useState<"riders" | "room" | "party">("riders");
   const [mixCreatePl, setMixCreatePl] = useState(true);
@@ -707,6 +720,14 @@ export default function AdminDashboardPage() {
     }
   }, []);
 
+  const loadBugReports = useCallback(async () => {
+    const res = await fetch("/api/admin/reports", { cache: "no-store" });
+    if (res.ok) {
+      const data = (await res.json()) as { reports?: typeof bugReports };
+      setBugReports(data.reports ?? []);
+    }
+  }, []);
+
   const callCatalogueAction = async (payload: Record<string, unknown>, okMsg: string) => {
     setCatBusy(true);
     try {
@@ -780,12 +801,13 @@ export default function AdminDashboardPage() {
           loadAdminLikes(),
           loadAnalytics(),
           loadCatalogue(),
+          loadBugReports(),
           loadPlaylists(),
           loadUsers(),
         ]);
       }
     });
-  }, [loadOverview, loadNavItems, loadSyncState, loadDailyArtists, loadPartyModes, loadCategories, loadSongs, loadAllSongs, loadTuning, loadRequests, loadUserSearches, loadAdminLikes, loadAnalytics, loadCatalogue, loadPlaylists, loadUsers]);
+  }, [loadOverview, loadNavItems, loadSyncState, loadDailyArtists, loadPartyModes, loadCategories, loadSongs, loadAllSongs, loadTuning, loadRequests, loadUserSearches, loadAdminLikes, loadAnalytics, loadCatalogue, loadBugReports, loadPlaylists, loadUsers]);
 
   useEffect(() => {
     if (authState === "ready") void loadSongs();
@@ -815,6 +837,7 @@ export default function AdminDashboardPage() {
         loadPlaylists(),
         loadAnalytics(),
         loadCatalogue(),
+        loadBugReports(),
         loadAdminLikes(),
         loadUsers(),
       ]);
@@ -1683,6 +1706,7 @@ export default function AdminDashboardPage() {
               { id: "overview", label: "Overview" },
               { id: "analytics", label: "Analytics" },
               { id: "catalogue", label: `Catalogue${catData?.analytics.pendingApprovalCount ? ` (${catData.analytics.pendingApprovalCount})` : ""}` },
+              { id: "reports", label: `Reports (${bugReports.filter((r) => r.status === "open").length})` },
               { id: "nav", label: `Nav (${navItems.filter((n) => n.is_active).length}/${navItems.length})` },
               { id: "modes", label: `Modes (${partyModes.length})` },
               { id: "categories", label: `Categories (${categoryOptions.length})` },
@@ -3395,6 +3419,98 @@ export default function AdminDashboardPage() {
                 )}
               </div>
             </div>
+          </div>
+        )}
+
+        {/* TAB: USER BUG REPORTS */}
+        {tab === "reports" && (
+          <div className="mt-7 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-2xl font-bold text-[#f5f0e8]">
+                  User Bug &amp; Malfunction Reports
+                </h2>
+                <p className="mt-0.5 text-xs text-[#a19e99]">
+                  Reports submitted directly from users&apos; Profile pages.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadBugReports()}
+                className="rounded-full border border-[#c4b5fd]/40 bg-[#c4b5fd]/15 px-4 py-2 font-mono text-xs text-[#ede9fe]"
+              >
+                Refresh Reports
+              </button>
+            </div>
+
+            {bugReports.length === 0 ? (
+              <div className="chrome-panel rounded-3xl p-8 text-center text-sm text-[#7c7873]">
+                No error reports submitted yet.
+              </div>
+            ) : (
+              <ul className="space-y-3">
+                {bugReports.map((r) => (
+                  <li key={r.id} className="chrome-panel flex flex-wrap items-start justify-between gap-4 rounded-3xl p-5">
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase ${
+                          r.status === "open" ? "bg-amber-400/20 text-amber-200" : "bg-emerald-400/20 text-emerald-300"
+                        }`}>
+                          {r.status}
+                        </span>
+                        <span className="rounded-full border border-white/15 px-2.5 py-0.5 font-mono text-[10px] uppercase text-[#c4b5fd]">
+                          {r.category}
+                        </span>
+                        <span className="font-mono text-[10px] text-[#7c7873]">
+                          {r.user_email || "Guest"} · {relativeTime(r.created_at)}
+                        </span>
+                      </div>
+                      <p className="text-sm text-[#f5f0e8]">{r.message}</p>
+                      {r.page_url && (
+                        <p className="truncate font-mono text-[10px] text-[#7c7873]">{r.page_url}</p>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 gap-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const nextStatus = r.status === "open" ? "resolved" : "open";
+                          const res = await fetch("/api/admin/reports", {
+                            method: "PATCH",
+                            headers: { "content-type": "application/json" },
+                            body: JSON.stringify({ id: r.id, status: nextStatus }),
+                          });
+                          if (res.ok) {
+                            const j = (await res.json()) as { reports?: typeof bugReports };
+                            if (j.reports) setBugReports(j.reports);
+                            notify(`Marked report ${nextStatus}`);
+                          }
+                        }}
+                        className="rounded-full border border-[#c4b5fd]/40 bg-[#c4b5fd]/15 px-3 py-1.5 font-mono text-[10px] text-[#ede9fe]"
+                      >
+                        {r.status === "open" ? "Mark Resolved" : "Reopen"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const res = await fetch(`/api/admin/reports?id=${encodeURIComponent(r.id)}`, {
+                            method: "DELETE",
+                          });
+                          if (res.ok) {
+                            const j = (await res.json()) as { reports?: typeof bugReports };
+                            if (j.reports) setBugReports(j.reports);
+                            notify("Deleted report");
+                          }
+                        }}
+                        className="rounded-full border border-white/15 px-3 py-1.5 font-mono text-[10px] text-rose-300 hover:bg-rose-500/15"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         )}
 

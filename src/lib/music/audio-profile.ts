@@ -548,6 +548,7 @@ function describeOfficialNote(
   curr: TrackAudioProfile,
   context: Exclude<ListeningContext, "auto">,
   explicitContext: boolean,
+  activeMood: string | null,
   isExplore: boolean,
 ): string {
   const ch = curr.officialChannel
@@ -555,6 +556,10 @@ function describeOfficialNote(
     : curr.featureSource === "spotify"
       ? "Spotify"
       : "Official";
+  if (activeMood && activeMood !== "all") {
+    const moodMeta = MOOD_SELECTOR_OPTIONS.find((m) => m.id === activeMood);
+    return `${ch} · ${moodMeta?.label ?? activeMood} · ${curr.bpm} BPM`;
+  }
   const fitsContext = matchesContextStrict(song, curr, context);
   const label =
     explicitContext && fitsContext
@@ -733,7 +738,12 @@ export function sequenceDiscoverMix(
       return item.profile.mood === reqMood || item.song.subtype === reqMood;
     });
     if (moodMatches.length >= Math.min(limit, 5)) {
-      pool = moodMatches;
+      if (explicitContext) {
+        const bothMatches = moodMatches.filter((item) => item.strictContextMatch);
+        pool = bothMatches.length >= Math.min(limit, 5) ? bothMatches : moodMatches;
+      } else {
+        pool = moodMatches;
+      }
     }
   } else if (explicitContext) {
     const strictMatches = rawPool.filter((item) => item.strictContextMatch);
@@ -1043,7 +1053,14 @@ export function sequenceDiscoverMix(
       entry_sec: 0,
       exit_sec: null,
       play_full: true,
-      dj_note: describeOfficialNote(entry.song, p, effCtx, Boolean(explicitContext), entry.isExplore),
+      dj_note: describeOfficialNote(
+        entry.song,
+        p,
+        effCtx,
+        Boolean(explicitContext),
+        reqMood && reqMood !== "all" ? reqMood : null,
+        entry.isExplore,
+      ),
       audio_profile: {
         bpm: p.bpm,
         energy: p.energy,

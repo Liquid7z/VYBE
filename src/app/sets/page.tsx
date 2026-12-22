@@ -84,6 +84,43 @@ export default function SetsPage() {
   const [sets, setSets] = useState<SavedSet[] | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [profileTab, setProfileTab] = useState<"sets" | "history">("sets");
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportCategory, setReportCategory] = useState<"playback" | "song_mismatch" | "login" | "ui_bug" | "other">("playback");
+  const [reportMessage, setReportMessage] = useState("");
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reportNotice, setReportNotice] = useState<string | null>(null);
+  const [reportErr, setReportErr] = useState<string | null>(null);
+
+  const submitBugReport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (reportBusy || reportMessage.trim().length < 5) return;
+    setReportBusy(true);
+    setReportErr(null);
+    setReportNotice(null);
+    try {
+      const res = await fetch("/api/reports", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          category: reportCategory,
+          message: reportMessage.trim(),
+          page_url: typeof window !== "undefined" ? window.location.href : null,
+        }),
+      });
+      const json = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok) throw new Error(json.error || "Could not send report");
+      setReportNotice("Thanks! Your report was sent to the developer.");
+      setReportMessage("");
+      setTimeout(() => {
+        setReportOpen(false);
+        setReportNotice(null);
+      }, 1600);
+    } catch (err) {
+      setReportErr(err instanceof Error ? err.message : "Failed to submit report");
+    } finally {
+      setReportBusy(false);
+    }
+  };
   const [historyData, setHistoryData] = useState<{
     subscription: "pro" | "free";
     requiresSubscription: boolean;
@@ -170,12 +207,25 @@ export default function SetsPage() {
                   </div>
                 </div>
 
-                <button
-                  onClick={() => void signOut()}
-                  className="rounded-full border border-white/20 px-4 py-1.5 font-mono text-xs uppercase text-[#a19e99] transition hover:border-white/50 hover:text-white"
-                >
-                  Sign Out
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReportErr(null);
+                      setReportNotice(null);
+                      setReportOpen(true);
+                    }}
+                    className="rounded-full border border-amber-400/40 bg-amber-400/10 px-4 py-1.5 font-mono text-xs font-medium text-amber-200 transition hover:border-amber-300 hover:bg-amber-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                  >
+                    ⚠ Report Error
+                  </button>
+                  <button
+                    onClick={() => void signOut()}
+                    className="rounded-full border border-white/20 px-4 py-1.5 font-mono text-xs uppercase text-[#a19e99] transition hover:border-white/50 hover:text-white"
+                  >
+                    Sign Out
+                  </button>
+                </div>
               </div>
 
               {/* Tabs */}
@@ -441,16 +491,121 @@ export default function SetsPage() {
               <p className="text-xl text-slate-300/80 md:text-2xl">
                 Sign in to save liked songs, replay sets, and view your profile.
               </p>
-              <button
-                onClick={() => signIn(undefined, "/sets")}
-                className="chrome-cta-primary mt-8 flex h-14 items-center gap-3 rounded-full px-8 font-display text-sm font-bold uppercase tracking-wider"
-              >
-                SIGN IN →
-              </button>
+              <div className="mt-8 flex flex-wrap gap-3">
+                <button
+                  onClick={() => signIn(undefined, "/sets")}
+                  className="chrome-cta-primary flex h-14 items-center gap-3 rounded-full px-8 font-display text-sm font-bold uppercase tracking-wider"
+                >
+                  SIGN IN →
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReportErr(null);
+                    setReportNotice(null);
+                    setReportOpen(true);
+                  }}
+                  className="flex h-14 items-center gap-2 rounded-full border border-amber-400/40 bg-amber-400/10 px-6 font-mono text-xs font-medium text-amber-200 transition hover:bg-amber-400/20"
+                >
+                  ⚠ Report Error to Dev
+                </button>
+              </div>
             </div>
           )
         ) : null}
       </main>
+
+      {reportOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="report-dev-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
+          onClick={() => setReportOpen(false)}
+        >
+          <div
+            className="chrome-panel relative w-full max-w-md rounded-3xl border border-amber-400/35 p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setReportOpen(false)}
+              aria-label="Close report dialog"
+              className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-white/5 text-sm text-[#a19e99] hover:text-white"
+            >
+              ✕
+            </button>
+            <span className="inline-block rounded-full border border-amber-400/35 bg-amber-400/10 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-amber-200">
+              Developer Support
+            </span>
+            <h2 id="report-dev-title" className="mt-2 font-display text-2xl font-bold text-[#f5f0e8]">
+              Report an Error or Bug
+            </h2>
+            <p className="mt-1 text-xs text-[#a19e99]">
+              Spot a malfunction, wrong song mood, or playback issue? Send it straight to the dev console.
+            </p>
+
+            <form onSubmit={submitBugReport} className="mt-4 space-y-3">
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { id: "playback", label: "Playback" },
+                    { id: "song_mismatch", label: "Wrong Song/Mood" },
+                    { id: "login", label: "Login" },
+                    { id: "ui_bug", label: "UI Glitch" },
+                    { id: "other", label: "Other" },
+                  ] as const
+                ).map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    aria-pressed={reportCategory === c.id}
+                    onClick={() => setReportCategory(c.id)}
+                    className={`rounded-full border px-3 py-1 font-mono text-[10px] transition ${
+                      reportCategory === c.id
+                        ? "border-[#c4b5fd] bg-[#c4b5fd] font-bold text-[#0a0a0c]"
+                        : "border-white/15 text-[#a19e99] hover:text-white"
+                    }`}
+                  >
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+
+              <textarea
+                required
+                minLength={5}
+                maxLength={1200}
+                rows={4}
+                value={reportMessage}
+                onChange={(e) => setReportMessage(e.target.value)}
+                placeholder="Describe what happened (e.g., song stopped playing, wrong BPM song showed up, button didn't respond)…"
+                className="w-full rounded-2xl border border-white/15 bg-black/50 p-3.5 text-sm text-white placeholder:text-[#7c7873] focus:border-[#c4b5fd] focus:outline-none"
+              />
+
+              {reportErr && <p className="text-xs text-rose-400">{reportErr}</p>}
+              {reportNotice && <p className="text-xs text-emerald-300">{reportNotice}</p>}
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setReportOpen(false)}
+                  className="rounded-full border border-white/15 px-4 py-2 font-mono text-xs text-[#a19e99] hover:text-white"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={reportBusy || reportMessage.trim().length < 5}
+                  className="chrome-cta-primary rounded-full px-6 py-2 font-display text-xs font-bold uppercase tracking-wider disabled:opacity-40"
+                >
+                  {reportBusy ? "Sending…" : "Send Report"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
