@@ -719,31 +719,99 @@ export function sequenceDiscoverMix(
     song.youtube_ids.forEach((id) => seenYt.add(id));
   }
 
-  // When user explicitly toggled Riders / Room / Party, strictly filter to context-specific tracks
+  // When user selects a specific Mood or Mode, strictly filter with HARD exclusions
+  // so hip-hop/rap/party songs NEVER sneak into Sad, Love, Chill, or Late Night!
   let pool = rawPool;
   const reqMood = (options.moodFilter ?? "").toLowerCase().trim();
+  const isHardOrParty = (song: SongCue, p: TrackAudioProfile, tagsLow: string[]) =>
+    ["hiphop", "trap", "mass", "edm", "party", "dance"].includes(p.mood) ||
+    ["hiphop", "rap", "trap", "drill", "party", "dance", "edm", "mass", "wedding", "gym"].includes(
+      (song.subtype ?? "").toLowerCase(),
+    ) ||
+    tagsLow.some((t) =>
+      ["mood:hiphop", "mood:gangsta", "mood:aggressive", "mood:party", "mood:dance"].includes(t),
+    ) ||
+    /\b(rap|hip[\s-]?hop|drill|trap|gangsta|krsna|kr\$na|raftaar|divine|sidhu|moosewala|dhanda|vikram sarkar|honey singh|badshah|mc stan|seedhe maut|emiway|travis scott|playboi carti)\b/i.test(
+      `${song.artist} ${song.subtype} ${song.style}`,
+    );
+
   if (reqMood && reqMood !== "all") {
     const moodMatches = rawPool.filter((item) => {
-      const tagsLow = (item.song.tags ?? []).map((t) => t.toLowerCase());
-      if (tagsLow.includes(`mood:${reqMood}`)) return true;
-      const hay = `${item.song.subtype} ${item.song.style} ${item.song.title} ${item.song.artist} ${tagsLow.join(" ")}`.toLowerCase();
-      if (reqMood === "love") return item.profile.mood === "romantic" || /\b(romantic|love|ishq|pyaar|dil)\b/.test(hay);
-      if (reqMood === "hiphop") return item.profile.mood === "hiphop" || item.profile.mood === "trap" || /\b(hiphop|hip-hop|rap|dhh)\b/.test(hay);
-      if (reqMood === "gangsta") return /\b(gangsta|gangster|badmash|russian bandana|no cap|still rollin|cheques|winning speech|brown munde|295|drill|trap|krsna|dhanda|sidhu|divine)\b/.test(hay);
-      if (reqMood === "dark") return /\b(dark|timeless|starboy|drill|trap|phonk|295|still rollin)\b/.test(hay) || (item.profile.valence < 0.45 && item.profile.energy >= 0.65);
-      if (reqMood === "aggressive") return /\b(aggressive|drill|krsna|seedhe maut|badmash|russian bandana|no cap|295|mass|kuthu)\b/.test(hay) || item.profile.energy >= 0.88;
-      if (reqMood === "late-night") return item.profile.energy <= 0.56 || ["chill", "acoustic", "sufi", "romantic"].includes(item.profile.mood);
-      if (reqMood === "feel-good") return ["roadtrip", "pop", "indie", "dance"].includes(item.profile.mood) && item.profile.valence >= 0.55;
-      if (reqMood === "sad") return item.profile.mood === "acoustic" || /\b(sad|heartbreak|channa mereya|agar tum|glimpse of us|dard)\b/.test(hay);
-      return item.profile.mood === reqMood || item.song.subtype === reqMood;
+      const { song, profile: p } = item;
+      const tagsLow = (song.tags ?? []).map((t) => t.toLowerCase());
+      const hay = `${song.subtype} ${song.style} ${song.title} ${song.artist} ${tagsLow.join(" ")}`.toLowerCase();
+
+      if (reqMood === "sad") {
+        if (isHardOrParty(song, p, tagsLow)) return false;
+        if (p.energy > 0.52 || p.bpm > 108) return false;
+        return (
+          tagsLow.includes("mood:sad") ||
+          (song.subtype ?? "").toLowerCase() === "sad" ||
+          /\b(sad|heartbreak|bewafa|judai|dard|channa mereya|agar tum saath|hamari adhuri|bekhayali|pachtaoge|qismat|glimpse of us|someone like you|let her go|someone you loved)\b/.test(hay)
+        );
+      }
+      if (reqMood === "love") {
+        if (isHardOrParty(song, p, tagsLow)) return false;
+        if (p.energy > 0.62 || p.bpm > 114) return false;
+        return (
+          tagsLow.includes("mood:love") ||
+          p.mood === "romantic" ||
+          (song.subtype ?? "").toLowerCase() === "romantic"
+        );
+      }
+      if (reqMood === "chill" || reqMood === "late-night") {
+        if (isHardOrParty(song, p, tagsLow)) return false;
+        if (p.energy > 0.58 || p.bpm > 110) return false;
+        return (
+          tagsLow.includes(`mood:${reqMood}`) ||
+          ["chill", "acoustic", "sufi", "romantic", "indie"].includes(p.mood)
+        );
+      }
+      if (reqMood === "hiphop") {
+        if (["sad", "acoustic", "sufi"].includes(p.mood) || (song.subtype ?? "").toLowerCase() === "sad") return false;
+        return (
+          tagsLow.includes("mood:hiphop") ||
+          p.mood === "hiphop" ||
+          p.mood === "trap" ||
+          ["hiphop", "rap", "trap", "drill"].includes((song.subtype ?? "").toLowerCase())
+        );
+      }
+      if (reqMood === "gangsta") {
+        if (["sad", "acoustic", "sufi", "romantic"].includes(p.mood)) return false;
+        if (/\b(one love|no love|california love|romantic|love|arijit|anuv)\b/.test(hay)) return false;
+        return tagsLow.includes("mood:gangsta");
+      }
+      if (reqMood === "dark") {
+        if (["romantic", "feel-good", "party", "dance"].includes((song.subtype ?? "").toLowerCase())) return false;
+        return tagsLow.includes("mood:dark");
+      }
+      if (reqMood === "aggressive") {
+        if (["sad", "acoustic", "sufi", "romantic", "chill"].includes(p.mood)) return false;
+        return tagsLow.includes("mood:aggressive") || (isHardOrParty(song, p, tagsLow) && p.energy >= 0.85);
+      }
+      if (reqMood === "party" || reqMood === "dance") {
+        if (["sad", "acoustic", "sufi", "chill"].includes(p.mood) || p.energy < 0.66 || p.bpm < 104) return false;
+        return tagsLow.includes(`mood:${reqMood}`) || p.mood === "party" || p.mood === "dance";
+      }
+      if (reqMood === "feel-good") {
+        if (["sad", "dark", "aggressive"].some((x) => tagsLow.includes(`mood:${x}`))) return false;
+        return tagsLow.includes("mood:feel-good") || (["roadtrip", "pop", "indie"].includes(p.mood) && p.valence >= 0.55);
+      }
+      if (reqMood === "roadtrip") {
+        return tagsLow.includes("mood:roadtrip") || p.mood === "roadtrip" || (song.subtype ?? "").toLowerCase() === "roadtrip";
+      }
+      return tagsLow.includes(`mood:${reqMood}`) || p.mood === reqMood;
     });
-    if (moodMatches.length >= Math.min(limit, 5)) {
+
+    if (moodMatches.length > 0) {
       if (explicitContext) {
         const bothMatches = moodMatches.filter((item) => item.strictContextMatch);
         pool = bothMatches.length >= Math.min(limit, 5) ? bothMatches : moodMatches;
       } else {
         pool = moodMatches;
       }
+    } else {
+      pool = [];
     }
   } else if (explicitContext) {
     const strictMatches = rawPool.filter((item) => item.strictContextMatch);
@@ -758,10 +826,10 @@ export function sequenceDiscoverMix(
     }
   }
 
-  // Fallback if hard cooldown eliminated almost everything
-  if (pool.length < Math.min(limit, 4) && candidates.length > pool.length) {
-    const fallbackCandidates = candidates
-      .filter((s) => !pool.some((p) => p.song.song_id === s.song_id))
+  // Only recycle oldest non-skipped tracks when user isn't filtering a strict mood AND nothing unplayed remains
+  if (pool.length === 0 && !reqMood && candidates.length > 0) {
+    const nonExcluded = candidates.filter((s) => !excludeIds.has(s.song_id));
+    const fallbackCandidates = nonExcluded
       .sort(
         (a, b) =>
           (cooldownMap.get(a.song_id)?.lastPlayedAt ?? 0) -
@@ -771,6 +839,7 @@ export function sequenceDiscoverMix(
       const nt = normalizeTitle(song.title);
       if (!nt || seenTitles.has(nt)) continue;
       const profile = buildTrackAudioProfile(song, storedMetadata[song.song_id]);
+      if (explicitContext && !matchesContextStrict(song, profile, effCtx)) continue;
       pool.push({
         song,
         profile,

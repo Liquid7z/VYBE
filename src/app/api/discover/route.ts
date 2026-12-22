@@ -27,6 +27,59 @@ export const dynamic = "force-dynamic";
 const MIN_DISCOVER_DURATION_SEC = 60;
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
+// Infinite Official YouTube/Spotify mood queries — streams fresh tracks whenever a pool runs low
+const MOOD_INFINITE_QUERIES: Record<string, string[]> = {
+  sad: [
+    "arijit singh sad heartbreak songs T-Series official",
+    "b praak sad hindi punjabi songs Sony Music India official",
+    "english sad heartbreak ballad official music video VEVO",
+    "jubin nautiyal emotional sad song T-Series official",
+  ],
+  love: [
+    "latest hindi romantic love songs T-Series Sony Music India official",
+    "arijit singh romantic songs Zee Music Company official",
+    "english romantic love songs official music video VEVO",
+  ],
+  chill: [
+    "hindi indie acoustic chill songs official",
+    "anuv jain mitraz prateek kuhad official song",
+    "english bedroom pop chill songs official",
+  ],
+  "late-night": [
+    "hindi late night soulful songs Sony Music India Zee Music official",
+    "english late night R&B chill official music video",
+  ],
+  hiphop: [
+    "desi hip hop official music video Kalamkaar Gully Gang Mass Appeal",
+    "latest punjabi hip hop official song",
+    "english hip hop trending official music video VEVO",
+  ],
+  gangsta: [
+    "karan aujla shubh sidhu moose wala official song",
+    "krsna divine raftaar dhanda nyoliwala official video",
+  ],
+  party: [
+    "hindi party dance songs T-Series YRF official",
+    "punjabi club party bangers official music video",
+  ],
+  roadtrip: [
+    "hindi road trip highway songs Zee Music Sony Music India official",
+    "punjabi long drive songs official",
+  ],
+  "feel-good": [
+    "hindi feel good happy songs T-Series Sony Music India official",
+    "english feel good pop hits official music video",
+  ],
+  dark: [
+    "dark hip hop trap official music video VEVO",
+    "the weeknd travis scott dark official video",
+  ],
+  aggressive: [
+    "hard desi rap drill official Kalamkaar Gully Gang",
+    "aggressive hip hop official music video",
+  ],
+};
+
 // Official YouTube Hindi-first discovery fallback queries by listening context
 const CONTEXT_OFFICIAL_YT_QUERIES: Record<Exclude<ListeningContext, "auto">, string[]> = {
   riders: [
@@ -327,10 +380,11 @@ async function handleDiscover(payload: DiscoverRequestPayload) {
 
   const skippedIds = [
     ...new Set([...(payload.skipped ?? []), ...serverHistory.serverSkippedIds]),
-  ].slice(0, 120);
+  ].slice(0, 200);
   const skipProfile = computeSkipProfile(allSongs, skippedIds);
 
-  const excludeIds = new Set((payload.exclude ?? []).filter(Boolean));
+  // HARD-EXCLUDE BOTH previously played AND skipped songs so Discover NEVER repeats them!
+  const excludeIds = new Set([...(payload.exclude ?? []), ...skippedIds].filter(Boolean));
   const excludeTitles = new Set(
     allSongs.filter((s) => excludeIds.has(s.song_id)).map((s) => normTitle(s.title)),
   );
@@ -356,20 +410,28 @@ async function handleDiscover(payload: DiscoverRequestPayload) {
     if (matched.length >= 6) candidates = matched;
   }
 
-  // Fallback to verified official YouTube channels (T-Series, YRF, Sony Music India, Zee Music)
-  // when unplayed catalog pool is getting low
-  const unplayedCount = candidates.filter(
-    (s) => !excludeIds.has(s.song_id) && !cooldownMap.has(s.song_id),
-  ).length;
+  // Infinite Discovery: when unplayed tracks for this mood/mode drop below limit + 6,
+  // stream fresh official songs live from Spotify (when configured) & official YouTube label channels!
+  const reqMoodKey = (payload.mood ?? "").toLowerCase().trim();
+  const moodPoolCount = reqMoodKey && reqMoodKey !== "all"
+    ? candidates.filter(
+        (s) =>
+          !excludeIds.has(s.song_id) &&
+          !cooldownMap.has(s.song_id) &&
+          (s.tags ?? []).some((t) => t.toLowerCase() === `mood:${reqMoodKey}`),
+      ).length
+    : candidates.filter((s) => !excludeIds.has(s.song_id) && !cooldownMap.has(s.song_id)).length;
+  const unplayedCount = moodPoolCount;
   const liveAdditions: SongCue[] = [];
 
-  if (unplayedCount < limit + 4) {
-    const queries = CONTEXT_OFFICIAL_YT_QUERIES[effectiveContext];
+  if (unplayedCount < limit + 6) {
+    const moodQueries = reqMoodKey && MOOD_INFINITE_QUERIES[reqMoodKey];
+    const queries = moodQueries || CONTEXT_OFFICIAL_YT_QUERIES[effectiveContext];
     const query =
       vibe.length >= 2
         ? `${vibe} T-Series YRF Sony Music official`
         : queries[Math.floor(Math.random() * queries.length)];
-    const live = await searchYouTubeLive(query, 10, { officialOnly: true });
+    const live = await searchYouTubeLive(query, 14, { officialOnly: true });
     for (const item of live) {
       if (!isOfficialPlayableTrack(item, MIN_DISCOVER_DURATION_SEC)) continue;
       if (!isOfficialYouTubeChannel(item.platform_label ?? "", `${item.title} ${item.artist}`)) {
@@ -387,8 +449,31 @@ async function handleDiscover(payload: DiscoverRequestPayload) {
       const dur = Math.max(60, Number(item.duration_sec) || 210);
       const entrySec = Math.round(Math.max(10, Math.min(dur * 0.34, dur * 0.20)));
       const exitSec = Math.min(dur - 10, entrySec + 68);
+      const liveSubtype =
+        reqMoodKey === "sad"
+          ? "sad"
+          : reqMoodKey === "love"
+            ? "romantic"
+            : reqMoodKey === "chill" || reqMoodKey === "late-night"
+              ? "chill"
+              : reqMoodKey === "hiphop" || reqMoodKey === "gangsta"
+                ? "hiphop"
+                : item.subtype;
+      const liveEnergy =
+        reqMoodKey === "sad"
+          ? 3
+          : reqMoodKey === "love" || reqMoodKey === "chill" || reqMoodKey === "late-night"
+            ? 4
+            : item.energy;
       liveAdditions.push({
         ...item,
+        subtype: liveSubtype,
+        energy: liveEnergy,
+        tags: [
+          ...(item.tags ?? []),
+          ...(reqMoodKey && reqMoodKey !== "all" ? [`mood:${reqMoodKey}`] : []),
+          "official-verified",
+        ],
         entry_sec: entrySec,
         exit_sec: exitSec,
         play_full: false,
