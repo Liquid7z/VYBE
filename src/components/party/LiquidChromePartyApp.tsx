@@ -776,7 +776,9 @@ export function LiquidChromePartyApp() {
   const handleContextSwitchLive = useCallback(
     async (nextCtx: ListeningContext) => {
       updateListeningContext(nextCtx);
-      if (!discoverModeRef.current || !engineRef.current) return;
+      if (!engineRef.current) return;
+      discoverModeRef.current = true;
+      moreCursorRef.current = "discover";
       const played = playedLogRef.current.map((s) => s.song_id);
       const exclude = [...new Set([...played, ...getRecentlyPlayedIds()])].slice(-180);
       const res = await fetch("/api/discover", {
@@ -1162,8 +1164,8 @@ export function LiquidChromePartyApp() {
         categories={categories}
         onRetune={handleRetune}
         playedIds={() => playedLogRef.current.map((s) => s.song_id)}
-        listeningContext={discoverModeRef.current ? listeningContext : undefined}
-        onContextChange={discoverModeRef.current ? handleContextSwitchLive : undefined}
+        listeningContext={listeningContext}
+        onContextChange={handleContextSwitchLive}
         onAutoplayFromSeed={handleAutoplayFromSeed}
         onAuthChange={() => void me.refresh()}
       />

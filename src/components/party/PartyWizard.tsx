@@ -659,7 +659,7 @@ export function PartyWizard({
               </form>
             )}
 
-            {/* Compact Context Focus Selector (Riders / Chilling in Room / Party) */}
+            {/* Toggleable Context Mode Pills (Riders / Room / Party) */}
             {!shaadiOn && discoverEnabled && onDiscover && (
               <div className="mx-auto -mt-5 mb-7 flex flex-wrap items-center justify-center gap-2">
                 <span className="mr-1 font-mono text-[10px] uppercase tracking-wider text-[#7c7873]">
@@ -668,7 +668,7 @@ export function PartyWizard({
                 {(
                   [
                     { id: "riders", label: "🏍 Riders" },
-                    { id: "room", label: "🛏 Chilling in Room" },
+                    { id: "room", label: "🛏 Room" },
                     { id: "party", label: "🎉 Party" },
                   ] as const
                 ).map((ctx) => {
@@ -677,17 +677,25 @@ export function PartyWizard({
                     <button
                       key={ctx.id}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => {
-                        onContextChange?.(ctx.id);
-                        onDiscover(ctx.id);
+                        const next = active ? "auto" : ctx.id;
+                        onContextChange?.(next);
                       }}
-                      className={`rounded-full border px-3.5 py-1 text-xs font-medium transition ${
+                      className={`flex items-center gap-1.5 rounded-full border px-3.5 py-1 text-xs font-medium transition active:scale-[0.97] ${
                         active
-                          ? "border-[#c4b5fd] bg-[#c4b5fd]/22 text-[#ede9fe]"
+                          ? "border-[#c4b5fd] bg-[#c4b5fd] text-[#0a0a0c] shadow-[0_0_16px_rgba(196,181,253,0.35)]"
                           : "border-[#f5f0e8]/12 bg-black/30 text-[#a19e99] hover:border-[#c4b5fd]/50 hover:text-white"
                       }`}
                     >
-                      {ctx.label}
+                      <span>{ctx.label}</span>
+                      <span
+                        className={`font-mono text-[9px] font-bold uppercase ${
+                          active ? "text-[#0a0a0c]/75" : "text-[#7c7873]"
+                        }`}
+                      >
+                        {active ? "ON" : "OFF"}
+                      </span>
                     </button>
                   );
                 })}

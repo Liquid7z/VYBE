@@ -547,6 +547,51 @@ export interface SequenceMixOptions {
   unofficialFilteredCount?: number;
 }
 
+export function matchesContextStrict(
+  song: SongCue,
+  profile: TrackAudioProfile,
+  ctx: Exclude<ListeningContext, "auto">,
+): boolean {
+  const tagsLow = (song.tags ?? []).map((t) => t.toLowerCase());
+  const explicitTag = `ctx:${ctx}`;
+  if (tagsLow.includes(explicitTag)) return true;
+  if (ctx === "riders" && (tagsLow.includes("user-trained-riders") || tagsLow.includes("roadtrip"))) {
+    return true;
+  }
+
+  // If the song is explicitly tagged ONLY for another context, exclude it
+  const taggedOthers = (["riders", "room", "party"] as const).filter(
+    (c) => c !== ctx && tagsLow.includes(`ctx:${c}`),
+  );
+  if (taggedOthers.length > 0) return false;
+
+  const env = CONTEXT_ENVELOPES[ctx];
+  if (env.avoidMoods.includes(profile.mood)) return false;
+
+  if (ctx === "riders") {
+    return (
+      ["roadtrip", "indie", "romantic", "pop", "chill"].includes(profile.mood) &&
+      profile.energy >= 0.34 &&
+      profile.energy <= 0.80 &&
+      song.era !== "classic"
+    );
+  }
+  if (ctx === "room") {
+    return (
+      ["chill", "acoustic", "sufi", "romantic", "indie"].includes(profile.mood) &&
+      profile.energy <= 0.62 &&
+      song.subtype !== "dance" &&
+      song.subtype !== "party"
+    );
+  }
+  // party
+  return (
+    ["party", "dance", "edm", "hiphop", "mass", "trap"].includes(profile.mood) &&
+    profile.energy >= 0.68 &&
+    profile.danceability >= 0.68
+  );
+}
+
 export function sequenceDiscoverMix(
   candidates: SongCue[],
   options: SequenceMixOptions,
@@ -572,6 +617,10 @@ export function sequenceDiscoverMix(
     unofficialFilteredCount = 0,
   } = options;
 
+  const explicitContext =
+    options.context === "riders" || options.context === "room" || options.context === "party"
+      ? options.context
+      : null;
   const effCtx = resolveEffectiveContext(options.context);
   const env = CONTEXT_ENVELOPES[effCtx];
   const rng = makeRng(
@@ -586,11 +635,13 @@ export function sequenceDiscoverMix(
   const SOFT_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
 
   // Deduplicate & build audio profiles
-  const pool: {
+  const rawPool: {
     song: SongCue;
     profile: TrackAudioProfile;
     normTitle: string;
     cooldownTier: number;
+    strictContextMatch: boolean;
+    explicitContextTag: boolean;
   }[] = [];
   const seenYt = new Set<string>(excludeYtIds);
   const seenTitles = new Set<string>(excludeTitles);
@@ -618,9 +669,23 @@ export function sequenceDiscoverMix(
     }
 
     const profile = buildTrackAudioProfile(song, storedMetadata[song.song_id]);
-    pool.push({ song, profile, normTitle: nt, cooldownTier });
+    const tagsLow = (song.tags ?? []).map((t) => t.toLowerCase());
+    const strictContextMatch = matchesContextStrict(song, profile, effCtx);
+    const explicitContextTag =
+      tagsLow.includes(`ctx:${effCtx}`) ||
+      (effCtx === "riders" && tagsLow.includes("user-trained-riders"));
+    rawPool.push({ song, profile, normTitle: nt, cooldownTier, strictContextMatch, explicitContextTag });
     seenTitles.add(nt);
     song.youtube_ids.forEach((id) => seenYt.add(id));
+  }
+
+  // When user explicitly toggled Riders / Room / Party, strictly filter to context-specific tracks
+  let pool = rawPool;
+  if (explicitContext) {
+    const strictMatches = rawPool.filter((item) => item.strictContextMatch);
+    if (strictMatches.length >= Math.min(limit, 8)) {
+      pool = strictMatches;
+    }
   }
 
   // Fallback if hard cooldown eliminated almost everything
@@ -636,7 +701,14 @@ export function sequenceDiscoverMix(
       const nt = normalizeTitle(song.title);
       if (!nt || seenTitles.has(nt)) continue;
       const profile = buildTrackAudioProfile(song, storedMetadata[song.song_id]);
-      pool.push({ song, profile, normTitle: nt, cooldownTier: 3 });
+      pool.push({
+        song,
+        profile,
+        normTitle: nt,
+        cooldownTier: 3,
+        strictContextMatch: matchesContextStrict(song, profile, effCtx),
+        explicitContextTag: (song.tags ?? []).some((t) => t.toLowerCase() === `ctx:${effCtx}`),
+      });
       seenTitles.add(nt);
       if (pool.length >= Math.max(limit, 12)) break;
     }
@@ -672,6 +744,10 @@ export function sequenceDiscoverMix(
 
   const scoreContextFit = (song: SongCue, p: TrackAudioProfile): number => {
     let s = 0;
+    const tagsLow = (song.tags ?? []).map((t) => t.toLowerCase());
+    if (tagsLow.includes(`ctx:${effCtx}`)) s += 46;
+    if (tagsLow.includes("trending-2026")) s += 16;
+
     // Energy envelope fit
     if (p.energy >= env.energyMin && p.energy <= env.energyMax) {
       s += 24 - Math.abs(p.energy - env.energyTarget) * 18;

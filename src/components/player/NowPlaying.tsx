@@ -624,7 +624,7 @@ export function NowPlaying({
             OFFICIAL
           </div>
           {onContextChange && !state.finished && (
-            <div className="hidden items-center gap-1 lg:flex">
+            <div className="flex flex-wrap items-center gap-1">
               {(
                 [
                   { id: "riders", label: "🏍 Riders" },
@@ -637,20 +637,25 @@ export function NowPlaying({
                   <button
                     key={ctx.id}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => {
-                      void onContextChange(ctx.id);
+                      const next = active ? "auto" : ctx.id;
+                      void onContextChange(next);
                       setTransient({
-                        text: `Updated next official tracks for ${ctx.label}`,
+                        text:
+                          next === "auto"
+                            ? "Mode toggle OFF · playing balanced trending official mix"
+                            : `${ctx.label} mode ON · queued trending ${ctx.label.replace(/^[^\s]+\s*/, "")} tracks`,
                         until: Date.now() + 4500,
                       });
                     }}
-                    className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] transition ${
+                    className={`flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[10px] transition active:scale-[0.96] ${
                       active
-                        ? "border-[#c4b5fd] bg-[#c4b5fd]/22 text-[#ede9fe]"
+                        ? "border-[#c4b5fd] bg-[#c4b5fd] font-bold text-[#0a0a0c] shadow-[0_0_12px_rgba(196,181,253,0.35)]"
                         : "border-white/12 bg-white/[0.03] text-[#a19e99] hover:border-[#c4b5fd]/50 hover:text-white"
                     }`}
                   >
-                    {ctx.label}
+                    <span>{ctx.label}</span>
                   </button>
                 );
               })}
