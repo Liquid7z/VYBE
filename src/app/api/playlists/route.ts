@@ -4,24 +4,71 @@ import { z } from "zod";
 import { getActiveSessionIdentity } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/repository";
 import { resolveSmartPlaylistSongs, computeSkipProfile, scoreSkipPenalty } from "@/lib/db/party-engine";
+import {
+  ARTIST_ROSTER,
+  buildTrendingNearYouTracks,
+  buildVirtualArtistPlaylist,
+  buildVirtualRegionalPlaylist,
+  getTracksForArtist,
+  readTrackAudioProfiles,
+  resolveUserRegion,
+} from "@/lib/playlists/playlist-hub";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   const slug = req.nextUrl.searchParams.get("slug");
   const db = await getDb();
-  const [allSongs, events] = await Promise.all([
+  const [allSongsRaw, events, profiles] = await Promise.all([
     db.listSongs(),
-    db.listPlaybackEvents(300),
+    db.listPlaybackEvents(400),
+    readTrackAudioProfiles(),
   ]);
+  // Exclude tracks shorter than 60s from playlists & recommendations (DB records remain untouched)
+  const allSongs = allSongsRaw.filter((s) => (Number(s.duration_sec) || 0) >= 60);
   const playCounts = new Map<string, number>();
   for (const ev of events) {
-    if (ev.type === "played" && ev.song_id) {
+    if ((ev.type === "played" || ev.type === "play" || ev.type === "live" || ev.type === "playfull") && ev.song_id) {
       playCounts.set(ev.song_id, (playCounts.get(ev.song_id) ?? 0) + 1);
     }
   }
 
   if (slug) {
+    // 1. Virtual Artist Top Bangers playlist (e.g. artist-shreya-ghoshal, artist-coldplay)
+    if (slug.startsWith("artist-")) {
+      const artistId = slug.slice("artist-".length);
+      const cand = ARTIST_ROSTER.find((c) => c.id === artistId);
+      if (!cand) {
+        return NextResponse.json({ error: "Artist collection not found" }, { status: 404 });
+      }
+      const tracks = getTracksForArtist(allSongs, cand, playCounts, profiles, 20);
+      const virtualEntry = {
+        id: cand.id,
+        name: cand.name,
+        role: cand.role,
+        slug: `artist-${cand.id}`,
+        tagline: cand.tagline,
+        accent: cand.accent,
+        artwork_url: tracks.find((t) => t.artwork_url)?.artwork_url ?? null,
+        track_count: tracks.length,
+        top_tracks: tracks,
+      };
+      return NextResponse.json(
+        { playlist: buildVirtualArtistPlaylist(virtualEntry), cues: tracks },
+        { headers: { "Cache-Control": "no-store, max-age=0" } },
+      );
+    }
+
+    // 2. Virtual location-aware Trending Near You playlist
+    if (slug === "trending-near-you") {
+      const region = resolveUserRegion(req.headers, req.nextUrl.searchParams.get("region"));
+      const tracks = buildTrendingNearYouTracks(allSongs, region, playCounts, profiles, 22);
+      return NextResponse.json(
+        { playlist: buildVirtualRegionalPlaylist(region, tracks), cues: tracks },
+        { headers: { "Cache-Control": "no-store, max-age=0" } },
+      );
+    }
+
     const pl = await db.getSmartPlaylistBySlug(slug);
     if (!pl) {
       return NextResponse.json({ error: "Playlist not found" }, { status: 404 });

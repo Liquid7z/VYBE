@@ -98,6 +98,13 @@ export default function AdminDashboardPage() {
     spotify_configured: boolean;
   } | null>(null);
   const [syncBusy, setSyncBusy] = useState(false);
+  const [dailyArtistsData, setDailyArtistsData] = useState<{
+    date: string;
+    artists: { id: string; name: string; role: "male" | "female" | "band" }[];
+    admin_override?: Partial<Record<"male" | "female" | "band", string | null>>;
+    roster: { id: string; name: string; role: "male" | "female" | "band"; track_count: number }[];
+  } | null>(null);
+  const [artistBusy, setArtistBusy] = useState(false);
   const [songs, setSongs] = useState<SongCue[]>([]);
   const [allSongs, setAllSongs] = useState<SongCue[]>([]);
   const [songQuery, setSongQuery] = useState("");
@@ -273,6 +280,63 @@ export default function AdminDashboardPage() {
       if (data.state) setSyncState(data.state);
     }
   }, []);
+
+  const loadDailyArtists = useCallback(async () => {
+    const res = await fetch("/api/admin/playlists/artists", { cache: "no-store" });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        state?: {
+          date: string;
+          artists: { id: string; name: string; role: "male" | "female" | "band" }[];
+          admin_override?: Partial<Record<"male" | "female" | "band", string | null>>;
+        };
+        roster?: { id: string; name: string; role: "male" | "female" | "band"; track_count: number }[];
+      };
+      if (data.state) {
+        setDailyArtistsData({
+          date: data.state.date,
+          artists: data.state.artists ?? [],
+          admin_override: data.state.admin_override,
+          roster: data.roster ?? [],
+        });
+      }
+    }
+  }, []);
+
+  const rotateDailyArtists = async () => {
+    setArtistBusy(true);
+    try {
+      const res = await fetch("/api/admin/playlists/artists", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ forceRotate: true }),
+      });
+      if (res.ok) {
+        notify("Rotated daily featured artists for all users!");
+        await loadDailyArtists();
+      }
+    } finally {
+      setArtistBusy(false);
+    }
+  };
+
+  const overrideDailyArtist = async (role: "male" | "female" | "band", artistId: string | null) => {
+    setArtistBusy(true);
+    try {
+      const nextOv = { ...(dailyArtistsData?.admin_override ?? {}), [role]: artistId };
+      const res = await fetch("/api/admin/playlists/artists", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ adminOverride: nextOv }),
+      });
+      if (res.ok) {
+        notify(artistId ? `Pinned ${role} spotlight artist` : `Reset ${role} spotlight to auto`);
+        await loadDailyArtists();
+      }
+    } finally {
+      setArtistBusy(false);
+    }
+  };
 
   const triggerTrendingSync = async () => {
     if (syncBusy) return;
@@ -467,6 +531,7 @@ export default function AdminDashboardPage() {
         void Promise.all([
           loadNavItems(),
           loadSyncState(),
+          loadDailyArtists(),
           loadPartyModes(),
           loadCategories(),
           loadSongs(),
@@ -479,7 +544,7 @@ export default function AdminDashboardPage() {
         ]);
       }
     });
-  }, [loadOverview, loadNavItems, loadSyncState, loadPartyModes, loadCategories, loadSongs, loadAllSongs, loadTuning, loadRequests, loadUserSearches, loadPlaylists, loadUsers]);
+  }, [loadOverview, loadNavItems, loadSyncState, loadDailyArtists, loadPartyModes, loadCategories, loadSongs, loadAllSongs, loadTuning, loadRequests, loadUserSearches, loadPlaylists, loadUsers]);
 
   useEffect(() => {
     if (authState === "ready") void loadSongs();
@@ -2966,6 +3031,71 @@ export default function AdminDashboardPage() {
         {/* TAB 7: SMART PLAYLISTS */}
         {tab === "playlists" && (
           <div className="mt-7 space-y-6">
+            {/* Daily Featured Artists Control (Male, Female, Band — synced via Supabase) */}
+            <div className="chrome-panel space-y-4 rounded-3xl border border-[#c4b5fd]/30 p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <span className="rounded-full border border-[#c4b5fd]/35 bg-[#c4b5fd]/15 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[#ede9fe]">
+                    Daily 24h Rotation · {dailyArtistsData?.date ?? "Loading…"}
+                  </span>
+                  <h2 className="mt-2 font-display text-xl font-bold text-[#f5f0e8]">
+                    Artist Top Bangers Spotlight (Male · Female · Band)
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[#a19e99]">
+                    Rotates automatically every 24h IST and stays consistent for all users. Pin any artist manually or force a fresh rotation.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={artistBusy}
+                  onClick={() => void rotateDailyArtists()}
+                  className="chrome-cta-primary rounded-full px-5 py-2 font-display text-xs font-bold uppercase tracking-wider disabled:opacity-50"
+                >
+                  {artistBusy ? "Updating…" : "↻ Rotate Today's Artists"}
+                </button>
+              </div>
+
+              {dailyArtistsData && (
+                <div className="grid gap-3 md:grid-cols-3">
+                  {(["male", "female", "band"] as const).map((role) => {
+                    const current = dailyArtistsData.artists.find((a) => a.role === role);
+                    const pinned = dailyArtistsData.admin_override?.[role] ?? "";
+                    const options = dailyArtistsData.roster.filter((r) => r.role === role);
+                    return (
+                      <div key={role} className="rounded-2xl border border-white/10 bg-black/35 p-4">
+                        <div className="flex items-center justify-between">
+                          <span className="font-mono text-[10px] uppercase tracking-wider text-[#c4b5fd]">
+                            {role} spotlight
+                          </span>
+                          {pinned && (
+                            <span className="rounded-full bg-amber-400/20 px-2 py-0.5 font-mono text-[9px] uppercase text-amber-200">
+                              Pinned
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-1 font-display text-base font-bold text-[#f5f0e8]">
+                          {current?.name ?? "Auto"}
+                        </div>
+                        <select
+                          disabled={artistBusy}
+                          value={pinned}
+                          onChange={(e) => void overrideDailyArtist(role, e.target.value || null)}
+                          className="mt-3 w-full rounded-full border border-white/15 bg-[#121116] px-3 py-1.5 text-xs text-white focus:border-[#c4b5fd] focus:outline-none"
+                        >
+                          <option value="">Auto 24h Rotation</option>
+                          {options.map((opt) => (
+                            <option key={opt.id} value={opt.id}>
+                              Pin: {opt.name} ({opt.track_count} songs)
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
             {/* AI Trend & VYBE Listener Playlist Drafter */}
             <div className="chrome-panel space-y-4 rounded-3xl border border-[#c4b5fd]/35 p-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
