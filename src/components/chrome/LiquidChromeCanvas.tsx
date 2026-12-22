@@ -149,7 +149,7 @@ export function LiquidChromeCanvas({
       typeof window !== "undefined" &&
       (window.innerWidth < 768 || navigator.hardwareConcurrency <= 4);
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.5));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.0 : 1.5));
     renderer.setSize(el.clientWidth || window.innerWidth, el.clientHeight || window.innerHeight);
     renderer.domElement.style.width = "100%";
     renderer.domElement.style.height = "100%";
@@ -177,7 +177,7 @@ export function LiquidChromeCanvas({
       uSubtle: { value: stateRef.current.subtle ? 1 : 0 },
     };
 
-    const geo = new THREE.IcosahedronGeometry(1.58, isMobile ? 22 : 34);
+    const geo = new THREE.IcosahedronGeometry(1.58, isMobile ? 14 : 30);
     const mat = new THREE.ShaderMaterial({
       vertexShader: VERTEX_SHADER,
       fragmentShader: FRAGMENT_SHADER,

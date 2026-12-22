@@ -4,9 +4,9 @@ export const SEED_NAV_ITEMS: NavItemRecord[] = [
   {
     id: "discover",
     label: "Discover",
-    href: "#discover",
+    href: "/discover",
     icon: "∞",
-    kind: "discover",
+    kind: "link",
     is_active: true,
     sort_order: 10,
   },

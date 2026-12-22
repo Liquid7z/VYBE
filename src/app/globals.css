@@ -433,6 +433,14 @@ html[data-xmas] .chrome-root {
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
+@media (max-width: 767px) {
+  .chrome-panel,
+  .studio-nav {
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .clock-blink,
   .paused-stamp,

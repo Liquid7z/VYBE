@@ -805,6 +805,8 @@ export function LiquidChromePartyApp() {
         data.cues.forEach((c) => discoverSeenIdsRef.current.add(c.song_id));
         discoverLastSeedRef.current = data.cues[data.cues.length - 1].song_id;
         engineRef.current.requeue(data.cues);
+        // Immediately switch into the chosen mode's track (never leave a mismatched song playing)
+        if (nextCtx !== "auto") engineRef.current.skip();
       }
     },
     [updateListeningContext],
@@ -839,6 +841,8 @@ export function LiquidChromePartyApp() {
       data.cues.forEach((c) => discoverSeenIdsRef.current.add(c.song_id));
       discoverLastSeedRef.current = data.cues[data.cues.length - 1].song_id;
       engineRef.current.requeue(data.cues);
+      // Drop straight into the selected mood so e.g. Gangsta Vibe plays immediately
+      if (moodId !== "all") engineRef.current.skip();
     }
   }, []);
 

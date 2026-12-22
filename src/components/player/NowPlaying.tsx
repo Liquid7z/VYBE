@@ -251,7 +251,7 @@ export function NowPlaying({
       setPos(engine.getPosition());
       setCutAt(engine.getCutAt());
       setTick((x) => x + 1);
-    }, 150);
+    }, 250);
     return () => clearInterval(t);
   }, [engine]);
 
@@ -642,56 +642,56 @@ export function NowPlaying({
             <TickerLine text={agentNarration} />
           </div>
 
-          {/* Modes, Mood & Quick Actions — single horizontally-scrollable bar on phones */}
-          <div className="no-scrollbar flex items-center justify-between gap-2 overflow-x-auto pb-0.5 lg:justify-end lg:overflow-visible lg:pb-0">
-            <div className="flex shrink-0 items-center gap-1.5">
-              {onContextChange && !state.finished && (
-                <div className="flex shrink-0 items-center gap-1">
-                  {(
-                    [
-                      { id: "riders", label: "🏍 Riders" },
-                      { id: "room", label: "🛏 Room" },
-                      { id: "party", label: "🎉 Party" },
-                    ] as const
-                  ).map((ctx) => {
-                    const active = listeningContext === ctx.id;
-                    return (
-                      <button
-                        key={ctx.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => {
-                          const next = active ? "auto" : ctx.id;
-                          void onContextChange(next);
-                          setTransient({
-                            text:
-                              next === "auto"
-                                ? "Mode toggle OFF · playing balanced trending official mix"
-                                : `${ctx.label} mode ON · queued trending ${ctx.label.replace(/^[^\s]+\s*/, "")} tracks`,
-                            until: Date.now() + 4500,
-                          });
-                        }}
-                        className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 font-mono text-[10px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c4b5fd] active:scale-[0.96] ${
-                          active
-                            ? "border-[#c4b5fd] bg-[#c4b5fd] font-bold text-[#0a0a0c] shadow-[0_0_14px_rgba(196,181,253,0.42)]"
-                            : "border-white/12 bg-white/[0.03] text-[#a19e99] hover:border-[#c4b5fd]/50 hover:text-white"
-                        }`}
-                      >
-                        <span>{ctx.label}</span>
-                        {active && <span className="hidden text-[9px] font-bold opacity-75 sm:inline">· ON</span>}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+          {/* Modes, Mood & Quick Actions — ZERO clipping grid on mobile, inline on desktop */}
+          <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:gap-2">
+            {onContextChange && !state.finished && (
+              <div className="grid grid-cols-3 gap-1.5 lg:flex lg:shrink-0 lg:items-center lg:gap-1">
+                {(
+                  [
+                    { id: "riders", label: "🏍 Riders" },
+                    { id: "room", label: "🛏 Room" },
+                    { id: "party", label: "🎉 Party" },
+                  ] as const
+                ).map((ctx) => {
+                  const active = listeningContext === ctx.id;
+                  return (
+                    <button
+                      key={ctx.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        const next = active ? "auto" : ctx.id;
+                        void onContextChange(next);
+                        setTransient({
+                          text:
+                            next === "auto"
+                              ? "Mode toggle OFF · playing balanced trending official mix"
+                              : `${ctx.label} mode ON · jumping to ${ctx.label.replace(/^[^\s]+\s*/, "")} tracks`,
+                          until: Date.now() + 4500,
+                        });
+                      }}
+                      className={`flex items-center justify-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1.5 font-mono text-[10px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c4b5fd] active:scale-[0.96] lg:py-1 ${
+                        active
+                          ? "border-[#c4b5fd] bg-[#c4b5fd] font-bold text-[#0a0a0c] shadow-[0_0_14px_rgba(196,181,253,0.42)]"
+                          : "border-white/12 bg-white/[0.03] text-[#a19e99] hover:border-[#c4b5fd]/50 hover:text-white"
+                      }`}
+                    >
+                      <span>{ctx.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-2 lg:shrink-0">
               {onMoodChange && !state.finished && (
-                <div className="flex shrink-0 items-center gap-1">
+                <div className="flex min-w-0 items-center gap-1">
                   <button
                     type="button"
                     aria-expanded={moodOpen}
                     aria-pressed={activeMood !== "all"}
                     onClick={() => setMoodOpen((o) => !o)}
-                    className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 font-mono text-[10px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c4b5fd] ${
+                    className={`flex min-w-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 font-mono text-[10px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c4b5fd] lg:py-1 ${
                       activeMood !== "all" || moodOpen
                         ? "border-[#c4b5fd] bg-[#c4b5fd] font-bold text-[#0a0a0c] shadow-[0_0_14px_rgba(196,181,253,0.4)]"
                         : "border-[#c4b5fd]/35 bg-[#c4b5fd]/10 text-[#ede9fe] hover:border-[#c4b5fd]/70"
@@ -700,7 +700,7 @@ export function NowPlaying({
                     <span>
                       {MOOD_SELECTOR_OPTIONS.find((m) => m.id === activeMood)?.emoji ?? "✦"}
                     </span>
-                    <span>
+                    <span className="truncate">
                       {activeMood === "all"
                         ? "Mood"
                         : MOOD_SELECTOR_OPTIONS.find((m) => m.id === activeMood)?.label ?? activeMood}
@@ -718,66 +718,66 @@ export function NowPlaying({
                           until: Date.now() + 4500,
                         });
                       }}
-                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-white/15 bg-black/40 text-[10px] text-[#d6d0c7] transition hover:border-white/40 hover:text-white"
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/15 bg-black/40 text-[10px] text-[#d6d0c7] transition hover:border-white/40 hover:text-white"
                     >
                       ✕
                     </button>
                   )}
                 </div>
               )}
-            </div>
 
-            {!state.finished && activeCue && (
-              <div className="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => void openFloatingMini()}
-                  title="Pop out always-on-top floating Mini Player (stays visible when browser is minimized)"
-                  className={`hidden rounded-full border px-3 py-1 font-mono text-[10px] font-medium transition md:inline-flex md:items-center md:gap-1 ${
-                    miniOpen
-                      ? "border-[#c4b5fd] bg-[#c4b5fd]/20 text-[#ede9fe]"
-                      : "border-[#f5f0e8]/15 bg-[#f5f0e8]/[0.04] text-[#f5f0e8] hover:border-[#c4b5fd]/55"
-                  }`}
-                >
-                  ⧉ {miniOpen ? "MINI OPEN" : "MINI"}
-                </button>
-                {canEditCuts && (
+              {!state.finished && activeCue && (
+                <div className="flex shrink-0 items-center gap-1.5">
                   <button
-                    onClick={() => setEditingCue(activeCue)}
-                    title="Adjust hook IN/OUT"
-                    aria-label="Edit cut"
-                    className="flex h-7 items-center justify-center rounded-full border border-[#f5f0e8]/15 bg-[#f5f0e8]/[0.04] px-2.5 font-mono text-[11px] font-medium text-[#f5f0e8] transition hover:border-[#f5f0e8]/35 hover:bg-[#f5f0e8]/[0.08] sm:h-8 sm:px-3"
+                    type="button"
+                    onClick={() => void openFloatingMini()}
+                    title="Pop out always-on-top floating Mini Player"
+                    className={`hidden rounded-full border px-3 py-1 font-mono text-[10px] font-medium transition md:inline-flex md:items-center md:gap-1 ${
+                      miniOpen
+                        ? "border-[#c4b5fd] bg-[#c4b5fd]/20 text-[#ede9fe]"
+                        : "border-[#f5f0e8]/15 bg-[#f5f0e8]/[0.04] text-[#f5f0e8] hover:border-[#c4b5fd]/55"
+                    }`}
                   >
-                    ✂ <span className="ml-1 hidden xl:inline">CUT</span>
+                    ⧉ {miniOpen ? "MINI OPEN" : "MINI"}
                   </button>
-                )}
-                <button
-                  onClick={() => {
-                    const dropped = engine.dropNext();
-                    if (dropped) {
-                      setTransient({
-                        text: `Removed ${dropped.title} from next slot`,
-                        until: Date.now() + 6000,
-                      });
-                    }
-                  }}
-                  disabled={!nextCue || state.crossfading}
-                  title="Remove the next song"
-                  aria-label="Remove next song"
-                  className="flex h-7 items-center justify-center rounded-full border border-[#f5f0e8]/15 bg-[#f5f0e8]/[0.04] px-2.5 font-mono text-[11px] font-medium text-[#d6d0c7] transition hover:border-[#f5f0e8]/35 hover:text-white disabled:opacity-30 sm:h-8 sm:px-3"
-                >
-                  ✕<span className="ml-1 hidden xl:inline"> NEXT</span>
-                </button>
-                <button
-                  onClick={() => setPlayNextOpen(true)}
-                  title="Search YouTube or catalog to queue next"
-                  aria-label="Play next"
-                  className="flex h-7 items-center justify-center rounded-full border border-[#c4b5fd]/45 bg-[#c4b5fd]/14 px-2.5 font-mono text-[11px] font-semibold text-[#ede9fe] transition hover:border-[#c4b5fd] hover:bg-[#c4b5fd]/25 hover:text-white sm:h-8 sm:px-3"
-                >
-                  ＋<span className="ml-1 hidden xl:inline"> PLAY NEXT</span>
-                </button>
-              </div>
-            )}
+                  {canEditCuts && (
+                    <button
+                      onClick={() => setEditingCue(activeCue)}
+                      title="Adjust hook IN/OUT"
+                      aria-label="Edit cut"
+                      className="flex h-8 w-8 items-center justify-center rounded-full border border-[#f5f0e8]/15 bg-[#f5f0e8]/[0.04] font-mono text-[11px] font-medium text-[#f5f0e8] transition hover:border-[#f5f0e8]/35 sm:w-auto sm:px-3"
+                    >
+                      ✂ <span className="ml-1 hidden xl:inline">CUT</span>
+                    </button>
+                  )}
+                  <button
+                    onClick={() => {
+                      const dropped = engine.dropNext();
+                      if (dropped) {
+                        setTransient({
+                          text: `Removed ${dropped.title} from next slot`,
+                          until: Date.now() + 6000,
+                        });
+                      }
+                    }}
+                    disabled={!nextCue || state.crossfading}
+                    title="Remove the next song"
+                    aria-label="Remove next song"
+                    className="flex h-8 w-8 items-center justify-center rounded-full border border-[#f5f0e8]/15 bg-[#f5f0e8]/[0.04] font-mono text-[11px] font-medium text-[#d6d0c7] transition hover:border-[#f5f0e8]/35 hover:text-white disabled:opacity-30 sm:w-auto sm:px-3"
+                  >
+                    ✕<span className="ml-1 hidden xl:inline"> NEXT</span>
+                  </button>
+                  <button
+                    onClick={() => setPlayNextOpen(true)}
+                    title="Search YouTube or catalog to queue next"
+                    aria-label="Play next"
+                    className="flex h-8 w-8 items-center justify-center rounded-full border border-[#c4b5fd]/45 bg-[#c4b5fd]/14 font-mono text-[11px] font-semibold text-[#ede9fe] transition hover:border-[#c4b5fd] hover:bg-[#c4b5fd]/25 hover:text-white sm:w-auto sm:px-3"
+                  >
+                    ＋<span className="ml-1 hidden xl:inline"> PLAY NEXT</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 

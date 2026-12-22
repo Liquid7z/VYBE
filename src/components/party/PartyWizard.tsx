@@ -543,17 +543,16 @@ export function PartyWizard({
             {!shaadiOn ? (
             <div className="mb-9 flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
               {discoverEnabled && (
-                <button
-                  type="button"
+                <Link
+                  href="/discover"
                   data-stagger
-                  onClick={() => onDiscover?.()}
                   className="group flex h-11 items-center gap-2.5 rounded-full border border-[#f5f0e8]/14 bg-[#17161e]/85 pl-2.5 pr-5 text-sm font-medium text-[#f5f0e8] shadow-[0_8px_24px_rgba(0,0,0,0.38)] backdrop-blur-xl transition duration-200 hover:-translate-y-0.5 hover:border-[#c4b5fd]/55 hover:bg-[#201e2b] active:scale-[0.98]"
                 >
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#c4b5fd]/16 text-base leading-none text-[#c4b5fd] transition group-hover:bg-[#c4b5fd]/28">
                     ∞
                   </span>
                   <span>Discover</span>
-                </button>
+                </Link>
               )}
 
               <button
