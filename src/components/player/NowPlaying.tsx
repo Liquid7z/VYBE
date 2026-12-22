@@ -503,7 +503,7 @@ export function NowPlaying({
     <main
       data-player="true"
       data-paused={isPaused ? "true" : undefined}
-      className="relative z-10 flex h-dvh flex-col overflow-clip px-4 pb-5 pt-4 sm:px-6 lg:px-8"
+      className="relative z-10 flex h-dvh flex-col overflow-clip px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6 sm:pb-5 sm:pt-4 lg:px-8"
     >
       <div
         className="pulse-glow pointer-events-none absolute -left-[20vw] top-[10vh] h-[90vh] w-[90vw] rounded-full bg-[radial-gradient(closest-side,var(--lc-glow),transparent)]"
@@ -515,10 +515,10 @@ export function NowPlaying({
       />
 
       {/* Centered Floating Capsule Header */}
-      <header className="studio-nav relative z-30 flex h-14 items-center gap-4 rounded-full px-4 sm:px-5">
-        <div className="flex shrink-0 items-center gap-2.5">
-          <BrandMark className="h-7 w-7 rounded-full" />
-          <span className="mercury-title font-display text-sm font-bold tracking-[0.06em] sm:text-base">
+      <header className="studio-nav relative z-30 flex h-12 items-center gap-2 rounded-full px-3 sm:h-14 sm:gap-4 sm:px-5">
+        <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+          <BrandMark className="h-6 w-6 rounded-full sm:h-7 sm:w-7" />
+          <span className="mercury-title font-display text-xs font-bold tracking-[0.06em] sm:text-base">
             VYBE
           </span>
         </div>
@@ -535,12 +535,12 @@ export function NowPlaying({
           </button>
         )}
 
-        <div className="ml-auto flex shrink-0 items-center gap-2.5">
+        <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2.5">
           {pos && liveCue && !state.finished && (
             <button
               onClick={() => engine.togglePause()}
               aria-label={isPaused ? "Resume (space)" : "Pause (space)"}
-              className={`flex items-center gap-2 rounded-full border px-3.5 py-1.5 font-mono text-xs tabular-nums transition ${
+              className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[11px] tabular-nums transition sm:gap-2 sm:px-3.5 sm:py-1.5 sm:text-xs ${
                 isPaused
                   ? "border-[#c4b5fd]/60 bg-[#c4b5fd]/15 text-[#ede9fe]"
                   : "border-[#f5f0e8]/12 bg-[#f5f0e8]/[0.05] text-[#f5f0e8] hover:border-[#f5f0e8]/30"
@@ -560,7 +560,7 @@ export function NowPlaying({
       {answers && !state.finished && (
         <button
           onClick={() => setVibeOpen(true)}
-          className="relative z-10 mt-2.5 flex max-w-full items-center gap-2 self-start rounded-full border border-[#f5f0e8]/12 bg-[#f5f0e8]/[0.05] px-3.5 py-1.5 text-xs text-[#f5f0e8] md:hidden"
+          className="relative z-10 mt-2 flex max-w-full items-center gap-2 self-start rounded-full border border-[#f5f0e8]/12 bg-[#f5f0e8]/[0.05] px-3 py-1 text-[11px] text-[#f5f0e8] md:hidden"
         >
           <span className="min-w-0 truncate">{describeAnswers(answers, categories)}</span>
           <span className="shrink-0 font-mono text-[10px] text-[#c4b5fd]">CHANGE</span>
@@ -568,7 +568,7 @@ export function NowPlaying({
       )}
 
       {/* Dual-Deck Stage */}
-      <div className="relative z-10 mt-6 min-h-0 flex-1 [container-type:size]">
+      <div className="relative z-10 mt-3 min-h-0 flex-1 overflow-clip [container-type:size] sm:mt-6">
         <Deck
           id="A"
           slot={slotFor("A")}
@@ -630,148 +630,160 @@ export function NowPlaying({
       )}
 
       {/* Clean Floating Capsule Console Dock */}
-      <div className="chrome-panel relative z-10 mt-3 rounded-[28px] p-3.5 sm:p-4">
-        {/* Agent Telemetry Row */}
-        <div className="mb-3 flex flex-wrap items-center gap-3 border-b border-[#f5f0e8]/[0.08] pb-3 [@media(max-height:500px)]:hidden">
-          <div className="flex shrink-0 items-center gap-2 rounded-full border border-[#c4b5fd]/30 bg-[#c4b5fd]/12 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-widest text-[#ddd6fe]">
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#c4b5fd]" />
-            OFFICIAL
+      <div className="chrome-panel relative z-10 mt-2.5 rounded-[24px] p-3 sm:mt-3 sm:rounded-[28px] sm:p-4">
+        {/* Agent Telemetry & Controls (stacked cleanly on mobile, single row on desktop) */}
+        <div className="mb-2.5 flex flex-col gap-2 border-b border-[#f5f0e8]/[0.08] pb-2.5 sm:mb-3 sm:gap-2.5 sm:pb-3 lg:flex-row lg:items-center lg:gap-3 [@media(max-height:500px)]:hidden">
+          {/* Status / Narration Line — full width on mobile so ticker never clips! */}
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <div className="flex shrink-0 items-center gap-1.5 rounded-full border border-[#c4b5fd]/30 bg-[#c4b5fd]/12 px-2.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-widest text-[#ddd6fe] sm:text-[10px]">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#c4b5fd]" />
+              OFFICIAL
+            </div>
+            <TickerLine text={agentNarration} />
           </div>
-          {onContextChange && !state.finished && (
-            <div className="flex flex-wrap items-center gap-1">
-              {(
-                [
-                  { id: "riders", label: "🏍 Riders" },
-                  { id: "room", label: "🛏 Room" },
-                  { id: "party", label: "🎉 Party" },
-                ] as const
-              ).map((ctx) => {
-                const active = listeningContext === ctx.id;
-                return (
+
+          {/* Modes, Mood & Quick Actions — single horizontally-scrollable bar on phones */}
+          <div className="no-scrollbar flex items-center justify-between gap-2 overflow-x-auto pb-0.5 lg:justify-end lg:overflow-visible lg:pb-0">
+            <div className="flex shrink-0 items-center gap-1.5">
+              {onContextChange && !state.finished && (
+                <div className="flex shrink-0 items-center gap-1">
+                  {(
+                    [
+                      { id: "riders", label: "🏍 Riders" },
+                      { id: "room", label: "🛏 Room" },
+                      { id: "party", label: "🎉 Party" },
+                    ] as const
+                  ).map((ctx) => {
+                    const active = listeningContext === ctx.id;
+                    return (
+                      <button
+                        key={ctx.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          const next = active ? "auto" : ctx.id;
+                          void onContextChange(next);
+                          setTransient({
+                            text:
+                              next === "auto"
+                                ? "Mode toggle OFF · playing balanced trending official mix"
+                                : `${ctx.label} mode ON · queued trending ${ctx.label.replace(/^[^\s]+\s*/, "")} tracks`,
+                            until: Date.now() + 4500,
+                          });
+                        }}
+                        className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 font-mono text-[10px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c4b5fd] active:scale-[0.96] ${
+                          active
+                            ? "border-[#c4b5fd] bg-[#c4b5fd] font-bold text-[#0a0a0c] shadow-[0_0_14px_rgba(196,181,253,0.42)]"
+                            : "border-white/12 bg-white/[0.03] text-[#a19e99] hover:border-[#c4b5fd]/50 hover:text-white"
+                        }`}
+                      >
+                        <span>{ctx.label}</span>
+                        {active && <span className="hidden text-[9px] font-bold opacity-75 sm:inline">· ON</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {onMoodChange && !state.finished && (
+                <div className="flex shrink-0 items-center gap-1">
                   <button
-                    key={ctx.id}
                     type="button"
-                    aria-pressed={active}
-                    onClick={() => {
-                      const next = active ? "auto" : ctx.id;
-                      void onContextChange(next);
-                      setTransient({
-                        text:
-                          next === "auto"
-                            ? "Mode toggle OFF · playing balanced trending official mix"
-                            : `${ctx.label} mode ON · queued trending ${ctx.label.replace(/^[^\s]+\s*/, "")} tracks`,
-                        until: Date.now() + 4500,
-                      });
-                    }}
-                    className={`flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[10px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c4b5fd] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0c] active:scale-[0.96] ${
-                      active
-                        ? "border-[#c4b5fd] bg-[#c4b5fd] font-bold text-[#0a0a0c] shadow-[0_0_14px_rgba(196,181,253,0.42)]"
-                        : "border-white/12 bg-white/[0.03] text-[#a19e99] hover:border-[#c4b5fd]/50 hover:text-white"
+                    aria-expanded={moodOpen}
+                    aria-pressed={activeMood !== "all"}
+                    onClick={() => setMoodOpen((o) => !o)}
+                    className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 font-mono text-[10px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c4b5fd] ${
+                      activeMood !== "all" || moodOpen
+                        ? "border-[#c4b5fd] bg-[#c4b5fd] font-bold text-[#0a0a0c] shadow-[0_0_14px_rgba(196,181,253,0.4)]"
+                        : "border-[#c4b5fd]/35 bg-[#c4b5fd]/10 text-[#ede9fe] hover:border-[#c4b5fd]/70"
                     }`}
                   >
-                    <span>{ctx.label}</span>
-                    {active && <span className="text-[9px] font-bold opacity-75">· ON</span>}
+                    <span>
+                      {MOOD_SELECTOR_OPTIONS.find((m) => m.id === activeMood)?.emoji ?? "✦"}
+                    </span>
+                    <span>
+                      {activeMood === "all"
+                        ? "Mood"
+                        : MOOD_SELECTOR_OPTIONS.find((m) => m.id === activeMood)?.label ?? activeMood}
+                    </span>
                   </button>
-                );
-              })}
+                  {activeMood !== "all" && (
+                    <button
+                      type="button"
+                      aria-label="Clear selected mood"
+                      onClick={() => {
+                        void onMoodChange("all");
+                        setMoodOpen(false);
+                        setTransient({
+                          text: "Mood cleared · playing balanced official mix",
+                          until: Date.now() + 4500,
+                        });
+                      }}
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-white/15 bg-black/40 text-[10px] text-[#d6d0c7] transition hover:border-white/40 hover:text-white"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
-          )}
-          {onMoodChange && !state.finished && (
-            <div className="flex shrink-0 items-center gap-1">
-              <button
-                type="button"
-                aria-expanded={moodOpen}
-                aria-pressed={activeMood !== "all"}
-                onClick={() => setMoodOpen((o) => !o)}
-                className={`flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[10px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c4b5fd] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0a0c] ${
-                  activeMood !== "all" || moodOpen
-                    ? "border-[#c4b5fd] bg-[#c4b5fd] font-bold text-[#0a0a0c] shadow-[0_0_14px_rgba(196,181,253,0.4)]"
-                    : "border-[#c4b5fd]/35 bg-[#c4b5fd]/10 text-[#ede9fe] hover:border-[#c4b5fd]/70"
-                }`}
-              >
-                <span>
-                  {MOOD_SELECTOR_OPTIONS.find((m) => m.id === activeMood)?.emoji ?? "✦"}
-                </span>
-                <span>
-                  {activeMood === "all"
-                    ? "Mood"
-                    : MOOD_SELECTOR_OPTIONS.find((m) => m.id === activeMood)?.label ?? activeMood}
-                </span>
-              </button>
-              {activeMood !== "all" && (
+
+            {!state.finished && activeCue && (
+              <div className="flex shrink-0 items-center gap-1">
                 <button
                   type="button"
-                  aria-label="Clear selected mood"
-                  onClick={() => {
-                    void onMoodChange("all");
-                    setMoodOpen(false);
-                    setTransient({
-                      text: "Mood cleared · playing balanced official mix",
-                      until: Date.now() + 4500,
-                    });
-                  }}
-                  className="flex h-6 w-6 items-center justify-center rounded-full border border-white/15 bg-black/40 text-[10px] text-[#d6d0c7] transition hover:border-white/40 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c4b5fd]"
+                  onClick={() => void openFloatingMini()}
+                  title="Pop out always-on-top floating Mini Player (stays visible when browser is minimized)"
+                  className={`hidden rounded-full border px-3 py-1 font-mono text-[10px] font-medium transition md:inline-flex md:items-center md:gap-1 ${
+                    miniOpen
+                      ? "border-[#c4b5fd] bg-[#c4b5fd]/20 text-[#ede9fe]"
+                      : "border-[#f5f0e8]/15 bg-[#f5f0e8]/[0.04] text-[#f5f0e8] hover:border-[#c4b5fd]/55"
+                  }`}
                 >
-                  ✕
+                  ⧉ {miniOpen ? "MINI OPEN" : "MINI"}
                 </button>
-              )}
-            </div>
-          )}
-          <TickerLine text={agentNarration} />
-
-          {!state.finished && activeCue && (
-            <div className="flex shrink-0 items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => void openFloatingMini()}
-                title="Pop out always-on-top floating Mini Player (stays visible when browser is minimized)"
-                className={`hidden rounded-full border px-3.5 py-1.5 font-mono text-[11px] font-medium transition md:inline-flex md:items-center md:gap-1.5 ${
-                  miniOpen
-                    ? "border-[#c4b5fd] bg-[#c4b5fd]/20 text-[#ede9fe]"
-                    : "border-[#f5f0e8]/15 bg-[#f5f0e8]/[0.04] text-[#f5f0e8] hover:border-[#c4b5fd]/55"
-                }`}
-              >
-                ⧉ {miniOpen ? "MINI OPEN" : "MINI PLAYER"}
-              </button>
-              {canEditCuts && (
+                {canEditCuts && (
+                  <button
+                    onClick={() => setEditingCue(activeCue)}
+                    title="Adjust hook IN/OUT"
+                    aria-label="Edit cut"
+                    className="flex h-7 items-center justify-center rounded-full border border-[#f5f0e8]/15 bg-[#f5f0e8]/[0.04] px-2.5 font-mono text-[11px] font-medium text-[#f5f0e8] transition hover:border-[#f5f0e8]/35 hover:bg-[#f5f0e8]/[0.08] sm:h-8 sm:px-3"
+                  >
+                    ✂ <span className="ml-1 hidden xl:inline">CUT</span>
+                  </button>
+                )}
                 <button
-                  onClick={() => setEditingCue(activeCue)}
-                  title="Adjust hook IN/OUT"
-                  className="rounded-full border border-[#f5f0e8]/15 bg-[#f5f0e8]/[0.04] px-3.5 py-1.5 font-mono text-[11px] font-medium text-[#f5f0e8] transition hover:border-[#f5f0e8]/35 hover:bg-[#f5f0e8]/[0.08]"
+                  onClick={() => {
+                    const dropped = engine.dropNext();
+                    if (dropped) {
+                      setTransient({
+                        text: `Removed ${dropped.title} from next slot`,
+                        until: Date.now() + 6000,
+                      });
+                    }
+                  }}
+                  disabled={!nextCue || state.crossfading}
+                  title="Remove the next song"
+                  aria-label="Remove next song"
+                  className="flex h-7 items-center justify-center rounded-full border border-[#f5f0e8]/15 bg-[#f5f0e8]/[0.04] px-2.5 font-mono text-[11px] font-medium text-[#d6d0c7] transition hover:border-[#f5f0e8]/35 hover:text-white disabled:opacity-30 sm:h-8 sm:px-3"
                 >
-                  ✂ <span className="hidden md:inline">EDIT CUT</span>
+                  ✕<span className="ml-1 hidden xl:inline"> NEXT</span>
                 </button>
-              )}
-              <button
-                onClick={() => {
-                  const dropped = engine.dropNext();
-                  if (dropped) {
-                    setTransient({
-                      text: `Removed ${dropped.title} from next slot`,
-                      until: Date.now() + 6000,
-                    });
-                  }
-                }}
-                disabled={!nextCue || state.crossfading}
-                title="Remove the next song"
-                className="rounded-full border border-[#f5f0e8]/15 bg-[#f5f0e8]/[0.04] px-3.5 py-1.5 font-mono text-[11px] font-medium text-[#d6d0c7] transition hover:border-[#f5f0e8]/35 hover:text-white disabled:opacity-30"
-              >
-                ✕<span className="hidden md:inline"> REMOVE NEXT</span>
-              </button>
-              <button
-                onClick={() => setPlayNextOpen(true)}
-                title="Search YouTube or catalog to queue next"
-                className="rounded-full border border-[#c4b5fd]/45 bg-[#c4b5fd]/14 px-3.5 py-1.5 font-mono text-[11px] font-semibold text-[#ede9fe] transition hover:border-[#c4b5fd] hover:bg-[#c4b5fd]/25 hover:text-white"
-              >
-                ＋<span className="hidden md:inline"> PLAY NEXT</span>
-              </button>
-            </div>
-          )}
+                <button
+                  onClick={() => setPlayNextOpen(true)}
+                  title="Search YouTube or catalog to queue next"
+                  aria-label="Play next"
+                  className="flex h-7 items-center justify-center rounded-full border border-[#c4b5fd]/45 bg-[#c4b5fd]/14 px-2.5 font-mono text-[11px] font-semibold text-[#ede9fe] transition hover:border-[#c4b5fd] hover:bg-[#c4b5fd]/25 hover:text-white sm:h-8 sm:px-3"
+                >
+                  ＋<span className="ml-1 hidden xl:inline"> PLAY NEXT</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Expandable Mood Selector Tray */}
+        {/* Expandable Mood Selector Tray (horizontal scroll on phones, wrap on desktop) */}
         {moodOpen && onMoodChange && !state.finished && (
-          <div className="mb-3 flex flex-wrap items-center gap-1.5 border-b border-[#f5f0e8]/[0.08] pb-3">
+          <div className="no-scrollbar mb-2.5 flex flex-nowrap items-center gap-1.5 overflow-x-auto border-b border-[#f5f0e8]/[0.08] pb-2.5 sm:mb-3 sm:flex-wrap sm:overflow-visible sm:pb-3">
             {MOOD_SELECTOR_OPTIONS.map((m) => {
               const selected = activeMood === m.id;
               return (
@@ -791,7 +803,7 @@ export function NowPlaying({
                       until: Date.now() + 5000,
                     });
                   }}
-                  className={`rounded-full border px-3 py-1 font-mono text-[11px] font-medium transition active:scale-[0.97] ${
+                  className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1 font-mono text-[11px] font-medium transition active:scale-[0.97] ${
                     selected
                       ? "border-[#c4b5fd] bg-[#c4b5fd] font-bold text-[#0a0a0c]"
                       : "border-white/12 bg-black/35 text-[#d6d0c7] hover:border-[#c4b5fd]/55 hover:text-white"

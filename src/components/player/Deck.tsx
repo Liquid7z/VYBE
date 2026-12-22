@@ -94,7 +94,9 @@ export function Deck({
     <section
       ref={sectionRef}
       data-slot={slot}
-      className="deck chrome-panel absolute left-0 top-0 flex w-full flex-col gap-4 rounded-3xl p-5 md:w-[59%] md:p-7"
+      className={`deck chrome-panel absolute left-0 top-0 flex w-full flex-col gap-2.5 rounded-3xl p-4 sm:gap-4 sm:p-5 md:w-[59%] md:p-7 ${
+        slot === "cue" ? "max-md:[@media(max-height:680px)]:hidden" : ""
+      }`}
       aria-hidden={!isLive}
     >
       <header className="flex items-center justify-between gap-4 border-b border-[#f5f0e8]/[0.08] pb-3 font-mono text-xs tracking-wider">
@@ -183,10 +185,10 @@ export function Deck({
             {displayTitle}
           </h2>
           {cue && (
-            <p className="mt-2.5 flex flex-wrap items-center gap-2 truncate text-base font-medium text-[#a19e99] sm:text-lg">
-              <span className="truncate">{cue.artist}</span>
+            <p className="mt-2 flex flex-col items-start gap-1.5 text-sm font-medium text-[#a19e99] sm:mt-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2 sm:text-lg">
+              <span className="max-w-full truncate">{cue.artist}</span>
               {cue.dj_note && isLive && (
-                <span className="shrink-0 rounded-full border border-[#c4b5fd]/35 bg-[#c4b5fd]/12 px-2.5 py-0.5 font-mono text-[10px] tracking-normal text-[#ddd6fe]">
+                <span className="max-w-full shrink-0 truncate rounded-full border border-[#c4b5fd]/35 bg-[#c4b5fd]/12 px-2.5 py-0.5 font-mono text-[10px] tracking-normal text-[#ddd6fe]">
                   ✦ {cue.dj_note}
                 </span>
               )}
@@ -202,7 +204,7 @@ export function Deck({
               onClick={isLive && onTogglePause ? onTogglePause : undefined}
               aria-label={isPaused ? "Tap to resume" : "Tap to pause"}
               title={isPaused ? "Tap to resume" : "Tap to pause"}
-              className={`relative flex h-16 w-16 items-center justify-center rounded-full border border-[#f5f0e8]/20 bg-[#121116] shadow-[0_12px_36px_rgba(0,0,0,0.6),0_0_28px_rgba(196,181,253,0.18)] transition active:scale-95 sm:h-24 sm:w-24 lg:h-28 lg:w-28 ${
+              className={`relative flex h-14 w-14 items-center justify-center rounded-full border border-[#f5f0e8]/20 bg-[#121116] shadow-[0_12px_36px_rgba(0,0,0,0.6),0_0_28px_rgba(196,181,253,0.18)] transition active:scale-95 sm:h-24 sm:w-24 lg:h-28 lg:w-28 ${
                 isLive && status === "live" ? "lc-disc-spin" : ""
               }`}
             >

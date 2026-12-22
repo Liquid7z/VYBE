@@ -942,7 +942,7 @@ export function PartyWizard({
       {/* Bottom Floating Dynamic-Island Dock */}
       {showDockNext && (
         <div className="pointer-events-none fixed inset-x-0 bottom-5 z-30 flex justify-center px-4">
-          <div className="studio-nav pointer-events-auto flex w-full max-w-[660px] items-center justify-between gap-4 rounded-full p-2 pl-5 sm:gap-5">
+          <div className="studio-nav pointer-events-auto flex w-full max-w-[660px] items-center justify-between gap-3 rounded-full p-2 pl-4 sm:gap-5 sm:pl-5">
             <div className="min-w-0 shrink-0">
               <div className="truncate text-sm font-semibold text-[#f5f0e8]">
                 {step === 0

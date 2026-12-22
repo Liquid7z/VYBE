@@ -151,8 +151,8 @@ body {
 }
 @media (max-width: 767px) {
   .deck[data-slot="cue"] {
-    opacity: 0.34;
-    transform: translateY(calc(100cqh - 62%)) scale(0.62);
+    opacity: 0.36;
+    transform: translateY(calc(100cqh - 32%)) scale(0.62);
   }
   .deck[data-slot="out"] {
     opacity: 0;
@@ -429,6 +429,9 @@ html[data-xmas] .chrome-root {
   0% { transform: translate(0); }
   to { transform: translate3d(var(--drift, 0px), 118vh, 0); }
 }
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .clock-blink,
