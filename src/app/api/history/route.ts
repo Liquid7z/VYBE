@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getActiveSessionIdentity } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/repository";
+import { readUserListeningHistory } from "@/lib/music/user-history";
 import { createSupabaseAdminClient, isSupabaseConfigured } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -30,10 +31,11 @@ export async function GET() {
   }
 
   const db = await getDb();
-  const [subs, sets, events, allSongs] = await Promise.all([
+  // STRICT per-user isolation: ONLY this user's own sets + user_history:<uid> (NEVER global events!)
+  const [subs, sets, userHistory, allSongs] = await Promise.all([
     getUserSubscriptionsMap(),
     db.listSavedSets(identity.uid),
-    db.listPlaybackEvents(300),
+    readUserListeningHistory(identity.uid),
     db.listSongs({ includeInactive: true }),
   ]);
 
@@ -52,28 +54,31 @@ export async function GET() {
         title: song.title,
         artist: song.artist,
         action: song.skipped ? "skip" : "played",
+        listened_sec: null as number | null,
+        completion_pct: null as number | null,
+        skip_pos_sec: null as number | null,
         source: s.name || "Saved Set",
         played_at: s.created_at,
       })),
     );
 
-  const historyFromEvents = events
-    .filter((e) => (e.type === "played" || e.type === "playfull" || e.type === "skip") && e.song_id)
-    .slice(0, 60)
-    .map((e) => {
-      const s = e.song_id ? songMap.get(e.song_id) : undefined;
-      return {
-        id: e.id,
-        song_id: e.song_id!,
-        title: s?.title ?? e.song_id!,
-        artist: s?.artist ?? "VYBE Catalog",
-        action: e.type,
-        source: "Live Session",
-        played_at: e.created_at,
-      };
-    });
+  const historyFromPersonalLog = userHistory.map((e) => {
+    const s = songMap.get(e.song_id);
+    return {
+      id: e.id,
+      song_id: e.song_id,
+      title: e.title ?? s?.title ?? e.song_id,
+      artist: e.artist ?? s?.artist ?? "VYBE Catalog",
+      action: e.type === "play" ? "played" : e.type,
+      listened_sec: e.listened_sec ?? null,
+      completion_pct: e.completion_pct ?? null,
+      skip_pos_sec: e.skip_pos_sec ?? null,
+      source: e.source || "Live Session",
+      played_at: e.created_at,
+    };
+  });
 
-  const combined = [...historyFromSets, ...historyFromEvents].sort(
+  const combined = [...historyFromPersonalLog, ...historyFromSets].sort(
     (a, b) => Date.parse(b.played_at) - Date.parse(a.played_at),
   );
 
@@ -83,7 +88,7 @@ export async function GET() {
     const prev = deduped[deduped.length - 1];
     if (prev && prev.song_id === item.song_id && prev.action === item.action) continue;
     deduped.push(item);
-    if (deduped.length >= 100) break;
+    if (deduped.length >= 120) break;
   }
 
   return NextResponse.json(

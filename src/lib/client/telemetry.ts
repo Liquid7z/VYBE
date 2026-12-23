@@ -10,6 +10,14 @@ const RECENT_TTL_MS = 24 * 60 * 60 * 1000; // 24h hard anti-repeat cooldown
 const HISTORY_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7-day soft cooldown & transition memory
 const SKIP_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7-day skip preference window
 
+let activeUserScope = "anon";
+export function setActiveTelemetryUser(uid: string | null | undefined): void {
+  activeUserScope = uid && uid.trim() ? uid.trim().slice(0, 48) : "anon";
+}
+function scopedKey(base: string): string {
+  return activeUserScope === "anon" ? base : `${base}:${activeUserScope}`;
+}
+
 export interface RecentPlayEntry {
   id: string;
   at: number;
@@ -19,7 +27,7 @@ export function recordRecentlyPlayed(song: { song_id: string }): void {
   if (!song?.song_id) return;
   try {
     const now = Date.now();
-    const rawV2 = JSON.parse(localStorage.getItem(RECENT_PLAYED_V2_KEY) ?? "[]") as RecentPlayEntry[];
+    const rawV2 = JSON.parse(localStorage.getItem(scopedKey(RECENT_PLAYED_V2_KEY)) ?? "[]") as RecentPlayEntry[];
     const freshV2 = (Array.isArray(rawV2) ? rawV2 : []).filter(
       (x) =>
         x?.id &&
@@ -28,9 +36,9 @@ export function recordRecentlyPlayed(song: { song_id: string }): void {
         x.id !== song.song_id,
     );
     const nextV2 = [{ id: song.song_id, at: now }, ...freshV2].slice(0, 400);
-    localStorage.setItem(RECENT_PLAYED_V2_KEY, JSON.stringify(nextV2));
+    localStorage.setItem(scopedKey(RECENT_PLAYED_V2_KEY), JSON.stringify(nextV2));
     localStorage.setItem(
-      RECENT_PLAYED_KEY,
+      scopedKey(RECENT_PLAYED_KEY),
       JSON.stringify(
         nextV2
           .filter((x) => now - x.at < RECENT_TTL_MS)
@@ -46,7 +54,7 @@ export function recordRecentlyPlayed(song: { song_id: string }): void {
 export function getRecentPlayHistory(): RecentPlayEntry[] {
   try {
     const now = Date.now();
-    const rawV2 = JSON.parse(localStorage.getItem(RECENT_PLAYED_V2_KEY) ?? "[]") as unknown;
+    const rawV2 = JSON.parse(localStorage.getItem(scopedKey(RECENT_PLAYED_V2_KEY)) ?? "[]") as unknown;
     if (!Array.isArray(rawV2)) return [];
     return rawV2
       .filter(
@@ -82,7 +90,7 @@ export function getRecentlyPlayedIds(): string[] {
       const hardIds = hist.filter((x) => now - x.at < RECENT_TTL_MS).map((x) => x.id);
       if (hardIds.length) return [...new Set(hardIds)].slice(0, 150);
     }
-    const raw = JSON.parse(localStorage.getItem(RECENT_PLAYED_KEY) ?? "[]") as unknown;
+    const raw = JSON.parse(localStorage.getItem(scopedKey(RECENT_PLAYED_KEY)) ?? "[]") as unknown;
     if (!Array.isArray(raw)) return [];
     return raw.filter((id): id is string => typeof id === "string").slice(0, 150);
   } catch {
@@ -93,7 +101,7 @@ export function getRecentlyPlayedIds(): string[] {
 export function getRecentlySkippedIds(): string[] {
   try {
     const now = Date.now();
-    const raw = JSON.parse(localStorage.getItem("lc.skips") ?? "[]") as unknown;
+    const raw = JSON.parse(localStorage.getItem(scopedKey("lc.skips")) ?? "[]") as unknown;
     if (!Array.isArray(raw)) return [];
     const ids = raw
       .filter((x): x is { song_id: string; ts?: string } => {
@@ -196,10 +204,15 @@ export function savePass(pass: string): void {
 interface QueuedEvent {
   type: string;
   song_id?: string | null;
+  title?: string | null;
+  artist?: string | null;
   video_id?: string | null;
   at_sec?: number | null;
   from_sec?: number | null;
   to_sec?: number | null;
+  listened_sec?: number | null;
+  duration_sec?: number | null;
+  completion_pct?: number | null;
   lang?: string | null;
   t: number;
 }
@@ -283,13 +296,14 @@ export function logJump(songId: string, fromSec: number, toSec: number): void {
 
 export function logSkip(songId: string, atSec: number): void {
   try {
-    const arr = JSON.parse(localStorage.getItem("lc.skips") ?? "[]") as unknown[];
+    const key = scopedKey("lc.skips");
+    const arr = JSON.parse(localStorage.getItem(key) ?? "[]") as unknown[];
     arr.push({
       song_id: songId,
       at_sec: Math.round(atSec * 10) / 10,
       ts: new Date().toISOString(),
     });
-    localStorage.setItem("lc.skips", JSON.stringify(arr.slice(-200)));
+    localStorage.setItem(key, JSON.stringify(arr.slice(-200)));
   } catch {
     // ignore
   }
@@ -340,7 +354,7 @@ const LAST_DISCOVER_BATCH_KEY = "lc.lastDiscoverBatch";
 export function recordLastDiscoverBatch(ids: string[]): void {
   try {
     const clean = [...new Set(ids.filter(Boolean))].slice(0, 60);
-    localStorage.setItem(LAST_DISCOVER_BATCH_KEY, JSON.stringify(clean));
+    localStorage.setItem(scopedKey(LAST_DISCOVER_BATCH_KEY), JSON.stringify(clean));
   } catch {
     // ignore
   }
@@ -348,7 +362,7 @@ export function recordLastDiscoverBatch(ids: string[]): void {
 
 export function getLastDiscoverBatchIds(): string[] {
   try {
-    const raw = JSON.parse(localStorage.getItem(LAST_DISCOVER_BATCH_KEY) ?? "[]") as unknown;
+    const raw = JSON.parse(localStorage.getItem(scopedKey(LAST_DISCOVER_BATCH_KEY)) ?? "[]") as unknown;
     if (!Array.isArray(raw)) return [];
     return raw.filter((x): x is string => typeof x === "string" && x.length > 0).slice(0, 60);
   } catch {

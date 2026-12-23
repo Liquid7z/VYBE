@@ -206,6 +206,19 @@ export class PlayerEngine {
     this.requestHandoff("skip");
   }
 
+  /**
+   * Transitions immediately to the next queued song (e.g. after switching Mood/Context)
+   * WITHOUT emitting a fake "skip" event that would corrupt the user's taste profile.
+   */
+  switchNow(): void {
+    const live = this.liveDeck();
+    if (!this.started || this.finished || !live?.cue) return;
+    if (this.crossfading || this.awaitingStart) return;
+    if (this.paused) this.paused = false;
+    this.log(`SWITCH (mood/context) from ${live.cue.song_id}`);
+    this.requestHandoff("skip");
+  }
+
   seek(seconds: number): void {
     const live = this.liveDeck();
     if (

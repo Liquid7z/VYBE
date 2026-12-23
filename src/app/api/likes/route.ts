@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getActiveSessionIdentity } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/repository";
+import { appendUserListeningHistory } from "@/lib/music/user-history";
 import type { SavedSet, SavedSongEntry } from "@/lib/domain/types";
 
 export const dynamic = "force-dynamic";
@@ -100,6 +101,14 @@ export async function POST(req: NextRequest) {
       });
       setId = saved.id;
     }
+
+    await appendUserListeningHistory(identity.uid, {
+      song_id,
+      title,
+      artist,
+      type: shouldLike ? "like" : "unlike",
+      source: "liked_songs",
+    });
 
     return NextResponse.json({
       ok: true,

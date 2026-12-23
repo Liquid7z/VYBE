@@ -41,6 +41,7 @@ import {
   reportEvent,
   reportIosVote,
   sessionId,
+  setActiveTelemetryUser,
 } from "@/lib/client/telemetry";
 import { expandLanguages, expandSubtypes, LANGUAGES, occasionOf, xmasOf } from "@/lib/domain/catalog-meta";
 import type { ListeningContext } from "@/lib/music/audio-profile";
@@ -439,6 +440,11 @@ export function LiquidChromePartyApp({
       if (saved === "riders" || saved === "room" || saved === "party" || saved === "auto") {
         setListeningContext(saved);
       }
+      const savedMood = localStorage.getItem("vybe.mood");
+      if (savedMood && savedMood.length <= 24) {
+        setActiveMood(savedMood);
+        activeMoodRef.current = savedMood;
+      }
     } catch {
       // ignore
     }
@@ -453,6 +459,8 @@ export function LiquidChromePartyApp({
       // ignore
     }
   }, []);
+
+  const liveTrackStartRef = useRef<{ songId: string; startedMs: number; pausedMs: number; pausedAt: number | null } | null>(null);
 
   const [answers, setAnswers] = useState<PartyAnswers | null>(null);
   const [buildResult, setBuildResult] = useState<(SetBuildResponse & { fillersSet: Set<string> }) | null>(null);
@@ -476,6 +484,9 @@ export function LiquidChromePartyApp({
   const [iosAskSongNo, setIosAskSongNo] = useState<number | null>(null);
 
   const me = useMe();
+  useEffect(() => {
+    setActiveTelemetryUser(me.user?.id ?? null);
+  }, [me.user?.id]);
   const finishPartyRef = useRef<() => void>(() => {});
   const [splashDone, setSplashDone] = useState(false);
 
@@ -531,6 +542,12 @@ export function LiquidChromePartyApp({
         const n = ++eventSeqRef.current;
         setEngineEvents((prev) => [...prev.slice(-19), { ...ev, n }]);
         if (ev.type === "live") {
+          liveTrackStartRef.current = {
+            songId: ev.cue.song_id,
+            startedMs: Date.now(),
+            pausedMs: 0,
+            pausedAt: null,
+          };
           recordRecentlyPlayed(ev.cue);
           playedLogRef.current.push({
             song_id: ev.cue.song_id,
@@ -539,36 +556,72 @@ export function LiquidChromePartyApp({
             r: ev.cue.r,
           });
           const count = playedLogRef.current.length;
-          if (PLAYED_MILESTONES.has(count)) {
-            reportEvent({
-              type: "played",
-              song_id: ev.cue.song_id,
-              video_id: ev.cue.youtube_ids[0] ?? null,
-              at_sec: count,
-              to_sec: (Date.now() - partyStartedAtRef.current) / 1000,
-            });
-          }
+          // Log every track start to per-user persistent history (+ milestone global stats)
+          reportEvent({
+            type: PLAYED_MILESTONES.has(count) ? "played" : "live",
+            song_id: ev.cue.song_id,
+            title: ev.cue.title,
+            artist: ev.cue.artist,
+            video_id: ev.cue.youtube_ids[0] ?? null,
+            at_sec: count,
+            duration_sec: ev.cue.duration_sec,
+            to_sec: (Date.now() - partyStartedAtRef.current) / 1000,
+          });
           if (iosVariantRef.current && count === iosVariantRef.current.askAt && !iosVariantRef.current.asked) {
             iosVariantRef.current.asked = true;
             setTimeout(() => setIosAskSongNo(count), 4000);
           }
+        } else if (ev.type === "paused") {
+          if (liveTrackStartRef.current && liveTrackStartRef.current.pausedAt === null) {
+            liveTrackStartRef.current.pausedAt = Date.now();
+          }
+        } else if (ev.type === "resumed") {
+          if (liveTrackStartRef.current && liveTrackStartRef.current.pausedAt !== null) {
+            liveTrackStartRef.current.pausedMs += Date.now() - liveTrackStartRef.current.pausedAt;
+            liveTrackStartRef.current.pausedAt = null;
+          }
         } else if (ev.type === "complete") {
+          const st = liveTrackStartRef.current;
+          const realListened =
+            st && st.songId === ev.cue.song_id
+              ? Math.max(0, (Date.now() - st.startedMs - st.pausedMs) / 1000)
+              : ev.duration;
+          const dur = Math.max(1, ev.duration || ev.cue.duration_sec || 1);
           reportEvent({
             type: "complete",
             song_id: ev.cue.song_id,
+            title: ev.cue.title,
+            artist: ev.cue.artist,
             video_id: ev.cue.youtube_ids[0] ?? null,
             at_sec: ev.at,
-            to_sec: ev.duration,
+            listened_sec: Math.min(dur, realListened),
+            duration_sec: dur,
+            completion_pct: 100,
+            to_sec: dur,
           });
         } else if (ev.type === "skip") {
           const item = [...playedLogRef.current].reverse().find((x) => x.song_id === ev.cue.song_id);
           if (item) item.skipped = true;
-          logSkip(ev.cue.song_id, ev.at);
+          const st = liveTrackStartRef.current;
+          const realListened =
+            st && st.songId === ev.cue.song_id
+              ? Math.max(
+                  0,
+                  ((st.pausedAt ?? Date.now()) - st.startedMs - st.pausedMs) / 1000,
+                )
+              : Math.max(0, ev.at - (ev.cue.entry_sec || 0));
+          const dur = Math.max(1, ev.cue.duration_sec || 210);
+          logSkip(ev.cue.song_id, realListened);
           reportEvent({
             type: "skip",
             song_id: ev.cue.song_id,
+            title: ev.cue.title,
+            artist: ev.cue.artist,
             video_id: ev.cue.youtube_ids[0] ?? null,
-            at_sec: ev.at,
+            at_sec: realListened,
+            listened_sec: realListened,
+            duration_sec: dur,
+            completion_pct: Math.min(100, Math.round((realListened / dur) * 100)),
           });
         } else if (ev.type === "seek") {
           logJump(ev.cue.song_id, ev.from, ev.to);
@@ -811,6 +864,7 @@ export function LiquidChromePartyApp({
         count: 20,
         fresh: true,
         context: chosenCtx,
+        mood: activeMoodRef.current !== "all" ? activeMoodRef.current : undefined,
         nonce: Date.now() ^ Math.floor(Math.random() * 0x7fffffff),
         session: sessionId(),
         seedId,
@@ -907,8 +961,8 @@ export function LiquidChromePartyApp({
         data.cues.forEach((c) => discoverSeenIdsRef.current.add(c.song_id));
         discoverLastSeedRef.current = data.cues[data.cues.length - 1].song_id;
         engineRef.current.requeue(data.cues);
-        // Immediately switch into the chosen mode's track (never leave a mismatched song playing)
-        if (nextCtx !== "auto") engineRef.current.skip();
+        // Immediately switch into the chosen mode's track WITHOUT logging a false skip!
+        if (nextCtx !== "auto") engineRef.current.switchNow();
       }
     },
     [updateListeningContext],
@@ -917,6 +971,11 @@ export function LiquidChromePartyApp({
   const handleMoodChangeLive = useCallback(async (moodId: string) => {
     setActiveMood(moodId);
     activeMoodRef.current = moodId;
+    try {
+      localStorage.setItem("vybe.mood", moodId);
+    } catch {
+      // ignore
+    }
     if (!engineRef.current) return;
     discoverModeRef.current = true;
     moreCursorRef.current = "discover";
@@ -943,8 +1002,8 @@ export function LiquidChromePartyApp({
       data.cues.forEach((c) => discoverSeenIdsRef.current.add(c.song_id));
       discoverLastSeedRef.current = data.cues[data.cues.length - 1].song_id;
       engineRef.current.requeue(data.cues);
-      // Drop straight into the selected mood so e.g. Gangsta Vibe plays immediately
-      if (moodId !== "all") engineRef.current.skip();
+      // Drop straight into the selected mood WITHOUT logging a false skip!
+      if (moodId !== "all") engineRef.current.switchNow();
     }
   }, []);
 

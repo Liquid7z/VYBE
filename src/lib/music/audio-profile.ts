@@ -794,9 +794,8 @@ export function sequenceDiscoverMix(
         if (p.energy > 0.50 || p.bpm > 105) return false;
         if (tagsLow.includes("mood:sad")) return false;
         return (
-          tagsLow.includes("mood:focus") ||
           (song.style ?? "").toLowerCase() === "instrumental" ||
-          (p.energy <= 0.42 && ["chill", "acoustic", "indie"].includes(p.mood))
+          (tagsLow.includes("mood:focus") && p.energy <= 0.45)
         );
       }
       if (reqMood === "chill" || reqMood === "late-night") {
@@ -849,6 +848,41 @@ export function sequenceDiscoverMix(
         pool = bothMatches.length >= Math.min(limit, 5) ? bothMatches : moodMatches;
       } else {
         pool = moodMatches;
+      }
+      // Smart nearest-mood fallback when exact mood has limited unplayed tracks (NEVER crosses mood walls!)
+      if (pool.length < Math.min(limit, 6)) {
+        const MOOD_NEIGHBORS: Record<string, string[]> = {
+          love: ["romantic", "chill", "feel-good"],
+          romantic: ["love", "chill", "late-night"],
+          sad: ["late-night", "chill"],
+          chill: ["late-night", "romantic", "focus"],
+          "late-night": ["chill", "romantic", "sad"],
+          focus: ["chill", "late-night"],
+          hiphop: ["gangsta", "aggressive", "dark"],
+          gangsta: ["hiphop", "aggressive", "dark"],
+          aggressive: ["gangsta", "hiphop", "dark"],
+          dark: ["hiphop", "gangsta", "late-night"],
+          party: ["dance", "feel-good", "hiphop"],
+          dance: ["party", "feel-good", "roadtrip"],
+          "feel-good": ["roadtrip", "dance", "romantic"],
+          roadtrip: ["feel-good", "chill", "romantic"],
+        };
+        const neighbors = MOOD_NEIGHBORS[reqMood] ?? [];
+        const pickedIds = new Set(pool.map((x) => x.song.song_id));
+        const softOnly = ["sad", "love", "romantic", "focus", "chill", "late-night"].includes(reqMood);
+        for (const nb of neighbors) {
+          if (pool.length >= Math.min(limit, 10)) break;
+          for (const item of rawPool) {
+            if (pickedIds.has(item.song.song_id)) continue;
+            if (softOnly && isHardOrParty(item.song, item.profile, (item.song.tags ?? []).map((t) => t.toLowerCase()))) continue;
+            const tagsLow = (item.song.tags ?? []).map((t) => t.toLowerCase());
+            if (tagsLow.includes(`mood:${nb}`) || item.profile.mood === nb) {
+              pool.push(item);
+              pickedIds.add(item.song.song_id);
+              if (pool.length >= Math.min(limit, 10)) break;
+            }
+          }
+        }
       }
     } else {
       pool = [];

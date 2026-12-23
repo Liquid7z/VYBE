@@ -25,6 +25,7 @@ import {
   readRecommendationConfig,
 } from "@/lib/music/rotation";
 import { buildUserTasteProfile, type RawListeningEvent } from "@/lib/music/user-taste";
+import { readUserListeningHistory } from "@/lib/music/user-history";
 import { createSupabaseAdminClient, isSupabaseConfigured } from "@/lib/supabase/server";
 import type { SavedSongEntry, SmartPlaylist, SongCue } from "@/lib/domain/types";
 
@@ -240,7 +241,7 @@ async function readServerPlayHistory(
     }
 
     const cutoffIso = new Date(Date.now() - SEVEN_DAYS_MS).toISOString();
-    const [globalRes, sessionRes, likedRes] = await Promise.all([
+    const [globalRes, sessionRes, likedRes, personalHistory] = await Promise.all([
       sb
         .from("playback_events")
         .select("session_id,song_id,type,created_at")
@@ -261,6 +262,7 @@ async function readServerPlayHistory(
       userId
         ? sb.from("saved_sets").select("name,answers,songs").eq("user_id", userId)
         : Promise.resolve({ data: [] }),
+      userId ? readUserListeningHistory(userId) : Promise.resolve([]),
     ]);
 
     for (const s of likedRes.data ?? []) {
@@ -304,17 +306,30 @@ async function readServerPlayHistory(
       if (seq.length >= 2) sessionSequences.push(seq.reverse().slice(-30));
     }
 
-    for (const row of sessionRes.data ?? []) {
-      const sid = row.song_id as string | null;
+    // Prioritize authenticated user's persistent Supabase history (cross-device, survives logout/login)
+    const personalRows: RawListeningEvent[] = personalHistory.length
+      ? personalHistory
+          .filter((h) => h.type !== "like" && h.type !== "unlike" && h.type !== "playlist_add")
+          .map((h) => ({
+            song_id: h.song_id,
+            type: h.type === "replay" ? "play" : h.type,
+            at_sec: h.skip_pos_sec ?? h.listened_sec ?? h.at_sec ?? null,
+            to_sec: h.duration_sec ?? null,
+            created_at: h.created_at,
+          }))
+      : (sessionRes.data ?? []).map((row) => ({
+          song_id: row.song_id as string | null,
+          type: row.type as string,
+          at_sec: (row as { at_sec?: number | null }).at_sec ?? null,
+          to_sec: (row as { to_sec?: number | null }).to_sec ?? null,
+          created_at: row.created_at as string,
+        }));
+
+    for (const row of personalRows) {
+      const sid = row.song_id;
       if (!sid || sid.includes("|")) continue;
-      sessionEvents.push({
-        song_id: sid,
-        type: row.type as string,
-        at_sec: (row as { at_sec?: number | null }).at_sec ?? null,
-        to_sec: (row as { to_sec?: number | null }).to_sec ?? null,
-        created_at: row.created_at as string,
-      });
-      const at = Date.parse(row.created_at as string);
+      sessionEvents.push(row);
+      const at = Date.parse(row.created_at);
       if (!Number.isFinite(at)) continue;
 
       if (row.type === "skip") {

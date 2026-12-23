@@ -94,7 +94,7 @@ export function Deck({
     <section
       ref={sectionRef}
       data-slot={slot}
-      className={`deck chrome-panel flex w-full flex-col gap-2.5 overflow-hidden rounded-3xl p-3.5 sm:gap-4 sm:p-5 md:absolute md:left-0 md:top-0 md:w-[59%] md:p-7 ${
+      className={`deck chrome-panel flex w-full flex-col gap-3 overflow-hidden rounded-[26px] border border-[#f5f0e8]/14 bg-[#111018]/88 p-4 shadow-[0_18px_46px_rgba(0,0,0,0.48)] sm:gap-4 sm:rounded-[30px] sm:p-6 md:absolute md:left-0 md:top-0 md:w-[59%] md:p-7 ${
         slot === "live"
           ? "max-md:relative"
           : "max-md:pointer-events-none max-md:absolute max-md:left-0 max-md:top-0"
@@ -198,7 +198,7 @@ export function Deck({
           )}
         </div>
 
-        {/* Audio-Only Chrome Disc (Tap to Pause/Resume on Mobile & Desktop) */}
+        {/* Crisp Upright Rounded-Square Album Artwork (Tap to Pause/Resume on Mobile & Desktop) */}
         {cue && slot !== "cue" && (
           <div className="flex shrink-0 flex-col items-center gap-2">
             <button
@@ -206,36 +206,44 @@ export function Deck({
               onClick={isLive && onTogglePause ? onTogglePause : undefined}
               aria-label={isPaused ? "Tap to resume" : "Tap to pause"}
               title={isPaused ? "Tap to resume" : "Tap to pause"}
-              className={`relative flex h-14 w-14 items-center justify-center rounded-full border border-[#f5f0e8]/20 bg-[#121116] shadow-[0_12px_36px_rgba(0,0,0,0.6),0_0_28px_rgba(196,181,253,0.18)] transition active:scale-95 sm:h-24 sm:w-24 lg:h-28 lg:w-28 ${
-                isLive && status === "live" ? "lc-disc-spin" : ""
+              className={`group relative flex h-[74px] w-[74px] items-center justify-center overflow-hidden rounded-2xl border bg-[#16151f] transition active:scale-95 sm:h-24 sm:w-24 sm:rounded-[20px] lg:h-28 lg:w-28 ${
+                isLive && status === "live" && !isPaused
+                  ? "border-[#c4b5fd]/40 shadow-[0_14px_34px_rgba(0,0,0,0.55),0_0_26px_rgba(196,181,253,0.22)]"
+                  : "border-[#f5f0e8]/18 shadow-[0_10px_28px_rgba(0,0,0,0.5)]"
               }`}
             >
               {cue.artwork_url ? (
                 <img
                   src={cue.artwork_url}
-                  alt=""
+                  alt={`${cue.title} artwork`}
                   decoding="async"
-                  className="h-full w-full rounded-full object-cover opacity-85"
+                  className={`h-full w-full object-cover object-center transition duration-300 ${
+                    isLive && isPaused ? "scale-95 opacity-55" : "scale-100 opacity-100 group-hover:scale-[1.03]"
+                  }`}
                 />
               ) : (
-                <div className="h-full w-full rounded-full bg-[conic-gradient(from_0deg,#1a1824,#3a324d,#1a1824,#c4b5fd55,#1a1824)]" />
+                <div className="flex h-full w-full items-center justify-center bg-[linear-gradient(135deg,#1d1a2c,#2e2548,#14131c)] text-xl text-[#c4b5fd]">
+                  ♪
+                </div>
               )}
-              <div className="pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(circle,transparent_28%,rgba(10,10,12,0.4)_100%)]" />
-              <div className="pointer-events-none absolute flex h-5 w-5 items-center justify-center rounded-full border border-[#f5f0e8]/45 bg-[#0a0a0c]/85 text-[8px] text-[#f5f0e8] sm:h-6 sm:w-6 sm:text-[9px]">
-                {isLive && isPaused ? "▶" : ""}
-              </div>
+              <div className="pointer-events-none absolute inset-0 rounded-2xl ring-1 ring-inset ring-white/12 sm:rounded-[20px]" />
+              {isLive && isPaused && (
+                <span className="pointer-events-none absolute flex h-8 w-8 items-center justify-center rounded-full border border-white/30 bg-[#0a0a0c]/80 pl-0.5 text-xs text-[#f5f0e8] shadow-lg backdrop-blur-sm">
+                  ▶
+                </span>
+              )}
             </button>
 
-            <div className="flex h-4 items-end gap-0.5 sm:h-5 sm:gap-1" aria-hidden="true">
-              {[0.65, 1.0, 0.8, 0.9, 0.55].map((h, i) => (
+            <div className="flex h-3.5 items-end gap-[3px] sm:h-4 sm:gap-1" aria-hidden="true">
+              {[0.58, 1.0, 0.72, 0.9, 0.5].map((h, i) => (
                 <span
                   key={i}
-                  className={`w-1 rounded-full bg-gradient-to-t from-[#c4b5fd] to-[#f5f0e8] ${
-                    isLive && status === "live" ? "lc-eq-bar" : "opacity-30"
+                  className={`w-[3px] rounded-full bg-gradient-to-t from-[#c4b5fd] to-[#f5f0e8] sm:w-1 ${
+                    isLive && status === "live" && !isPaused ? "lc-eq-bar" : "opacity-30"
                   }`}
                   style={
                     {
-                      height: `${h * 18}px`,
+                      height: `${h * 15}px`,
                       "--eq-dur": `${0.68 + i * 0.13}s`,
                       "--eq-delay": `${i * 0.08}s`,
                     } as React.CSSProperties
@@ -248,7 +256,7 @@ export function Deck({
       </div>
 
       {cue && slot !== "cue" && (
-        <div className="pb-0.5 pt-0.5 sm:pt-1">
+        <div className="pb-1 pt-0.5 sm:pb-0 sm:pt-1">
           <Waveform
             cue={cue}
             position={position}

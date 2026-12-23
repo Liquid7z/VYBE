@@ -2,14 +2,20 @@ import { NextRequest, NextResponse } from "next/server";
 import { getActiveSessionIdentity } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/repository";
 import { INSTANT_LEARN_LANGUAGES } from "@/lib/domain/catalog-meta";
+import { appendUserListeningHistoryBatch, type UserHistoryEntry } from "@/lib/music/user-history";
 
 interface IncomingEvent {
   type: string;
   song_id?: string | null;
+  title?: string | null;
+  artist?: string | null;
   video_id?: string | null;
   at_sec?: number | null;
   from_sec?: number | null;
   to_sec?: number | null;
+  listened_sec?: number | null;
+  duration_sec?: number | null;
+  completion_pct?: number | null;
   lang?: string | null;
   ago_sec?: number | null;
 }
@@ -31,8 +37,19 @@ export async function POST(req: NextRequest) {
       await db.touchProfileSeen(identity.uid).catch(() => {});
     }
 
+    // Deduplicate identical (song_id, type) events within the same batch
+    const seenBatch = new Set<string>();
+    const dedupedEvents = events.filter((e) => {
+      const k = `${e.type}:${e.song_id ?? ""}:${Math.round((e.at_sec ?? 0) / 5)}`;
+      if (e.song_id && (e.type === "live" || e.type === "play" || e.type === "skip" || e.type === "complete")) {
+        if (seenBatch.has(k)) return false;
+        seenBatch.add(k);
+      }
+      return true;
+    });
+
     await db.insertPlaybackEvents(
-      events.map((e) => ({
+      dedupedEvents.map((e) => ({
         session_id: session,
         type: String(e.type || "unknown").slice(0, 40),
         song_id: e.song_id ?? null,
@@ -47,8 +64,64 @@ export async function POST(req: NextRequest) {
       })),
     );
 
+    // Persist strictly isolated per-user listening history in Supabase
+    if (identity?.uid) {
+      const userEntries: (Omit<UserHistoryEntry, "id" | "created_at"> & { created_at?: string })[] = [];
+      for (const e of dedupedEvents) {
+        if (!e.song_id || e.song_id.includes("|")) continue;
+        const mappedType: UserHistoryEntry["type"] | null =
+          e.type === "live" || e.type === "play" || e.type === "played"
+            ? "play"
+            : e.type === "complete"
+              ? "complete"
+              : e.type === "skip"
+                ? "skip"
+                : e.type === "playfull"
+                  ? "playfull"
+                  : e.type === "cut"
+                    ? "cut"
+                    : null;
+        if (!mappedType) continue;
+        const dur =
+          typeof e.duration_sec === "number" && e.duration_sec > 0
+            ? e.duration_sec
+            : mappedType === "complete" && typeof e.to_sec === "number" && e.to_sec > 0
+              ? e.to_sec
+              : null;
+        const listened =
+          typeof e.listened_sec === "number" && e.listened_sec >= 0
+            ? e.listened_sec
+            : typeof e.at_sec === "number" && e.at_sec >= 0 && mappedType === "skip"
+              ? e.at_sec
+              : null;
+        const completionPct =
+          typeof e.completion_pct === "number"
+            ? e.completion_pct
+            : mappedType === "complete"
+              ? 100
+              : dur && listened !== null
+                ? Math.min(100, Math.round((listened / dur) * 100))
+                : null;
+        userEntries.push({
+          song_id: e.song_id,
+          title: e.title ?? undefined,
+          artist: e.artist ?? undefined,
+          type: mappedType,
+          at_sec: typeof e.at_sec === "number" ? e.at_sec : null,
+          listened_sec: listened,
+          duration_sec: dur,
+          completion_pct: completionPct,
+          skip_pos_sec: mappedType === "skip" && typeof e.at_sec === "number" ? e.at_sec : null,
+          source: "live",
+        });
+      }
+      if (userEntries.length) {
+        await appendUserListeningHistoryBatch(identity.uid, userEntries);
+      }
+    }
+
     // Record tune votes & apply instant-learn seeks when appropriate
-    for (const e of events) {
+    for (const e of dedupedEvents) {
       if (!e.song_id) continue;
       if (e.type === "tune" && typeof e.to_sec === "number") {
         await db.recordTuneVote({
@@ -88,7 +161,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({ ok: true, count: events.length });
+    return NextResponse.json({ ok: true, count: dedupedEvents.length });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to log events" },

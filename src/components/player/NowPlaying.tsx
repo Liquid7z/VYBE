@@ -587,8 +587,11 @@ export function NowPlaying({
         </button>
       )}
 
-      {/* Dual-Deck Stage (auto-sizes to live card on mobile so nothing clips or overlaps UP NEXT) */}
-      <div className="relative z-10 mt-2.5 overflow-clip max-md:my-auto max-md:w-full max-md:shrink-0 max-md:py-1 sm:mt-4 md:mt-6 md:min-h-0 md:flex-1 md:[container-type:size]">
+      {/* Dual-Deck Stage (generous clip padding so all 4 rounded corners & borders render smoothly!) */}
+      <div
+        className="relative z-10 mt-2.5 overflow-x-clip max-md:my-auto max-md:w-full max-md:shrink-0 max-md:py-2 sm:mt-4 md:mt-6 md:min-h-0 md:flex-1 md:[container-type:size]"
+        style={{ overflowClipMargin: "18px" }}
+      >
         <Deck
           id="A"
           slot={slotFor("A")}
@@ -653,11 +656,11 @@ export function NowPlaying({
       {!state.finished && nextCue && (
         <div
           aria-label={`Up next: ${nextCue.title} by ${nextCue.artist}`}
-          className="chrome-panel relative z-10 mt-2 flex w-full max-w-full shrink-0 items-center gap-2.5 overflow-hidden rounded-2xl border border-[#f5f0e8]/12 px-3 py-2 md:hidden"
+          className="chrome-panel relative z-10 mt-2.5 flex w-full max-w-full shrink-0 items-center gap-3 overflow-hidden rounded-[22px] border border-[#f5f0e8]/14 bg-[#111018]/85 px-3 py-2.5 md:hidden"
         >
-          <div className="h-10 w-10 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-black/50">
+          <div className="h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-white/12 bg-[#16151f]">
             {nextCue.artwork_url ? (
-              <img src={nextCue.artwork_url} alt="" decoding="async" className="h-full w-full object-cover" />
+              <img src={nextCue.artwork_url} alt="" decoding="async" className="h-full w-full object-cover object-center" />
             ) : (
               <div className="flex h-full w-full items-center justify-center text-xs text-[#c4b5fd]">
                 ♪
