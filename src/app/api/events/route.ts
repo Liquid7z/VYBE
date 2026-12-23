@@ -3,9 +3,11 @@ import { getActiveSessionIdentity } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/repository";
 import { INSTANT_LEARN_LANGUAGES } from "@/lib/domain/catalog-meta";
 import { appendUserListeningHistoryBatch, type UserHistoryEntry } from "@/lib/music/user-history";
+import { computeCompletion, normalizeEventType } from "@/lib/music/recommendation-engine";
 
 interface IncomingEvent {
   type: string;
+  idempotency_key?: string | null;
   song_id?: string | null;
   title?: string | null;
   artist?: string | null;
@@ -37,11 +39,16 @@ export async function POST(req: NextRequest) {
       await db.touchProfileSeen(identity.uid).catch(() => {});
     }
 
-    // Deduplicate identical (song_id, type) events within the same batch
+    // Deduplicate by idempotency_key OR identical (song_id, normalized type, 5s bucket)
     const seenBatch = new Set<string>();
     const dedupedEvents = events.filter((e) => {
-      const k = `${e.type}:${e.song_id ?? ""}:${Math.round((e.at_sec ?? 0) / 5)}`;
-      if (e.song_id && (e.type === "live" || e.type === "play" || e.type === "skip" || e.type === "complete")) {
+      if (e.idempotency_key) {
+        if (seenBatch.has(`idem:${e.idempotency_key}`)) return false;
+        seenBatch.add(`idem:${e.idempotency_key}`);
+      }
+      const norm = normalizeEventType(e.type) ?? e.type;
+      const k = `${norm}:${e.song_id ?? ""}:${Math.round((e.at_sec ?? 0) / 5)}`;
+      if (e.song_id && norm !== "song_progress") {
         if (seenBatch.has(k)) return false;
         seenBatch.add(k);
       }
@@ -69,18 +76,27 @@ export async function POST(req: NextRequest) {
       const userEntries: (Omit<UserHistoryEntry, "id" | "created_at"> & { created_at?: string })[] = [];
       for (const e of dedupedEvents) {
         if (!e.song_id || e.song_id.includes("|")) continue;
+        const canonical = normalizeEventType(e.type);
         const mappedType: UserHistoryEntry["type"] | null =
-          e.type === "live" || e.type === "play" || e.type === "played"
+          canonical === "song_started" || e.type === "live" || e.type === "play" || e.type === "played"
             ? "play"
-            : e.type === "complete"
+            : canonical === "song_completed" || e.type === "complete"
               ? "complete"
-              : e.type === "skip"
+              : canonical === "song_skipped" || e.type === "skip"
                 ? "skip"
-                : e.type === "playfull"
-                  ? "playfull"
-                  : e.type === "cut"
-                    ? "cut"
-                    : null;
+                : canonical === "song_liked"
+                  ? "like"
+                  : canonical === "song_unliked"
+                    ? "unlike"
+                    : canonical === "song_replayed"
+                      ? "replay"
+                      : canonical === "playlist_added"
+                        ? "playlist_add"
+                        : e.type === "playfull"
+                          ? "playfull"
+                          : e.type === "cut"
+                            ? "cut"
+                            : null;
         if (!mappedType) continue;
         const dur =
           typeof e.duration_sec === "number" && e.duration_sec > 0
@@ -100,7 +116,7 @@ export async function POST(req: NextRequest) {
             : mappedType === "complete"
               ? 100
               : dur && listened !== null
-                ? Math.min(100, Math.round((listened / dur) * 100))
+                ? Math.round(computeCompletion(listened, dur) * 100)
                 : null;
         userEntries.push({
           song_id: e.song_id,

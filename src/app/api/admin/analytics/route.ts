@@ -268,6 +268,24 @@ export async function GET() {
       .sort((a, b) => b.plays + b.likes * 2 - (a.plays + a.likes * 2))
       .slice(0, 15);
 
+    const catalogueByLanguage: Record<string, number> = {};
+    const catalogueByMood: Record<string, number> = {};
+    for (const s of songsRes.data ?? []) {
+      if (s.is_active === false) continue;
+      const lang = String(s.language || "unknown").toLowerCase();
+      catalogueByLanguage[lang] = (catalogueByLanguage[lang] ?? 0) + 1;
+      for (const tag of (s.tags as string[]) ?? []) {
+        if (tag.startsWith("mood:")) {
+          const m = tag.slice(5).toLowerCase();
+          catalogueByMood[m] = (catalogueByMood[m] ?? 0) + 1;
+        }
+      }
+    }
+
+    const mostReplayed = [...withRates]
+      .filter((s) => s.plays >= 2)
+      .sort((a, b) => b.plays - a.plays)
+      .slice(0, 15);
     const totalAttempts = Math.max(1, totalPlays + totalSkips);
     return NextResponse.json(
       {
@@ -281,13 +299,19 @@ export async function GET() {
           avgSkipSec: skipSecCount > 0 ? Math.round(skipSecTotal / skipSecCount) : 0,
           earlySkipRate: Math.round((totalEarlySkips / totalAttempts) * 100),
           acceptRate: Math.round(((totalPlays + totalCompletions) / Math.max(1, totalPlays + totalCompletions + totalEarlySkips)) * 100),
+          likeConversionRate: Number(((totalLikes / Math.max(1, totalPlays)) * 100).toFixed(1)),
           totalListenMinutes: Math.round(totalListenSec / 60),
           repeatPlays,
         },
         favouriteMoods,
         mostPlayed,
+        mostReplayed,
         mostLiked,
         mostSkipped,
+        catalogueCoverage: {
+          byLanguage: catalogueByLanguage,
+          byMood: catalogueByMood,
+        },
         artists,
         daily: [...dailyMap.values()],
         weekly,

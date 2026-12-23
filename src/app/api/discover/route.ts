@@ -28,6 +28,7 @@ import {
 import { resolveUserRegion } from "@/lib/playlists/playlist-hub";
 import { buildUserTasteProfile, type RawListeningEvent } from "@/lib/music/user-taste";
 import { isTrackApprovedForPublic } from "@/lib/music/discover-approval";
+import { estimateSessionMood } from "@/lib/music/recommendation-engine";
 import { readUserListeningHistory } from "@/lib/music/user-history";
 import { createSupabaseAdminClient, isSupabaseConfigured } from "@/lib/supabase/server";
 import type { SavedSongEntry, SmartPlaylist, SongCue } from "@/lib/domain/types";
@@ -610,6 +611,31 @@ async function handleDiscover(payload: DiscoverRequestPayload, reqHeaders?: Head
     unofficialFilteredCount,
   });
 
+  const sessionMood = estimateSessionMood({
+    explicitMood: reqMoodKey && reqMoodKey !== "all" ? reqMoodKey : null,
+    sessionSongs: recentSessionSongs.map((s) => ({
+      song_id: s.song_id,
+      title: s.title,
+      artist: s.artist,
+      language: s.language,
+      subtype: s.subtype,
+      energy: s.energy,
+      duration_sec: s.duration_sec,
+      tags: s.tags ?? [],
+      youtube_ids: s.youtube_ids ?? [],
+    })),
+    recentEvents: serverHistory.sessionEvents.slice(0, 20).map((e) => ({
+      user_id: identity?.uid ?? "anon",
+      session_id: payload.session ?? "anon",
+      song_id: e.song_id,
+      type: e.type,
+      listened_sec: e.at_sec ?? null,
+      duration_sec: e.to_sec ?? null,
+      created_at: e.created_at,
+    })),
+    learnedTimeMood: userTaste.summary.topMoods[0] ?? rotation.preferredMoods[0] ?? null,
+  });
+
   return NextResponse.json(
     {
       cues,
@@ -618,6 +644,7 @@ async function handleDiscover(payload: DiscoverRequestPayload, reqHeaders?: Head
       playback_mode: "single_official",
       mix_meta: {
         ...diagnostics,
+        session_mood: sessionMood,
         rotation: {
           day: rotation.dayName,
           slot: rotation.slotId,
