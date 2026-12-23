@@ -1,17 +1,26 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db/repository";
 import { isOfficialPlayableTrack } from "@/lib/domain/track-filter";
+import { isTrackApprovedForPublic } from "@/lib/music/discover-approval";
+import { readTrackAudioProfiles } from "@/lib/music/trending-sync";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
     const db = await getDb();
-    const songs = await db.listSongs({ includeInactive: false });
+    const [songs, profiles] = await Promise.all([
+      db.listSongs({ includeInactive: false }),
+      readTrackAudioProfiles(),
+    ]);
     const withArt = songs.filter(
       (s) =>
         s.artwork_url &&
         (Number(s.duration_sec) || 0) >= 60 &&
+        isTrackApprovedForPublic(
+          s.song_id,
+          profiles as Record<string, { approval_status?: string | null; official_verified?: boolean | null }>,
+        ) &&
         isOfficialPlayableTrack(s, 60),
     );
     // Prioritize Hindi + popular tracks with real artwork for the loading showcase

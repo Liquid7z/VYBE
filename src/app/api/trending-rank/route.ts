@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { readMostPlayedConfig } from "@/lib/music/most-played-config";
+import { isTrackApprovedForPublic } from "@/lib/music/discover-approval";
+import { readTrackAudioProfiles } from "@/lib/music/trending-sync";
 import { createSupabaseAdminClient, isSupabaseConfigured } from "@/lib/supabase/server";
 import type { SavedSongEntry } from "@/lib/domain/types";
 
@@ -27,7 +29,7 @@ export async function GET() {
       return NextResponse.json({ enabled: false, items: [] }, { headers: { "Cache-Control": "no-store" } });
     }
 
-    const [songsRes, eventsRes, setsRes] = await Promise.all([
+    const [songsRes, eventsRes, setsRes, profiles] = await Promise.all([
       sb
         .from("songs")
         .select("song_id,title,artist,artwork_url,language,subtype,duration_sec,is_active")
@@ -38,6 +40,7 @@ export async function GET() {
         .in("type", ["played", "play", "live", "complete", "playfull"])
         .limit(4000),
       sb.from("saved_sets").select("user_id,name,answers,songs"),
+      readTrackAudioProfiles(),
     ]);
 
     const songMap = new Map<
@@ -53,7 +56,16 @@ export async function GET() {
       }
     >();
     for (const s of songsRes.data ?? []) {
-      songMap.set(s.song_id as string, {
+      const sid = s.song_id as string;
+      if (
+        !isTrackApprovedForPublic(
+          sid,
+          profiles as Record<string, { approval_status?: string | null; official_verified?: boolean | null }>,
+        )
+      ) {
+        continue;
+      }
+      songMap.set(sid, {
         song_id: s.song_id as string,
         title: (s.title as string) || (s.song_id as string),
         artist: (s.artist as string) || "Unknown",

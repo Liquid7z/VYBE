@@ -21,6 +21,7 @@ interface StagedTrack {
   genre: string;
   moods: string[];
   energy: number;
+  bpm?: number | null;
   official_channel: string | null;
   artwork_url: string | null;
   artwork_verified: boolean;
@@ -59,10 +60,10 @@ interface QueueCounts {
 }
 
 const STATUS_STYLE: Record<ApprovalStatus, string> = {
-  pending: "border-amber-400/40 bg-amber-500/15 text-amber-200",
-  approved: "border-emerald-400/40 bg-emerald-500/15 text-emerald-200",
-  rejected: "border-rose-400/40 bg-rose-500/15 text-rose-200",
-  needs_review: "border-orange-400/40 bg-orange-500/15 text-orange-200",
+  pending: "border-amber-400/45 bg-amber-500/15 text-amber-200",
+  approved: "border-emerald-400/45 bg-emerald-500/15 text-emerald-200",
+  rejected: "border-rose-400/45 bg-rose-500/15 text-rose-200",
+  needs_review: "border-orange-400/45 bg-orange-500/15 text-orange-200",
 };
 
 function fmtDur(sec: number) {
@@ -86,8 +87,9 @@ export function AdminDiscoverPanel({ onNotify }: { onNotify: (msg: string) => vo
   const [moodFilter, setMoodFilter] = useState<string>("all");
   const [searchQ, setSearchQ] = useState<string>("");
   const [importText, setImportText] = useState<string>("");
+  const [importOpen, setImportOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [previewYtId, setPreviewYtId] = useState<string | null>(null);
+  const [previewTrack, setPreviewTrack] = useState<StagedTrack | null>(null);
   const [editing, setEditing] = useState<StagedTrack | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
@@ -106,9 +108,8 @@ export function AdminDiscoverPanel({ onNotify }: { onNotify: (msg: string) => vo
       };
       setTracks(data.tracks ?? []);
       setImports(data.imports ?? []);
-      setCounts(data.counts ?? counts);
+      if (data.counts) setCounts(data.counts);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [statusFilter, langFilter, moodFilter, searchQ]);
 
   useEffect(() => {
@@ -123,7 +124,12 @@ export function AdminDiscoverPanel({ onNotify }: { onNotify: (msg: string) => vo
         headers: { "content-type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const json = (await res.json()) as { error?: string; stagedCount?: number; approved?: number; skipped?: unknown[]; duplicates?: number };
+      const json = (await res.json()) as {
+        error?: string;
+        stagedCount?: number;
+        approved?: number;
+        skipped?: unknown[];
+      };
       if (!res.ok) {
         onNotify(json.error || "Action failed");
         return false;
@@ -144,8 +150,9 @@ export function AdminDiscoverPanel({ onNotify }: { onNotify: (msg: string) => vo
     if (!inputs.length) return;
     const res = await callAction({ action: "import_seeds", inputs });
     if (res && typeof res === "object" && "stagedCount" in res) {
-      onNotify(`Imported ${res.stagedCount ?? 0} verified track(s) as pending/needs_review`);
+      onNotify(`Staged ${res.stagedCount ?? 0} verified track(s) as pending/needs_review`);
       setImportText("");
+      setImportOpen(false);
     }
   };
 
@@ -173,342 +180,336 @@ export function AdminDiscoverPanel({ onNotify }: { onNotify: (msg: string) => vo
 
   return (
     <div className="mt-7 space-y-6">
-      {/* Status KPI Strip */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        {(
-          [
-            { key: "pending", label: "Pending Review", val: counts.pending, cls: "text-amber-300" },
-            { key: "needs_review", label: "Needs Review", val: counts.needs_review, cls: "text-orange-300" },
-            { key: "approved", label: "Approved (Live)", val: counts.approved, cls: "text-emerald-300" },
-            { key: "rejected", label: "Rejected", val: counts.rejected, cls: "text-rose-300" },
-            { key: "all", label: "Duplicates Flagged", val: counts.duplicates, cls: "text-[#c4b5fd]" },
-          ] as const
-        ).map((c) => (
-          <button
-            key={c.label}
-            type="button"
-            onClick={() => setStatusFilter(c.key)}
-            className="chrome-panel rounded-2xl p-4 text-left transition hover:border-[#c4b5fd]/50"
-          >
-            <div className="font-mono text-[10px] uppercase tracking-wider text-[#a19e99]">{c.label}</div>
-            <div className={`mt-1 font-display text-2xl font-bold ${c.cls}`}>{c.val}</div>
-          </button>
-        ))}
-      </div>
-
-      {/* Alternative Permitted Import Workflow */}
-      <div className="chrome-panel rounded-3xl p-5 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+      {/* Discover-Matched Hero Console (mirrors public /discover floating dock) */}
+      <div className="chrome-panel rounded-[30px] border border-[#f5f0e8]/14 bg-[#111018]/88 p-5 shadow-[0_18px_46px_rgba(0,0,0,0.48)] sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#f5f0e8]/[0.08] pb-4">
           <div>
-            <h2 className="font-display text-lg font-bold text-[#f5f0e8]">
-              Discover Source Import &amp; Verification
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#c4b5fd]/35 bg-[#c4b5fd]/12 px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-widest text-[#ddd6fe]">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#c4b5fd]" />
+              Admin Discover Mirror
+            </div>
+            <h2 className="mt-2 font-display text-2xl font-bold tracking-[-0.02em] text-[#f5f0e8] sm:text-3xl">
+              Discover Approval Studio
             </h2>
-            <p className="mt-1 text-xs text-[#a19e99]">
-              Paste YouTube watch URLs, 11-char video IDs, or <code className="text-[#c4b5fd]">RD*</code> Mix URLs (one per line). Verified via permitted YouTube oEmbed + iTunes IN — staged as <strong className="text-amber-200">pending</strong>/<strong className="text-orange-200">needs_review</strong> and NEVER exposed to users until approved.
+            <p className="mt-1 max-w-2xl text-xs text-[#a19e99]">
+              Visually matched to public <code className="text-[#c4b5fd]">/discover</code>. Pending, rejected, and needs-review tracks are blocked server-side and never reach listeners until approved.
             </p>
           </div>
-          <span className="rounded-full border border-amber-400/35 bg-amber-500/10 px-3 py-1 font-mono text-[10px] text-amber-200">
-            No Scraping · RD* Seed Mode
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setImportOpen((o) => !o)}
+              className="chrome-cta-primary rounded-full px-4 py-2 text-xs font-semibold"
+            >
+              {importOpen ? "Close Importer" : "＋ Import Sources"}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void callAction({ action: "detect_duplicates" }, "Duplicate scan complete")}
+              className="rounded-full border border-[#f5f0e8]/18 bg-[#f5f0e8]/[0.04] px-4 py-2 font-mono text-[11px] text-[#f5f0e8] hover:border-[#c4b5fd]"
+            >
+              Scan Duplicates
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleBulkApprove()}
+              className="rounded-full border border-emerald-400/45 bg-emerald-500/15 px-4 py-2 font-mono text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-40"
+            >
+              ✓ Bulk Approve Valid{selectedIds.size ? ` (${selectedIds.size})` : ""}
+            </button>
+          </div>
         </div>
 
-        <textarea
-          rows={3}
-          value={importText}
-          onChange={(e) => setImportText(e.target.value)}
-          placeholder={"https://youtube.com/watch?v=VdyBtGaspss\nhttps://youtube.com/playlist?list=RDjZa0YyB5ZhY"}
-          className="mt-3 w-full rounded-2xl border border-[#f5f0e8]/15 bg-black/45 p-3 font-mono text-xs text-white placeholder:text-white/30 focus:border-[#c4b5fd] focus:outline-none"
-        />
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={busy || !importText.trim()}
-            onClick={() => void handleImport()}
-            className="chrome-cta-primary rounded-full px-5 py-2 text-xs font-semibold disabled:opacity-40"
-          >
-            {busy ? "Verifying…" : "Verify & Stage Tracks"}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void callAction({ action: "detect_duplicates" }, "Duplicate scan complete")}
-            className="rounded-full border border-white/20 px-4 py-2 text-xs text-[#f5f0e8] hover:border-[#c4b5fd]"
-          >
-            Scan Duplicates
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void handleBulkApprove()}
-            className="rounded-full border border-emerald-400/45 bg-emerald-500/15 px-4 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-40"
-          >
-            Bulk Approve Valid{selectedIds.size ? ` (${selectedIds.size})` : " Pending"}
-          </button>
+        {/* Status Pill Bar */}
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          {(
+            [
+              { key: "all", label: `All (${counts.total})` },
+              { key: "pending", label: `Pending (${counts.pending})` },
+              { key: "needs_review", label: `Needs Review (${counts.needs_review})` },
+              { key: "approved", label: `Approved (${counts.approved})` },
+              { key: "rejected", label: `Rejected (${counts.rejected})` },
+            ] as const
+          ).map((s) => (
+            <button
+              key={s.key}
+              type="button"
+              onClick={() => setStatusFilter(s.key)}
+              className={`rounded-full border px-3.5 py-1.5 font-mono text-[11px] font-semibold transition ${
+                statusFilter === s.key
+                  ? "border-[#c4b5fd] bg-[#c4b5fd] text-[#0a0a0c]"
+                  : "border-white/12 bg-black/35 text-[#d6d0c7] hover:border-[#c4b5fd]/55"
+              }`}
+            >
+              {s.label}
+            </button>
+          ))}
+          <input
+            value={searchQ}
+            onChange={(e) => setSearchQ(e.target.value)}
+            placeholder="Search title, artist, album, source…"
+            className="ml-auto min-w-[200px] flex-1 rounded-full border border-white/15 bg-black/45 px-4 py-1.5 text-xs text-white placeholder:text-white/35 sm:max-w-xs"
+          />
         </div>
-      </div>
 
-      {/* Filters */}
-      <div className="chrome-panel flex flex-wrap items-center gap-2.5 rounded-2xl p-3.5">
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded-full border border-white/15 bg-black/50 px-3 py-1.5 font-mono text-xs text-white"
-        >
-          <option value="all">All Statuses</option>
-          <option value="pending">Pending</option>
-          <option value="needs_review">Needs Review</option>
-          <option value="approved">Approved</option>
-          <option value="rejected">Rejected</option>
-        </select>
-        <select
-          value={langFilter}
-          onChange={(e) => setLangFilter(e.target.value)}
-          className="rounded-full border border-white/15 bg-black/50 px-3 py-1.5 font-mono text-xs text-white"
-        >
+        {/* Matching Public /discover Language Pill Strip */}
+        <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[#f5f0e8]/[0.06] pt-3">
           {LANGUAGE_SELECTOR_OPTIONS.map((l) => (
-            <option key={l.id} value={l.id}>
-              {l.id === "all" ? "All Languages" : l.label}
-            </option>
+            <button
+              key={l.id}
+              type="button"
+              onClick={() => setLangFilter(langFilter === l.id && l.id !== "all" ? "all" : l.id)}
+              className={`whitespace-nowrap rounded-full border px-3 py-1 font-mono text-[10px] font-medium transition ${
+                langFilter === l.id
+                  ? "border-[#c4b5fd] bg-[#c4b5fd] font-bold text-[#0a0a0c]"
+                  : "border-white/12 bg-black/30 text-[#d6d0c7] hover:border-[#c4b5fd]/55 hover:text-white"
+              }`}
+            >
+              {l.emoji} {l.label}
+            </button>
           ))}
-        </select>
-        <select
-          value={moodFilter}
-          onChange={(e) => setMoodFilter(e.target.value)}
-          className="rounded-full border border-white/15 bg-black/50 px-3 py-1.5 font-mono text-xs text-white"
-        >
+        </div>
+
+        {/* Matching Public /discover 14-Mood Pill Strip */}
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
           {MOOD_SELECTOR_OPTIONS.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.id === "all" ? "All Moods" : m.label}
-            </option>
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setMoodFilter(moodFilter === m.id && m.id !== "all" ? "all" : m.id)}
+              className={`whitespace-nowrap rounded-full border px-3 py-1 font-mono text-[10px] font-medium transition ${
+                moodFilter === m.id
+                  ? "border-[#c4b5fd] bg-[#c4b5fd] font-bold text-[#0a0a0c]"
+                  : "border-white/10 bg-white/[0.03] text-[#a19e99] hover:border-[#c4b5fd]/50 hover:text-white"
+              }`}
+            >
+              {m.emoji} {m.label}
+            </button>
           ))}
-        </select>
-        <input
-          value={searchQ}
-          onChange={(e) => setSearchQ(e.target.value)}
-          placeholder="Search title, artist, source…"
-          className="min-w-[180px] flex-1 rounded-full border border-white/15 bg-black/50 px-4 py-1.5 text-xs text-white placeholder:text-white/35"
-        />
+        </div>
+
+        {/* Collapsible Permitted Seed Importer */}
+        {importOpen && (
+          <div className="mt-4 rounded-2xl border border-[#c4b5fd]/25 bg-black/40 p-4">
+            <p className="text-xs text-[#d6d0c7]">
+              Paste YouTube watch URLs, 11-char video IDs, or <code className="text-[#c4b5fd]">RD*</code> Mix URLs (one per line). Verified via permitted YouTube oEmbed + iTunes IN — staged as pending/needs_review (never scraped).
+            </p>
+            <textarea
+              rows={3}
+              value={importText}
+              onChange={(e) => setImportText(e.target.value)}
+              placeholder={"https://youtube.com/watch?v=VdyBtGaspss\nhttps://youtube.com/playlist?list=RDjZa0YyB5ZhY"}
+              className="mt-2.5 w-full rounded-xl border border-white/15 bg-black/55 p-3 font-mono text-xs text-white"
+            />
+            <div className="mt-2.5 flex justify-end">
+              <button
+                type="button"
+                disabled={busy || !importText.trim()}
+                onClick={() => void handleImport()}
+                className="chrome-cta-primary rounded-full px-5 py-2 text-xs font-semibold disabled:opacity-40"
+              >
+                {busy ? "Verifying…" : "Verify & Stage Tracks"}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Inline Audio Preview */}
-      {previewYtId && (
-        <div className="chrome-panel flex items-center justify-between gap-4 rounded-2xl p-3">
-          <div className="flex items-center gap-3">
+      {/* Live Preview Bar (Matches VYBE Discover Deck Feel) */}
+      {previewTrack?.youtube_id && (
+        <div className="chrome-panel flex flex-wrap items-center justify-between gap-4 rounded-[26px] border border-[#c4b5fd]/40 bg-[#141220]/92 p-4 shadow-[0_14px_40px_rgba(196,181,253,0.16)]">
+          <div className="flex items-center gap-3.5">
             <iframe
-              title="Discover Track Preview"
-              src={`https://www.youtube.com/embed/${previewYtId}?autoplay=1`}
+              title={`Preview ${previewTrack.title}`}
+              src={`https://www.youtube.com/embed/${previewTrack.youtube_id}?autoplay=1`}
               allow="autoplay; encrypted-media"
-              className="h-20 w-36 rounded-xl border border-white/10"
+              className="h-20 w-36 shrink-0 rounded-2xl border border-white/15"
             />
-            <span className="font-mono text-xs text-[#d6d0c7]">Previewing {previewYtId}</span>
+            <div className="min-w-0">
+              <div className="font-mono text-[10px] uppercase tracking-widest text-[#c4b5fd]">
+                ● Preview Playing · {previewTrack.language}
+              </div>
+              <div className="truncate font-display text-lg font-bold text-[#f5f0e8]">
+                {previewTrack.title}
+              </div>
+              <div className="truncate text-xs text-[#a19e99]">{previewTrack.artist}</div>
+            </div>
           </div>
           <button
             type="button"
-            onClick={() => setPreviewYtId(null)}
-            className="rounded-full border border-white/20 px-3 py-1 text-xs text-white"
+            onClick={() => setPreviewTrack(null)}
+            className="rounded-full border border-white/20 px-4 py-1.5 font-mono text-xs text-white hover:border-[#c4b5fd]"
           >
-            Close Preview
+            ✕ Close Preview
           </button>
         </div>
       )}
 
-      {/* Staged Tracks List */}
-      <div className="space-y-3">
+      {/* Discover-Style Card Grid (Identical Upright Square Art + Rounded-26px Glass Deck Aesthetic) */}
+      <div className="grid gap-4 md:grid-cols-2">
         {tracks.map((t) => (
-          <div
+          <article
             key={t.id}
-            className="chrome-panel flex flex-col gap-3 rounded-2xl p-4 lg:flex-row lg:items-center"
+            className="chrome-panel flex flex-col gap-3.5 overflow-hidden rounded-[26px] border border-[#f5f0e8]/14 bg-[#111018]/88 p-4 shadow-[0_14px_38px_rgba(0,0,0,0.45)] transition hover:border-[#c4b5fd]/40 sm:p-5"
           >
-            <div className="flex min-w-0 flex-1 items-start gap-3">
-              <input
-                type="checkbox"
-                checked={selectedIds.has(t.id)}
-                onChange={() => toggleSelect(t.id)}
-                aria-label={`Select ${t.title}`}
-                className="mt-2 h-4 w-4 accent-[#c4b5fd]"
-              />
-              <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-white/12 bg-black/50">
-                {t.artwork_url ? (
-                  <img src={t.artwork_url} alt="" className="h-full w-full object-cover" />
-                ) : (
-                  <div className="flex h-full w-full items-center justify-center text-[#c4b5fd]">♪</div>
-                )}
+            <div className="flex items-center justify-between gap-2 border-b border-[#f5f0e8]/[0.08] pb-2.5 font-mono text-[10px] tracking-wider">
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={selectedIds.has(t.id)}
+                  onChange={() => toggleSelect(t.id)}
+                  aria-label={`Select ${t.title}`}
+                  className="h-3.5 w-3.5 accent-[#c4b5fd]"
+                />
+                <span className={`rounded-full border px-2 py-0.5 uppercase ${STATUS_STYLE[t.approval_status]}`}>
+                  {t.approval_status.replace("_", " ")}
+                </span>
+                <span className="rounded-full border border-white/10 px-2 py-0.5 uppercase text-[#c4b5fd]">
+                  {t.language}
+                </span>
               </div>
+              <span className="text-[#a19e99]">
+                E{t.energy}/10 · {fmtDur(t.duration_sec)}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-4">
               <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="truncate font-display text-sm font-bold text-[#f5f0e8]">{t.title}</span>
-                  <span className={`rounded-full border px-2 py-0.5 font-mono text-[10px] uppercase ${STATUS_STYLE[t.approval_status]}`}>
-                    {t.approval_status.replace("_", " ")}
+                <h3 className="truncate font-display text-xl font-bold leading-tight text-[#f5f0e8]">
+                  {t.title}
+                </h3>
+                <p className="mt-1 truncate text-sm text-[#a19e99]">{t.artist}</p>
+                <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                  <span className="rounded-full border border-[#c4b5fd]/35 bg-[#c4b5fd]/12 px-2.5 py-0.5 text-[#ddd6fe]">
+                    ✦ {t.genre}
+                    {t.bpm ? ` · ${t.bpm} BPM` : ""}
                   </span>
                   {t.is_alt_version && (
-                    <span className="rounded-full border border-sky-400/35 bg-sky-500/10 px-2 py-0.5 font-mono text-[9px] text-sky-200">
-                      ALT: {t.version_note}
-                    </span>
-                  )}
-                  {!t.artwork_verified && (
-                    <span className="rounded-full border border-amber-400/35 bg-amber-500/10 px-2 py-0.5 font-mono text-[9px] text-amber-200">
-                      Verify Artwork
+                    <span className="rounded-full border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 text-sky-200">
+                      {t.version_note}
                     </span>
                   )}
                   {t.is_duplicate && (
-                    <span className="rounded-full border border-rose-400/35 bg-rose-500/10 px-2 py-0.5 font-mono text-[9px] text-rose-200">
-                      DUP ({t.duplicate_reason}) → {t.duplicate_of_song_id}
+                    <span className="rounded-full border border-rose-400/40 bg-rose-500/15 px-2 py-0.5 text-rose-200">
+                      DUP ({t.duplicate_reason})
                     </span>
                   )}
                 </div>
-                <div className="mt-0.5 text-xs text-[#d6d0c7]">
-                  {t.artist}
-                  {t.album ? ` · ${t.album}` : ""}
-                  {t.release_year ? ` (${t.release_year})` : ""}
-                  {` · ${fmtDur(t.duration_sec)}`}
-                </div>
-                <div className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-[#a19e99]">
-                  <span className="rounded-full border border-white/10 px-2 py-0.5 uppercase text-[#c4b5fd]">
-                    {t.language}
-                  </span>
-                  <span className="rounded-full border border-white/10 px-2 py-0.5">{t.genre}</span>
+                <div className="mt-2 flex flex-wrap gap-1">
                   {t.moods.map((m) => (
-                    <span key={m} className="rounded-full border border-[#c4b5fd]/25 bg-[#c4b5fd]/10 px-2 py-0.5 text-[#ddd6fe]">
+                    <span
+                      key={m}
+                      className="rounded-full border border-white/10 bg-black/35 px-2 py-0.5 font-mono text-[9px] text-[#d6d0c7]"
+                    >
                       {m}
                     </span>
                   ))}
-                  <span className="text-[#7c7873]">· {t.source_label}</span>
-                  <a href={t.source_url} target="_blank" rel="noreferrer" className="text-[#c4b5fd] underline">
-                    YouTube ↗
-                  </a>
-                  {t.release_url && (
-                    <a href={t.release_url} target="_blank" rel="noreferrer" className="text-emerald-300 underline">
-                      Release ↗
-                    </a>
-                  )}
                 </div>
-                {t.validation_errors.length > 0 && (
-                  <div className="mt-1 font-mono text-[10px] text-rose-300">
-                    Issues: {t.validation_errors.join(" · ")}
-                  </div>
-                )}
               </div>
+
+              {/* Crisp Upright Rounded-Square Album Artwork (exact match to /discover Deck!) */}
+              <button
+                type="button"
+                onClick={() => t.youtube_id && setPreviewTrack(t)}
+                title="Preview song"
+                className="group relative h-[76px] w-[76px] shrink-0 overflow-hidden rounded-2xl border border-[#f5f0e8]/18 bg-[#16151f] shadow-[0_12px_28px_rgba(0,0,0,0.5)] transition hover:border-[#c4b5fd]/60 sm:h-24 sm:w-24"
+              >
+                {t.artwork_url ? (
+                  <img src={t.artwork_url} alt={t.title} className="h-full w-full object-cover object-center" />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-xl text-[#c4b5fd]">♪</div>
+                )}
+                <span className="absolute inset-0 flex items-center justify-center bg-black/0 text-base text-white opacity-0 transition group-hover:bg-black/45 group-hover:opacity-100">
+                  ▶
+                </span>
+              </button>
             </div>
 
-            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-              {t.youtube_id && (
+            {t.validation_errors.length > 0 && (
+              <div className="rounded-xl border border-amber-400/25 bg-amber-500/10 px-3 py-1.5 font-mono text-[10px] text-amber-200">
+                {t.validation_errors.join(" · ")}
+              </div>
+            )}
+
+            {/* Admin-Only Action Dock */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#f5f0e8]/[0.08] pt-3">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-[#a19e99]">
+                <a href={t.source_url} target="_blank" rel="noreferrer" className="text-[#c4b5fd] hover:underline">
+                  YouTube ↗
+                </a>
+                {t.release_url && (
+                  <a href={t.release_url} target="_blank" rel="noreferrer" className="text-emerald-300 hover:underline">
+                    Release ↗
+                  </a>
+                )}
+                {!t.artwork_verified && <span className="text-amber-300">Verify art</span>}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setPreviewYtId(t.youtube_id)}
-                  className="rounded-full border border-white/20 px-3 py-1 text-[11px] text-[#f5f0e8] hover:border-[#c4b5fd]"
+                  onClick={() => setEditing(t)}
+                  className="rounded-full border border-white/18 px-3 py-1 text-[11px] text-[#f5f0e8] hover:border-[#c4b5fd]"
                 >
-                  ▶ Preview
+                  Edit
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setEditing(t)}
-                className="rounded-full border border-white/20 px-3 py-1 text-[11px] text-[#f5f0e8] hover:border-[#c4b5fd]"
-              >
-                Edit
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void callAction({ action: "set_status", id: t.id, status: "approved" }, `Approved: ${t.title}`)}
-                className="rounded-full border border-emerald-400/45 bg-emerald-500/15 px-3 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-40"
-              >
-                Approve
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void callAction({ action: "set_status", id: t.id, status: "needs_review" }, `Marked needs review: ${t.title}`)}
-                className="rounded-full border border-orange-400/40 bg-orange-500/10 px-3 py-1 text-[11px] text-orange-200 hover:bg-orange-500/20 disabled:opacity-40"
-              >
-                Review
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void callAction({ action: "set_status", id: t.id, status: "rejected" }, `Rejected: ${t.title}`)}
-                className="rounded-full border border-rose-400/40 bg-rose-500/10 px-3 py-1 text-[11px] text-rose-200 hover:bg-rose-500/20 disabled:opacity-40"
-              >
-                Reject
-              </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void callAction({ action: "set_status", id: t.id, status: "approved" }, `Approved: ${t.title}`)}
+                  className="rounded-full border border-emerald-400/45 bg-emerald-500/15 px-3 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-40"
+                >
+                  Approve
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void callAction({ action: "set_status", id: t.id, status: "needs_review" }, `Needs Review: ${t.title}`)}
+                  className="rounded-full border border-orange-400/40 bg-orange-500/10 px-3 py-1 text-[11px] text-orange-200 hover:bg-orange-500/20 disabled:opacity-40"
+                >
+                  Review
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void callAction({ action: "set_status", id: t.id, status: "rejected" }, `Rejected: ${t.title}`)}
+                  className="rounded-full border border-rose-400/40 bg-rose-500/10 px-3 py-1 text-[11px] text-rose-200 hover:bg-rose-500/20 disabled:opacity-40"
+                >
+                  Reject
+                </button>
+              </div>
             </div>
-          </div>
+          </article>
         ))}
-        {tracks.length === 0 && (
-          <div className="chrome-panel rounded-2xl p-8 text-center text-sm text-[#a19e99]">
-            No discovered tracks match the selected filters.
-          </div>
-        )}
       </div>
+
+      {tracks.length === 0 && (
+        <div className="chrome-panel rounded-3xl p-10 text-center text-sm text-[#a19e99]">
+          No songs match the selected Status, Language, and Mood filters.
+        </div>
+      )}
 
       {/* Edit Modal */}
       {editing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <div className="chrome-panel w-full max-w-lg rounded-3xl p-6">
-            <h3 className="font-display text-lg font-bold text-[#f5f0e8]">Edit Metadata</h3>
+            <h3 className="font-display text-lg font-bold text-[#f5f0e8]">Edit Song Metadata</h3>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              <input
-                value={editing.title}
-                onChange={(e) => setEditing({ ...editing, title: e.target.value })}
-                placeholder="Title"
-                className="rounded-full border border-white/15 bg-black/50 px-4 py-2 text-xs text-white"
-              />
-              <input
-                value={editing.artist}
-                onChange={(e) => setEditing({ ...editing, artist: e.target.value })}
-                placeholder="Artist"
-                className="rounded-full border border-white/15 bg-black/50 px-4 py-2 text-xs text-white"
-              />
-              <input
-                value={editing.album ?? ""}
-                onChange={(e) => setEditing({ ...editing, album: e.target.value })}
-                placeholder="Album"
-                className="rounded-full border border-white/15 bg-black/50 px-4 py-2 text-xs text-white"
-              />
-              <input
-                type="number"
-                value={editing.duration_sec}
-                onChange={(e) => setEditing({ ...editing, duration_sec: Number(e.target.value) })}
-                placeholder="Duration (sec)"
-                className="rounded-full border border-white/15 bg-black/50 px-4 py-2 text-xs text-white"
-              />
-              <select
-                value={editing.language}
-                onChange={(e) => setEditing({ ...editing, language: e.target.value })}
-                className="rounded-full border border-white/15 bg-black/50 px-4 py-2 text-xs text-white"
-              >
+              <input value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} placeholder="Title" className="rounded-full border border-white/15 bg-black/50 px-4 py-2 text-xs text-white" />
+              <input value={editing.artist} onChange={(e) => setEditing({ ...editing, artist: e.target.value })} placeholder="Artist" className="rounded-full border border-white/15 bg-black/50 px-4 py-2 text-xs text-white" />
+              <input value={editing.album ?? ""} onChange={(e) => setEditing({ ...editing, album: e.target.value })} placeholder="Album" className="rounded-full border border-white/15 bg-black/50 px-4 py-2 text-xs text-white" />
+              <input value={editing.genre} onChange={(e) => setEditing({ ...editing, genre: e.target.value })} placeholder="Genre" className="rounded-full border border-white/15 bg-black/50 px-4 py-2 text-xs text-white" />
+              <select value={editing.language} onChange={(e) => setEditing({ ...editing, language: e.target.value })} className="rounded-full border border-white/15 bg-black/50 px-4 py-2 text-xs text-white">
                 {LANGUAGE_SELECTOR_OPTIONS.filter((l) => l.id !== "all").map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.label}
-                  </option>
+                  <option key={l.id} value={l.id}>{l.label}</option>
                 ))}
               </select>
-              <input
-                value={editing.moods.join(", ")}
-                onChange={(e) =>
-                  setEditing({
-                    ...editing,
-                    moods: e.target.value.split(",").map((x) => x.trim().toLowerCase()).filter(Boolean),
-                  })
-                }
-                placeholder="Moods (comma-separated)"
-                className="rounded-full border border-white/15 bg-black/50 px-4 py-2 text-xs text-white"
-              />
-              <input
-                value={editing.artwork_url ?? ""}
-                onChange={(e) => setEditing({ ...editing, artwork_url: e.target.value, artwork_verified: true })}
-                placeholder="Artwork URL"
-                className="rounded-full border border-white/15 bg-black/50 px-4 py-2 text-xs text-white sm:col-span-2"
-              />
+              <input value={editing.moods.join(", ")} onChange={(e) => setEditing({ ...editing, moods: e.target.value.split(",").map((x) => x.trim().toLowerCase()).filter(Boolean) })} placeholder="Mood tags (comma-separated)" className="rounded-full border border-white/15 bg-black/50 px-4 py-2 text-xs text-white" />
+              <input value={editing.artwork_url ?? ""} onChange={(e) => setEditing({ ...editing, artwork_url: e.target.value, artwork_verified: true })} placeholder="Official Artwork URL" className="rounded-full border border-white/15 bg-black/50 px-4 py-2 text-xs text-white sm:col-span-2" />
             </div>
             <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setEditing(null)}
-                className="rounded-full border border-white/20 px-4 py-2 text-xs text-white"
-              >
-                Cancel
-              </button>
+              <button type="button" onClick={() => setEditing(null)} className="rounded-full border border-white/20 px-4 py-2 text-xs text-white">Cancel</button>
               <button
                 type="button"
                 disabled={busy}
@@ -521,14 +522,14 @@ export function AdminDiscoverPanel({ onNotify }: { onNotify: (msg: string) => vo
                         title: editing.title,
                         artist: editing.artist,
                         album: editing.album,
-                        duration_sec: editing.duration_sec,
+                        genre: editing.genre,
                         language: editing.language,
                         moods: editing.moods,
                         artwork_url: editing.artwork_url,
                         artwork_verified: editing.artwork_verified,
                       },
                     },
-                    `Updated metadata for ${editing.title}`,
+                    `Updated ${editing.title}`,
                   );
                   if (ok) setEditing(null);
                 }}
@@ -545,20 +546,13 @@ export function AdminDiscoverPanel({ onNotify }: { onNotify: (msg: string) => vo
       <div className="chrome-panel rounded-3xl p-5">
         <h3 className="font-display text-base font-bold text-[#f5f0e8]">Source Import History ({imports.length})</h3>
         <div className="mt-3 space-y-2">
-          {imports.slice(0, 15).map((imp) => (
+          {imports.slice(0, 12).map((imp) => (
             <div key={imp.id} className="rounded-xl border border-white/10 bg-black/30 p-3 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-mono text-[#ede9fe]">{imp.source_label}</span>
-                <span className="font-mono text-[10px] text-[#a19e99]">
-                  {imp.source_type} · {new Date(imp.created_at).toLocaleString()}
-                </span>
+                <span className="font-mono text-[10px] text-[#a19e99]">{imp.source_type} · {new Date(imp.created_at).toLocaleString()}</span>
               </div>
-              {imp.limitation_note && (
-                <p className="mt-1 text-[11px] text-amber-200/90">{imp.limitation_note}</p>
-              )}
-              <div className="mt-1 font-mono text-[10px] text-[#a19e99]">
-                Discovered: {imp.tracks_discovered} · Staged: {imp.tracks_staged} · Duplicates: {imp.tracks_duplicates}
-              </div>
+              {imp.limitation_note && <p className="mt-1 text-[11px] text-amber-200/90">{imp.limitation_note}</p>}
             </div>
           ))}
         </div>

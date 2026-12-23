@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db/repository";
 import { resolveSmartPlaylistSongs } from "@/lib/db/party-engine";
+import { isTrackApprovedForPublic } from "@/lib/music/discover-approval";
 import {
   buildTrendingNearYouTracks,
   buildVirtualRegionalPlaylist,
@@ -43,8 +44,15 @@ export async function GET(req: NextRequest) {
       profiles,
     );
 
-    // Enrich DB playlists with strict >= 60s real track counts
-    const fullSongs = allSongs.filter((s) => (Number(s.duration_sec) || 0) >= 60);
+    // Enrich DB playlists with strict >= 60s & admin-approved tracks only
+    const fullSongs = allSongs.filter(
+      (s) =>
+        (Number(s.duration_sec) || 0) >= 60 &&
+        isTrackApprovedForPublic(
+          s.song_id,
+          profiles as Record<string, { approval_status?: string | null; official_verified?: boolean | null }>,
+        ),
+    );
     const enrichedMap = new Map<string, SmartPlaylist>();
     const enrichedList: SmartPlaylist[] = dbPlaylists.map((pl) => {
       const tracks = resolveSmartPlaylistSongs(fullSongs, pl, playCounts);
