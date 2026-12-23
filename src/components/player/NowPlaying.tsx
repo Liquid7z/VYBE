@@ -178,6 +178,29 @@ export function NowPlaying({
   const activeCue = liveDeck?.cue ?? null;
   const nextCue = idleDeck?.cue ?? null;
 
+  // Smooth dual-row switching animation whenever the mobile UP NEXT track changes
+  const prevNextCueRef = useRef<SongCue | null>(null);
+  const [exitingNextCue, setExitingNextCue] = useState<{ cue: SongCue; key: number } | null>(null);
+  const [upNextSeq, setUpNextSeq] = useState(0);
+
+  useEffect(() => {
+    const prev = prevNextCueRef.current;
+    if (nextCue?.song_id && prev && prev.song_id !== nextCue.song_id) {
+      const seq = upNextSeq + 1;
+      setExitingNextCue({ cue: prev, key: seq });
+      setUpNextSeq(seq);
+      const t = setTimeout(() => {
+        setExitingNextCue((curr) => (curr?.key === seq ? null : curr));
+      }, 560);
+      prevNextCueRef.current = nextCue;
+      return () => clearTimeout(t);
+    }
+    if (nextCue?.song_id && !prev) {
+      prevNextCueRef.current = nextCue;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nextCue?.song_id]);
+
   useEffect(() => {
     fetch("/api/likes", { cache: "no-store" })
       .then((r) => r.json())
@@ -652,36 +675,96 @@ export function NowPlaying({
         />
       )}
 
-      {/* Single Clean Next-Song Card (matches existing card design, no full queue list) */}
+      {/* Single Clean Next-Song Card with smooth switching transition on song change */}
       {!state.finished && nextCue && (
         <div
           aria-label={`Up next: ${nextCue.title} by ${nextCue.artist}`}
-          className="chrome-panel relative z-10 mt-2.5 flex w-full max-w-full shrink-0 items-center gap-3 overflow-hidden rounded-[22px] border border-[#f5f0e8]/14 bg-[#111018]/85 px-3 py-2.5 md:hidden"
+          className="chrome-panel relative z-10 mt-2.5 w-full max-w-full shrink-0 overflow-hidden rounded-[22px] border border-[#f5f0e8]/14 bg-[#111018]/85 md:hidden"
         >
-          <div className="h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-white/12 bg-[#16151f]">
-            {nextCue.artwork_url ? (
-              <img src={nextCue.artwork_url} alt="" decoding="async" className="h-full w-full object-cover object-center" />
-            ) : (
-              <div className="flex h-full w-full items-center justify-center text-xs text-[#c4b5fd]">
-                ♪
+          {/* Chrome shimmer streak across card on each transition */}
+          {upNextSeq > 0 && (
+            <div
+              key={`sw-${upNextSeq}`}
+              aria-hidden="true"
+              className="upnext-sweep pointer-events-none absolute inset-y-0 left-0 z-20 w-1/3 bg-gradient-to-r from-transparent via-[#c4b5fd]/30 to-transparent"
+            />
+          )}
+
+          {/* Outgoing track sliding out left */}
+          {exitingNextCue && (
+            <div
+              key={`out-${exitingNextCue.key}`}
+              aria-hidden="true"
+              className="upnext-out pointer-events-none absolute inset-0 flex items-center gap-3 px-3 py-2.5"
+            >
+              <div className="h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-white/12 bg-[#16151f]">
+                {exitingNextCue.cue.artwork_url ? (
+                  <img
+                    src={exitingNextCue.cue.artwork_url}
+                    alt=""
+                    decoding="async"
+                    className="h-full w-full object-cover object-center"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-xs text-[#c4b5fd]">
+                    ♪
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-[#a19e99]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#c4b5fd]/75" />
-              <span>Up Next</span>
-              <span className="text-[#7c7873]">·</span>
-              <span className="uppercase text-[#c4b5fd]">{nextCue.language}</span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-[#a19e99]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#c4b5fd]/75" />
+                  <span>Up Next</span>
+                  <span className="text-[#7c7873]">·</span>
+                  <span className="uppercase text-[#c4b5fd]">{exitingNextCue.cue.language}</span>
+                </div>
+                <div className="mt-0.5 truncate font-display text-sm font-bold leading-snug text-[#f5f0e8]">
+                  {exitingNextCue.cue.title}
+                </div>
+                <div className="truncate text-[11px] text-[#a19e99]">
+                  {exitingNextCue.cue.artist}
+                </div>
+              </div>
             </div>
-            <div className="mt-0.5 truncate font-display text-sm font-bold leading-snug text-[#f5f0e8]">
-              {nextCue.title}
+          )}
+
+          {/* Incoming active UP NEXT track sliding in right */}
+          <div
+            key={`in-${nextCue.song_id}-${upNextSeq}`}
+            className={`relative z-10 flex items-center gap-3 px-3 py-2.5 ${
+              upNextSeq > 0 ? "upnext-in" : ""
+            }`}
+          >
+            <div className="h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-white/12 bg-[#16151f]">
+              {nextCue.artwork_url ? (
+                <img
+                  src={nextCue.artwork_url}
+                  alt=""
+                  decoding="async"
+                  className="h-full w-full object-cover object-center"
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center text-xs text-[#c4b5fd]">
+                  ♪
+                </div>
+              )}
             </div>
-            <div className="truncate text-[11px] text-[#a19e99]">
-              {nextCue.artist}
-              {nextCue.entry_sec > 0 && nextCue.exit_sec
-                ? ` · ${fmtTime(nextCue.entry_sec)}–${fmtTime(nextCue.exit_sec)}`
-                : ""}
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-[#a19e99]">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#c4b5fd]/85" />
+                <span>Up Next</span>
+                <span className="text-[#7c7873]">·</span>
+                <span className="uppercase text-[#c4b5fd]">{nextCue.language}</span>
+              </div>
+              <div className="mt-0.5 truncate font-display text-sm font-bold leading-snug text-[#f5f0e8]">
+                {nextCue.title}
+              </div>
+              <div className="truncate text-[11px] text-[#a19e99]">
+                {nextCue.artist}
+                {nextCue.entry_sec > 0 && nextCue.exit_sec
+                  ? ` · ${fmtTime(nextCue.entry_sec)}–${fmtTime(nextCue.exit_sec)}`
+                  : ""}
+              </div>
             </div>
           </div>
         </div>

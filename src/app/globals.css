@@ -200,6 +200,34 @@ body {
   animation: 2s cubic-bezier(0.16, 1, 0.3, 1) infinite splash-ring-pulse;
 }
 
+@keyframes upnext-in {
+  0% { opacity: 0; transform: translate3d(28%, 0, 0) scale(0.96); filter: blur(4px); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); filter: blur(0); }
+}
+@keyframes upnext-out {
+  0% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); filter: blur(0); }
+  100% { opacity: 0; transform: translate3d(-24%, 0, 0) scale(0.95); filter: blur(5px); }
+}
+@keyframes upnext-sweep {
+  0% { opacity: 0; transform: translate3d(-120%, 0, 0) skewX(-18deg); }
+  25% { opacity: 0.85; }
+  100% { opacity: 0; transform: translate3d(420%, 0, 0) skewX(-18deg); }
+}
+.upnext-in {
+  animation: 0.65s cubic-bezier(0.22, 1, 0.36, 1) both upnext-in;
+}
+.upnext-out {
+  animation: 0.52s cubic-bezier(0.4, 0, 0.2, 1) both upnext-out;
+}
+.upnext-sweep {
+  animation: 0.78s cubic-bezier(0.22, 1, 0.36, 1) both upnext-sweep;
+}
+@media (prefers-reduced-motion: reduce) {
+  .upnext-in, .upnext-out, .upnext-sweep {
+    animation: none !important;
+  }
+}
+
 @keyframes pulse-glow {
   0%, to { opacity: 0.5; transform: scale(1); }
   50% { opacity: 0.95; transform: scale(1.1); }
