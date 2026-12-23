@@ -36,6 +36,7 @@ export const LANGUAGE_SELECTOR_OPTIONS = [
   { id: "malayalam", label: "Malayalam", emoji: "🌴" },
   { id: "kannada", label: "Kannada", emoji: "⭐" },
   { id: "bhojpuri", label: "Bhojpuri", emoji: "🎤" },
+  { id: "odia", label: "Odia", emoji: "🎶" },
   { id: "gujarati", label: "Gujarati", emoji: "🎉" },
   { id: "rajasthani", label: "Rajasthani", emoji: "🏜" },
 ] as const;
@@ -781,9 +782,16 @@ export function sequenceDiscoverMix(
     song.youtube_ids.forEach((id) => seenYt.add(id));
   }
 
+  // MANDATORY language filter: NEVER silently switch languages to fill the queue!
+  const reqLangStrict = (options.preferredLanguage ?? "").toLowerCase().trim();
+  const langFilteredPool =
+    reqLangStrict && reqLangStrict !== "all"
+      ? rawPool.filter((item) => item.song.language.toLowerCase() === reqLangStrict)
+      : rawPool;
+
   // When user selects a specific Mood or Mode, strictly filter with HARD exclusions
   // so hip-hop/rap/party songs NEVER sneak into Sad, Love, Chill, or Late Night!
-  let pool = rawPool;
+  let pool = langFilteredPool;
   const reqMood = (options.moodFilter ?? "").toLowerCase().trim();
   const isHardOrParty = (song: SongCue, p: TrackAudioProfile, tagsLow: string[]) =>
     ["hiphop", "trap", "mass", "edm", "party", "dance"].includes(p.mood) ||
@@ -798,7 +806,7 @@ export function sequenceDiscoverMix(
     );
 
   if (reqMood && reqMood !== "all") {
-    const moodMatches = rawPool.filter((item) => {
+    const moodMatches = langFilteredPool.filter((item) => {
       const { song, profile: p } = item;
       const tagsLow = (song.tags ?? []).map((t) => t.toLowerCase());
       const hay = `${song.subtype} ${song.style} ${song.title} ${song.artist} ${tagsLow.join(" ")}`.toLowerCase();
@@ -892,59 +900,25 @@ export function sequenceDiscoverMix(
       } else {
         pool = moodMatches;
       }
-      // Smart nearest-mood fallback when exact mood has limited unplayed tracks (NEVER crosses mood walls!)
-      if (pool.length < Math.min(limit, 6)) {
-        const MOOD_NEIGHBORS: Record<string, string[]> = {
-          love: ["romantic", "chill", "feel-good"],
-          romantic: ["love", "chill", "late-night"],
-          sad: ["late-night", "chill"],
-          chill: ["late-night", "romantic", "focus"],
-          "late-night": ["chill", "romantic", "sad"],
-          focus: ["chill", "late-night"],
-          hiphop: ["gangsta", "aggressive", "dark"],
-          gangsta: ["hiphop", "aggressive", "dark"],
-          aggressive: ["gangsta", "hiphop", "dark"],
-          dark: ["hiphop", "gangsta", "late-night"],
-          party: ["dance", "feel-good", "hiphop"],
-          dance: ["party", "feel-good", "roadtrip"],
-          "feel-good": ["roadtrip", "dance", "romantic"],
-          roadtrip: ["feel-good", "chill", "romantic"],
-        };
-        const neighbors = MOOD_NEIGHBORS[reqMood] ?? [];
-        const pickedIds = new Set(pool.map((x) => x.song.song_id));
-        const softOnly = ["sad", "love", "romantic", "focus", "chill", "late-night"].includes(reqMood);
-        for (const nb of neighbors) {
-          if (pool.length >= Math.min(limit, 10)) break;
-          for (const item of rawPool) {
-            if (pickedIds.has(item.song.song_id)) continue;
-            if (softOnly && isHardOrParty(item.song, item.profile, (item.song.tags ?? []).map((t) => t.toLowerCase()))) continue;
-            const tagsLow = (item.song.tags ?? []).map((t) => t.toLowerCase());
-            if (tagsLow.includes(`mood:${nb}`) || item.profile.mood === nb) {
-              pool.push(item);
-              pickedIds.add(item.song.song_id);
-              if (pool.length >= Math.min(limit, 10)) break;
-            }
-          }
-        }
-      }
+      // STRICT MANDATORY mood filter: never silently switch mood to fill the queue!
     } else {
       pool = [];
     }
   } else if (explicitContext) {
-    const strictMatches = rawPool.filter((item) => item.strictContextMatch);
+    const strictMatches = langFilteredPool.filter((item) => item.strictContextMatch);
     if (strictMatches.length >= Math.min(limit, 6)) {
       pool = strictMatches;
     }
-  } else {
+  } else if (!reqLangStrict || reqLangStrict === "all") {
     // Even in "auto" time-aware mode, prevent extreme BPM/energy mismatches (e.g. 130 BPM in Room)
-    const cleanMatches = rawPool.filter((item) => item.strictContextMatch);
+    const cleanMatches = langFilteredPool.filter((item) => item.strictContextMatch);
     if (cleanMatches.length >= Math.min(limit, 10)) {
       pool = cleanMatches;
     }
   }
 
-  // Only recycle oldest non-skipped tracks when user isn't filtering a strict mood AND nothing unplayed remains
-  if (pool.length === 0 && !reqMood && candidates.length > 0) {
+  // Only recycle oldest non-skipped tracks when user has NO strict mood AND NO strict language filter
+  if (pool.length === 0 && !reqMood && (!reqLangStrict || reqLangStrict === "all") && candidates.length > 0) {
     const nonExcluded = candidates.filter((s) => !excludeIds.has(s.song_id));
     const fallbackCandidates = nonExcluded
       .sort(

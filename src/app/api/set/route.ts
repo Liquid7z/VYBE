@@ -10,6 +10,8 @@ import {
   searchSongsInCatalog,
 } from "@/lib/db/party-engine";
 import { searchLiveMusic } from "@/lib/music/search-provider";
+import { isTrackApprovedForPublic } from "@/lib/music/discover-approval";
+import { readTrackAudioProfiles } from "@/lib/music/trending-sync";
 import type { PartyAnswers } from "@/lib/domain/types";
 
 const answersSchema = z.object({
@@ -49,7 +51,13 @@ export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as Record<string, unknown>;
     const db = await getDb();
-    const allSongs = await db.listSongs();
+    const [allSongsRaw, profiles] = await Promise.all([db.listSongs(), readTrackAudioProfiles()]);
+    const allSongs = allSongsRaw.filter((s) =>
+      isTrackApprovedForPublic(
+        s.song_id,
+        profiles as Record<string, { approval_status?: string | null; official_verified?: boolean | null }>,
+      ),
+    );
 
     // 1. Artist search
     if (typeof body.artistSearch === "string") {

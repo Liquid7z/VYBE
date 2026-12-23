@@ -27,6 +27,7 @@ import {
 } from "@/lib/music/rotation";
 import { resolveUserRegion } from "@/lib/playlists/playlist-hub";
 import { buildUserTasteProfile, type RawListeningEvent } from "@/lib/music/user-taste";
+import { isTrackApprovedForPublic } from "@/lib/music/discover-approval";
 import { readUserListeningHistory } from "@/lib/music/user-history";
 import { createSupabaseAdminClient, isSupabaseConfigured } from "@/lib/supabase/server";
 import type { SavedSongEntry, SmartPlaylist, SongCue } from "@/lib/domain/types";
@@ -396,7 +397,7 @@ async function handleDiscover(payload: DiscoverRequestPayload, reqHeaders?: Head
   ]);
   const songsById = new Map(allSongs.map((s) => [s.song_id, s]));
 
-  // Strict gates: >= 60s, no unofficial title/version, AND verified official channel (if audited)
+  // Strict server-side gates: >= 60s, approved only (NEVER pending/rejected/needs_review), official only
   let shortFilteredCount = 0;
   let unofficialFilteredCount = 0;
   const officialFullSongs = allSongs.filter((s) => {
@@ -405,8 +406,7 @@ async function handleDiscover(payload: DiscoverRequestPayload, reqHeaders?: Head
       shortFilteredCount += 1;
       return false;
     }
-    const meta = storedMetadata[s.song_id];
-    if (meta && meta.official_verified === false) {
+    if (!isTrackApprovedForPublic(s.song_id, storedMetadata as Record<string, { approval_status?: string | null; official_verified?: boolean | null }>)) {
       unofficialFilteredCount += 1;
       return false;
     }
@@ -484,11 +484,8 @@ async function handleDiscover(payload: DiscoverRequestPayload, reqHeaders?: Head
   const hasLangFilter = Boolean(reqLangKey && reqLangKey !== "all");
 
   if (hasLangFilter) {
-    const langOnly = candidates.filter((s) => s.language.toLowerCase() === reqLangKey);
-    // Prioritize chosen language strongly; keep backup pool only if catalogue has fewer than 6 unplayed
-    if (langOnly.filter((s) => !excludeIds.has(s.song_id)).length >= 4) {
-      candidates = langOnly;
-    }
+    // MANDATORY language filter: never silently switch languages to fill the queue
+    candidates = candidates.filter((s) => s.language.toLowerCase() === reqLangKey);
   }
 
   const moodPoolCount = reqMoodKey && reqMoodKey !== "all"
@@ -642,6 +639,15 @@ async function handleDiscover(payload: DiscoverRequestPayload, reqHeaders?: Head
         spotify_connected: isSpotifyApiConfigured(),
         min_duration_sec: MIN_DISCOVER_DURATION_SEC,
         official_only: true,
+        strict_filters: {
+          language: hasLangFilter ? reqLangKey : null,
+          mood: reqMoodKey && reqMoodKey !== "all" ? reqMoodKey : null,
+          empty_match: cues.length === 0 && (hasLangFilter || Boolean(reqMoodKey && reqMoodKey !== "all")),
+          message:
+            cues.length === 0 && (hasLangFilter || Boolean(reqMoodKey && reqMoodKey !== "all"))
+              ? `No more approved tracks match ${hasLangFilter ? reqLangKey : "this language"}${reqMoodKey && reqMoodKey !== "all" ? ` + ${reqMoodKey}` : ""}. Never silently switching filters.`
+              : null,
+        },
       },
     },
     { headers: { "Cache-Control": "no-store, max-age=0" } },

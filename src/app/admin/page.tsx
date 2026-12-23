@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { BrandMark } from "@/components/chrome/BrandMark";
 import { LiquidChromeCanvas } from "@/components/chrome/LiquidChromeCanvas";
+import { AdminDiscoverPanel } from "@/components/admin/AdminDiscoverPanel";
 import type { AdminStatsSummary, TuneConsensusItem } from "@/lib/db/repository";
 import { fmtTime, LANGUAGES } from "@/lib/domain/catalog-meta";
 import type {
@@ -27,6 +28,7 @@ import type { LiveMusicSearchResult } from "@/lib/music/search-provider";
 
 type AdminTab =
   | "overview"
+  | "discover"
   | "analytics"
   | "topcard"
   | "catalogue"
@@ -1787,6 +1789,7 @@ export default function AdminDashboardPage() {
           {(
             [
               { id: "overview", label: "Overview" },
+              { id: "discover", label: "Discover" },
               { id: "analytics", label: "Analytics" },
               { id: "topcard", label: `Top Card (${topCardCfg.enabled ? "ON" : "OFF"})` },
               { id: "catalogue", label: `Catalogue${catData?.analytics.pendingApprovalCount ? ` (${catData.analytics.pendingApprovalCount})` : ""}` },
@@ -1818,6 +1821,8 @@ export default function AdminDashboardPage() {
         </nav>
 
         {/* TAB 1: OVERVIEW */}
+        {tab === "discover" && <AdminDiscoverPanel onNotify={notify} />}
+
         {tab === "overview" && stats && (
           <div className="mt-7 space-y-6">
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">

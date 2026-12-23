@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getActiveSessionIdentity } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/repository";
 import { resolveSmartPlaylistSongs, computeSkipProfile, scoreSkipPenalty } from "@/lib/db/party-engine";
+import { isTrackApprovedForPublic } from "@/lib/music/discover-approval";
 import {
   ARTIST_ROSTER,
   buildTrendingNearYouTracks,
@@ -24,8 +25,15 @@ export async function GET(req: NextRequest) {
     db.listPlaybackEvents(400),
     readTrackAudioProfiles(),
   ]);
-  // Exclude tracks shorter than 60s from playlists & recommendations (DB records remain untouched)
-  const allSongs = allSongsRaw.filter((s) => (Number(s.duration_sec) || 0) >= 60);
+  // Exclude <60s & unapproved (pending/rejected/needs_review) tracks strictly on server
+  const allSongs = allSongsRaw.filter(
+    (s) =>
+      (Number(s.duration_sec) || 0) >= 60 &&
+      isTrackApprovedForPublic(
+        s.song_id,
+        profiles as Record<string, { approval_status?: string | null; official_verified?: boolean | null }>,
+      ),
+  );
   const playCounts = new Map<string, number>();
   for (const ev of events) {
     if ((ev.type === "played" || ev.type === "play" || ev.type === "live" || ev.type === "playfull") && ev.song_id) {

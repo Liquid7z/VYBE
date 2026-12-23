@@ -3,6 +3,7 @@ import { getActiveSessionIdentity } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/repository";
 import { computeSkipProfile, scoreSkipPenalty, splitArtists } from "@/lib/db/party-engine";
 import { isOfficialPlayableTrack } from "@/lib/domain/track-filter";
+import { isTrackApprovedForPublic } from "@/lib/music/discover-approval";
 import {
   sequenceDiscoverMix,
   type CooldownEntry,
@@ -61,7 +62,7 @@ export async function POST(req: NextRequest) {
     const officialSongs = allSongs.filter(
       (s) =>
         (Number(s.duration_sec) || 0) >= 60 &&
-        storedMetadata[s.song_id]?.official_verified !== false &&
+        isTrackApprovedForPublic(s.song_id, storedMetadata as Record<string, { approval_status?: string | null; official_verified?: boolean | null }>) &&
         isOfficialPlayableTrack(s, 60),
     );
 
