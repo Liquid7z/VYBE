@@ -36,9 +36,12 @@ export const DEFAULT_RECOMMENDATION_CONFIG: RecommendationConfig = {
   nostalgicBlendPct: 10,
 };
 
+export type RotationTimeWindow = "morning" | "afternoon" | "evening" | "night";
+
 export interface RotationContext {
   dayName: string;
   hourIst: number;
+  timeWindow: RotationTimeWindow;
   slotId: string;
   label: string;
   recommendedContext: "riders" | "room" | "party";
@@ -47,12 +50,26 @@ export interface RotationContext {
 }
 
 /**
- * Genuine Asia/Kolkata time & day-of-week rotation profile so VYBE feels distinct
- * across Mon–Sun without sacrificing mood consistency.
+ * Genuine local-time & day-of-week rotation profile (uses clientHour/clientTimezone when
+ * supplied, defaulting to Asia/Kolkata) so VYBE feels distinct across morning/afternoon/
+ * evening/night and Mon–Sun while blending cleanly with each user's learned habits.
  */
-export function getTimeDayRotation(now = new Date()): RotationContext {
+export function getTimeDayRotation(
+  now = new Date(),
+  clientHour?: number | null,
+  clientTimezone?: string | null,
+): RotationContext {
+  let tz = "Asia/Kolkata";
+  if (clientTimezone && typeof clientTimezone === "string") {
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: clientTimezone });
+      tz = clientTimezone;
+    } catch {
+      tz = "Asia/Kolkata";
+    }
+  }
   const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Asia/Kolkata",
+    timeZone: tz,
     weekday: "long",
     hour: "numeric",
     year: "numeric",
@@ -63,7 +80,19 @@ export function getTimeDayRotation(now = new Date()): RotationContext {
 
   const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
   const dayName = get("weekday") || "Monday";
-  const hourIst = Number(get("hour")) % 24;
+  const computedHour = Number(get("hour")) % 24;
+  const hourIst =
+    typeof clientHour === "number" && Number.isFinite(clientHour) && clientHour >= 0 && clientHour <= 23
+      ? Math.floor(clientHour)
+      : computedHour;
+  const timeWindow: RotationTimeWindow =
+    hourIst >= 5 && hourIst < 12
+      ? "morning"
+      : hourIst >= 12 && hourIst < 17
+        ? "afternoon"
+        : hourIst >= 17 && hourIst < 21
+          ? "evening"
+          : "night";
   const year = Number(get("year")) || 2026;
   const month = Number(get("month")) || 1;
   const day = Number(get("day")) || 1;
@@ -74,36 +103,57 @@ export function getTimeDayRotation(now = new Date()): RotationContext {
 
   if (dayName === "Sunday") {
     if (hourIst < 13) {
-      return { dayName, hourIst, slotId: "sun-morning", label: "Sunday Acoustic & Classics", recommendedContext: "room", preferredMoods: ["chill", "focus", "love"], dailySeed };
+      return { dayName, hourIst, timeWindow, slotId: "sun-morning", label: "Sunday Feel-Good & Acoustic", recommendedContext: "room", preferredMoods: ["feel-good", "chill", "focus"], dailySeed };
     }
     if (hourIst < 19) {
-      return { dayName, hourIst, slotId: "sun-sunset", label: "Sunday Sunset Drive", recommendedContext: "riders", preferredMoods: ["roadtrip", "feel-good", "romantic"], dailySeed };
+      return { dayName, hourIst, timeWindow, slotId: "sun-sunset", label: "Sunday Sunset Drive", recommendedContext: "riders", preferredMoods: ["roadtrip", "feel-good", "romantic"], dailySeed };
     }
-    return { dayName, hourIst, slotId: "sun-night", label: "Sunday Soul & Nostalgia", recommendedContext: "room", preferredMoods: ["sad", "love", "late-night"], dailySeed };
+    return { dayName, hourIst, timeWindow, slotId: "sun-night", label: "Sunday Soul & Late Night", recommendedContext: "room", preferredMoods: ["late-night", "chill", "sad", "love"], dailySeed };
   }
 
   if (dayName === "Saturday") {
     if (hourIst < 17) {
-      return { dayName, hourIst, slotId: "sat-day", label: "Saturday Highway & Vibes", recommendedContext: "riders", preferredMoods: ["roadtrip", "feel-good", "hiphop"], dailySeed };
+      return { dayName, hourIst, timeWindow, slotId: "sat-day", label: "Saturday Highway & Vibes", recommendedContext: "riders", preferredMoods: ["roadtrip", "feel-good", "hiphop"], dailySeed };
     }
-    return { dayName, hourIst, slotId: "sat-night", label: "Saturday Peak Club Night", recommendedContext: "party", preferredMoods: ["party", "dance", "hiphop"], dailySeed };
+    return { dayName, hourIst, timeWindow, slotId: "sat-night", label: "Saturday Peak Club Night", recommendedContext: "party", preferredMoods: ["party", "dance", "hiphop"], dailySeed };
   }
 
   if (isFriday && hourIst >= 17) {
-    return { dayName, hourIst, slotId: "fri-night", label: "Friday Turn-Up", recommendedContext: "party", preferredMoods: ["party", "dance", "gangsta"], dailySeed };
+    return { dayName, hourIst, timeWindow, slotId: "fri-night", label: "Friday Turn-Up", recommendedContext: "party", preferredMoods: ["party", "dance", "hiphop", "gangsta"], dailySeed };
   }
 
-  // Weekdays (Mon–Thu & Fri daytime)
-  if (hourIst >= 6 && hourIst < 12) {
-    return { dayName, hourIst, slotId: "wk-morning", label: `${dayName} Focus & Fresh`, recommendedContext: isWeekend ? "riders" : "room", preferredMoods: ["focus", "chill", "feel-good"], dailySeed };
+  // Starting time-of-day defaults (blended with each user's learned habits in user-taste.ts)
+  if (timeWindow === "morning") {
+    return { dayName, hourIst, timeWindow, slotId: "wk-morning", label: `${dayName} Morning Boost`, recommendedContext: isWeekend ? "riders" : "room", preferredMoods: ["feel-good", "focus", "chill"], dailySeed };
   }
-  if (hourIst >= 12 && hourIst < 17) {
-    return { dayName, hourIst, slotId: "wk-afternoon", label: `${dayName} Feel-Good Flow`, recommendedContext: "riders", preferredMoods: ["feel-good", "roadtrip", "love"], dailySeed };
+  if (timeWindow === "afternoon") {
+    return { dayName, hourIst, timeWindow, slotId: "wk-afternoon", label: `${dayName} Pop & Light Flow`, recommendedContext: "riders", preferredMoods: ["feel-good", "chill", "roadtrip", "love"], dailySeed };
   }
-  if (hourIst >= 17 && hourIst < 21) {
-    return { dayName, hourIst, slotId: "wk-evening", label: `${dayName} Evening Drive`, recommendedContext: "riders", preferredMoods: ["roadtrip", "hiphop", "romantic"], dailySeed };
+  if (timeWindow === "evening") {
+    return { dayName, hourIst, timeWindow, slotId: "wk-evening", label: `${dayName} Evening Trending & Drive`, recommendedContext: "riders", preferredMoods: ["dance", "romantic", "roadtrip", "hiphop"], dailySeed };
   }
-  return { dayName, hourIst, slotId: "wk-night", label: `${dayName} Late-Night Unwind`, recommendedContext: "room", preferredMoods: ["late-night", "chill", "sad"], dailySeed };
+  return { dayName, hourIst, timeWindow, slotId: "wk-night", label: `${dayName} Late-Night Unwind`, recommendedContext: "room", preferredMoods: ["late-night", "chill", "romantic", "hiphop"], dailySeed };
+}
+
+/**
+ * Regional language boosts — introduces relevant local music alongside Hindi & English
+ * favourites without restricting discovery!
+ */
+export function getRegionalLanguageBoosts(regionCode: string): Record<string, number> {
+  switch ((regionCode || "").toLowerCase()) {
+    case "northeast":
+      return { assamese: 28, bengali: 22, hindi: 16, english: 14, punjabi: 8 };
+    case "east":
+      return { bengali: 28, hindi: 18, bhojpuri: 14, assamese: 10, english: 12 };
+    case "south":
+      return { tamil: 24, telugu: 24, malayalam: 20, kannada: 20, hindi: 14, english: 14 };
+    case "west":
+      return { marathi: 24, gujarati: 18, hindi: 18, english: 14, punjabi: 10 };
+    case "north":
+      return { hindi: 24, punjabi: 20, haryanvi: 14, english: 14 };
+    default:
+      return { english: 24, hindi: 16, punjabi: 10 };
+  }
 }
 
 export async function readIndianTrends(): Promise<TrendRecord[]> {

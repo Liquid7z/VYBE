@@ -1,6 +1,6 @@
 import { isHindiMajorLabel } from "@/lib/domain/track-filter";
 import type { SongCue } from "@/lib/domain/types";
-import { scoreUserTasteAffinity, type UserTasteProfile } from "@/lib/music/user-taste";
+import { scoreUserTasteAffinity, type TimeWindow, type UserTasteProfile } from "@/lib/music/user-taste";
 
 export type ListeningContext = "auto" | "riders" | "room" | "party";
 
@@ -590,6 +590,8 @@ export interface SequenceMixOptions {
   trendingSongIds?: Set<string>;
   nostalgicSongIds?: Set<string>;
   rotationPreferredMoods?: string[];
+  timeWindow?: TimeWindow | null;
+  regionalBoosts?: Record<string, number> | null;
   dailySeed?: number;
   refreshSeed?: number;
   skipPenaltyFn: (song: SongCue) => number;
@@ -661,6 +663,8 @@ export function sequenceDiscoverMix(
     trendingSongIds,
     nostalgicSongIds,
     rotationPreferredMoods,
+    timeWindow = null,
+    regionalBoosts = null,
     dailySeed = 0,
     refreshSeed,
     skipPenaltyFn,
@@ -996,12 +1000,17 @@ export function sequenceDiscoverMix(
     if (song.era === "classic" || song.era === "90s") s -= 38;
     else if (song.era === "post2020") s += 8;
 
-    // Hindi-first major label priority (play Hindi songs most, especially T-Series / YRF / Sony / Zee)
-    if (song.language === "hindi") {
-      s += env.hindiWeight;
-      if (p.officialChannel && isHindiMajorLabel(p.officialChannel)) s += 12;
-    } else if (song.language === "punjabi") {
-      s += 10;
+    // Balanced language priority: respect regionalBoosts (e.g. Assam -> Assamese/Bengali + Hindi/English)
+    // instead of unconditionally burying regional music under env.hindiWeight.
+    if (!regionalBoosts) {
+      if (song.language === "hindi") {
+        s += env.hindiWeight;
+        if (p.officialChannel && isHindiMajorLabel(p.officialChannel)) s += 12;
+      } else if (song.language === "punjabi") {
+        s += 10;
+      }
+    } else if (song.language === "hindi" && p.officialChannel && isHindiMajorLabel(p.officialChannel)) {
+      s += 6;
     }
     return s;
   };
@@ -1034,7 +1043,8 @@ export function sequenceDiscoverMix(
       ? splitArtists(cand.song.artist).some((a) => likedArtists.has(a))
       : false;
     const likeBoost = (isLiked ? 22 : 0) + (isLikedArtist ? 14 : 0);
-    const tasteScore = scoreUserTasteAffinity(cand.song, userTaste);
+    const tasteScore = scoreUserTasteAffinity(cand.song, userTaste, timeWindow);
+    const regionalLangBoost = regionalBoosts?.[cand.song.language.toLowerCase()] ?? 0;
     const trendDbBoost = trendingSongIds?.has(cand.song.song_id) ? 14 : 0;
     const nostalgicBoost = nostalgicSongIds?.has(cand.song.song_id) ? 9 : 0;
     const rotationMoodBoost =
@@ -1050,6 +1060,7 @@ export function sequenceDiscoverMix(
       sessionBonus +
       likeBoost +
       tasteScore +
+      regionalLangBoost +
       trendDbBoost +
       nostalgicBoost +
       rotationMoodBoost +
@@ -1108,14 +1119,25 @@ export function sequenceDiscoverMix(
       // Context fit (Riders / Chilling in Room / Party) + Hindi-first major label boost
       const ctxScore = scoreContextFit(cand.song, p);
 
-      // Enforce Hindi majority (~65-75% Hindi when Hindi tracks remain)
+      // Balanced regional + Hindi/English diversity (ensures Assam hears Assamese & Bengali alongside Hindi/English!)
+      const regionalLangBoost = regionalBoosts?.[cand.song.language.toLowerCase()] ?? 0;
+      const topRegionalLangs = regionalBoosts
+        ? Object.entries(regionalBoosts)
+            .filter(([k, v]) => k !== "hindi" && k !== "english" && v >= 16)
+            .map(([k]) => k)
+        : [];
+      const recentWindowLangs = picked.slice(-3).map((x) => x.song.language.toLowerCase());
+      const regionalCadenceBoost =
+        topRegionalLangs.length > 0 &&
+        topRegionalLangs.includes(cand.song.language.toLowerCase()) &&
+        !recentWindowLangs.some((l) => topRegionalLangs.includes(l))
+          ? 28
+          : 0;
       const hindiSoFar = picked.filter((x) => x.song.language === "hindi").length / picked.length;
+      const targetHindiMin = topRegionalLangs.length > 0 ? 0.30 : 0.55;
       const hindiBalanceAdj =
-        cand.song.language === "hindi" && hindiSoFar < 0.68
-          ? 24
-          : cand.song.language !== "hindi" && hindiSoFar < 0.55
-            ? -18
-            : 0;
+        (cand.song.language === "hindi" && hindiSoFar < targetHindiMin ? 14 : 0) +
+        regionalCadenceBoost;
 
       // Collaborative filtering co-occurrence (real Supabase playlists & sessions)
       const coHits = prevCoMap?.get(cand.song.song_id) ?? 0;
@@ -1155,7 +1177,7 @@ export function sequenceDiscoverMix(
         ? splitArtists(cand.song.artist).some((a) => likedArtists.has(a))
         : false;
       const likeBoost = (isLiked ? 24 : 0) + (isLikedArtist ? 14 : 0);
-      const tasteScore = scoreUserTasteAffinity(cand.song, userTaste);
+      const tasteScore = scoreUserTasteAffinity(cand.song, userTaste, timeWindow);
       const globalSkipRate = skipRateMap?.get(cand.song.song_id) ?? 0;
       const skipRatePen = globalSkipRate >= 0.45 ? Math.round(globalSkipRate * 50) : 0;
 
@@ -1169,6 +1191,7 @@ export function sequenceDiscoverMix(
       const score =
         ctxScore +
         hindiBalanceAdj +
+        regionalLangBoost +
         collabScore +
         exploreBonus +
         likeBoost +

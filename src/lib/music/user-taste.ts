@@ -31,6 +31,8 @@ export interface UserTasteSummary {
   analyzedEvents: number;
 }
 
+export type TimeWindow = "morning" | "afternoon" | "evening" | "night";
+
 export interface UserTasteProfile {
   likedSongIds: Set<string>;
   playlistSavedIds: Set<string>;
@@ -38,6 +40,8 @@ export interface UserTasteProfile {
   preferredLanguages: Map<string, number>;
   preferredGenres: Map<string, number>;
   preferredMoods: Map<string, number>;
+  timeWindowMoods: Record<TimeWindow, Map<string, number>>;
+  timeWindowLanguages: Record<TimeWindow, Map<string, number>>;
   replayedSongCounts: Map<string, number>;
   completedSongCounts: Map<string, number>;
   totalListenSecBySong: Map<string, number>;
@@ -102,6 +106,18 @@ export function buildUserTasteProfile(input: {
   const preferredLanguages = new Map<string, number>();
   const preferredGenres = new Map<string, number>();
   const preferredMoods = new Map<string, number>();
+  const timeWindowMoods: Record<TimeWindow, Map<string, number>> = {
+    morning: new Map(),
+    afternoon: new Map(),
+    evening: new Map(),
+    night: new Map(),
+  };
+  const timeWindowLanguages: Record<TimeWindow, Map<string, number>> = {
+    morning: new Map(),
+    afternoon: new Map(),
+    evening: new Map(),
+    night: new Map(),
+  };
   const replayedSongCounts = new Map<string, number>();
   const completedSongCounts = new Map<string, number>();
   const totalListenSecBySong = new Map<string, number>();
@@ -168,6 +184,22 @@ export function buildUserTasteProfile(input: {
       else if (hourIst >= 12 && hourIst < 17) hourBuckets.afternoon += 1;
       else if (hourIst >= 17 && hourIst < 22) hourBuckets.evening += 1;
       else hourBuckets["late-night"] += 1;
+
+      if (song && (t === "play" || t === "played" || t === "live" || t === "complete" || t === "playfull")) {
+        const tw: TimeWindow =
+          hourIst >= 5 && hourIst < 12
+            ? "morning"
+            : hourIst >= 12 && hourIst < 17
+              ? "afternoon"
+              : hourIst >= 17 && hourIst < 21
+                ? "evening"
+                : "night";
+        const twWeight = t === "complete" || t === "playfull" ? 2.5 : 1.0;
+        addScore(timeWindowLanguages[tw], song.language, twWeight);
+        for (const tag of song.tags ?? []) {
+          if (tag.startsWith("mood:")) addScore(timeWindowMoods[tw], tag.slice(5), twWeight);
+        }
+      }
     }
 
     if (t === "skip") {
@@ -289,6 +321,8 @@ export function buildUserTasteProfile(input: {
     preferredLanguages,
     preferredGenres,
     preferredMoods,
+    timeWindowMoods,
+    timeWindowLanguages,
     replayedSongCounts,
     completedSongCounts,
     totalListenSecBySong,
@@ -322,7 +356,11 @@ export function buildUserTasteProfile(input: {
  * Rewards likes, playlist saves, replays, completion rate & listen duration;
  * penalizes repeated early skips more heavily than near-ending skips.
  */
-export function scoreUserTasteAffinity(song: SongCue, taste: UserTasteProfile | null | undefined): number {
+export function scoreUserTasteAffinity(
+  song: SongCue,
+  taste: UserTasteProfile | null | undefined,
+  timeWindow?: TimeWindow | null,
+): number {
   if (!taste) return 0;
   let score = 0;
 
@@ -360,6 +398,19 @@ export function scoreUserTasteAffinity(song: SongCue, taste: UserTasteProfile | 
     else if (mv < 0) moodBoost = Math.min(moodBoost, Math.max(-14, mv * 1.2));
   }
   score += moodBoost;
+
+  // Learned time-of-day personal habits (morning/afternoon/evening/night)
+  if (timeWindow && taste.timeWindowMoods?.[timeWindow]) {
+    const twLang = taste.timeWindowLanguages[timeWindow].get(song.language.toLowerCase()) ?? 0;
+    if (twLang > 0) score += Math.min(9, twLang * 1.3);
+    let twMoodBest = 0;
+    for (const t of song.tags ?? []) {
+      if (!t.startsWith("mood:")) continue;
+      const v = taste.timeWindowMoods[timeWindow].get(t.slice(5).toLowerCase()) ?? 0;
+      if (v > twMoodBest) twMoodBest = v;
+    }
+    if (twMoodBest > 0) score += Math.min(11, twMoodBest * 1.4);
+  }
 
   // Smart skip suppression (stronger on repeated early intentional skips)
   const earlySkips = taste.earlySkipCountsBySong.get(song.song_id) ?? 0;

@@ -20,10 +20,12 @@ import {
   triggerBackgroundTrendingSyncIfStale,
 } from "@/lib/music/trending-sync";
 import {
+  getRegionalLanguageBoosts,
   getTimeDayRotation,
   readIndianTrends,
   readRecommendationConfig,
 } from "@/lib/music/rotation";
+import { resolveUserRegion } from "@/lib/playlists/playlist-hub";
 import { buildUserTasteProfile, type RawListeningEvent } from "@/lib/music/user-taste";
 import { readUserListeningHistory } from "@/lib/music/user-history";
 import { createSupabaseAdminClient, isSupabaseConfigured } from "@/lib/supabase/server";
@@ -127,6 +129,9 @@ interface DiscoverRequestPayload {
   vibe?: string;
   context?: ListeningContext;
   mood?: string | null;
+  region?: string | null;
+  clientHour?: number | null;
+  clientTimezone?: string | null;
   session?: string | null;
   seedId?: string | null;
   nonce?: number;
@@ -364,12 +369,14 @@ async function readServerPlayHistory(
   };
 }
 
-async function handleDiscover(payload: DiscoverRequestPayload) {
+async function handleDiscover(payload: DiscoverRequestPayload, reqHeaders?: Headers) {
   triggerBackgroundTrendingSyncIfStale();
 
   const limit = Math.max(6, Math.min(40, Number.isFinite(payload.count) ? Number(payload.count) : 18));
   const vibe = (payload.vibe ?? "").trim();
   const effectiveContext = resolveEffectiveContext(payload.context);
+  const region = resolveUserRegion(reqHeaders ?? new Headers(), payload.region ?? null);
+  const regionalBoosts = getRegionalLanguageBoosts(region.code);
 
   const identity = await getActiveSessionIdentity().catch(() => null);
   const [db, storedMetadata, syncState, serverHistory, trends, recConfig] = await Promise.all([
@@ -380,7 +387,7 @@ async function handleDiscover(payload: DiscoverRequestPayload) {
     readIndianTrends(),
     readRecommendationConfig(),
   ]);
-  const rotation = getTimeDayRotation();
+  const rotation = getTimeDayRotation(new Date(), payload.clientHour, payload.clientTimezone);
 
   const [allSongs, playlists] = await Promise.all([
     db.listSongs({ includeInactive: false }),
@@ -579,6 +586,8 @@ async function handleDiscover(payload: DiscoverRequestPayload) {
     trendingSongIds,
     nostalgicSongIds,
     rotationPreferredMoods: rotation.preferredMoods,
+    timeWindow: rotation.timeWindow,
+    regionalBoosts,
     dailySeed: rotation.dailySeed,
     refreshSeed: payload.nonce ?? (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0,
     skipPenaltyFn: (song) => scoreSkipPenalty(song, skipProfile),
@@ -600,8 +609,15 @@ async function handleDiscover(payload: DiscoverRequestPayload) {
         rotation: {
           day: rotation.dayName,
           slot: rotation.slotId,
+          time_window: rotation.timeWindow,
           label: rotation.label,
           preferred_moods: rotation.preferredMoods,
+        },
+        region: {
+          code: region.code,
+          label: region.label,
+          source: region.source,
+          boosts: regionalBoosts,
         },
         trend_db_count: trends.length,
         weekly_disliked_cap: recConfig.weeklyDislikedCap,
@@ -623,17 +639,22 @@ export async function GET(req: NextRequest) {
     const skippedParam = req.nextUrl.searchParams.get("skipped") ?? "";
     const countParam = Number(req.nextUrl.searchParams.get("count") ?? "18");
 
-    return await handleDiscover({
-      count: countParam,
-      fresh: req.nextUrl.searchParams.get("fresh") === "1",
-      vibe: req.nextUrl.searchParams.get("vibe") ?? "",
-      context: (req.nextUrl.searchParams.get("context") as ListeningContext) ?? "auto",
-      mood: req.nextUrl.searchParams.get("mood") ?? null,
-      session: req.nextUrl.searchParams.get("session"),
-      seedId: req.nextUrl.searchParams.get("seed"),
-      exclude: excludeParam.split(",").map((x) => x.trim()).filter(Boolean),
-      skipped: skippedParam.split(",").map((x) => x.trim()).filter(Boolean),
-    });
+    return await handleDiscover(
+      {
+        count: countParam,
+        fresh: req.nextUrl.searchParams.get("fresh") === "1",
+        vibe: req.nextUrl.searchParams.get("vibe") ?? "",
+        context: (req.nextUrl.searchParams.get("context") as ListeningContext) ?? "auto",
+        mood: req.nextUrl.searchParams.get("mood") ?? null,
+        region: req.nextUrl.searchParams.get("region") ?? null,
+        clientHour: req.nextUrl.searchParams.has("hour") ? Number(req.nextUrl.searchParams.get("hour")) : null,
+        session: req.nextUrl.searchParams.get("session"),
+        seedId: req.nextUrl.searchParams.get("seed"),
+        exclude: excludeParam.split(",").map((x) => x.trim()).filter(Boolean),
+        skipped: skippedParam.split(",").map((x) => x.trim()).filter(Boolean),
+      },
+      req.headers,
+    );
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to load discover stream" },
@@ -645,7 +666,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as DiscoverRequestPayload;
-    return await handleDiscover(body);
+    return await handleDiscover(body, req.headers);
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to load discover stream" },
