@@ -1,16 +1,20 @@
 import { isHindiMajorLabel } from "@/lib/domain/track-filter";
 import type { SongCue } from "@/lib/domain/types";
+import { scoreUserTasteAffinity, type UserTasteProfile } from "@/lib/music/user-taste";
 
 export type ListeningContext = "auto" | "riders" | "room" | "party";
 
 export const MOOD_SELECTOR_OPTIONS = [
   { id: "all", label: "All Moods", emoji: "✦" },
-  { id: "hiphop", label: "Hip-Hop", emoji: "🎤" },
-  { id: "gangsta", label: "Gangsta Vibe", emoji: "🕶" },
-  { id: "love", label: "Love", emoji: "❤️" },
   { id: "chill", label: "Chill", emoji: "🌙" },
-  { id: "party", label: "Party", emoji: "🎉" },
+  { id: "love", label: "Love", emoji: "❤️" },
+  { id: "romantic", label: "Romantic", emoji: "💫" },
   { id: "sad", label: "Sad", emoji: "🌧" },
+  { id: "focus", label: "Focus", emoji: "🎧" },
+  { id: "hiphop", label: "Hip-Hop", emoji: "🎤" },
+  { id: "gangsta", label: "Gangsta", emoji: "🕶" },
+  { id: "party", label: "Party", emoji: "🎉" },
+  { id: "dance", label: "Dance", emoji: "💃" },
   { id: "feel-good", label: "Feel-Good", emoji: "☀️" },
   { id: "late-night", label: "Late Night", emoji: "🌌" },
   { id: "dark", label: "Dark", emoji: "🖤" },
@@ -582,6 +586,7 @@ export interface SequenceMixOptions {
   likedSongIds?: Set<string>;
   likedArtists?: Set<string>;
   skipRateMap?: Map<string, number>; // 0..1 skip rate over last 7 days
+  userTaste?: UserTasteProfile | null;
   refreshSeed?: number;
   skipPenaltyFn: (song: SongCue) => number;
   excludeIds: Set<string>;
@@ -648,6 +653,7 @@ export function sequenceDiscoverMix(
     likedSongIds,
     likedArtists,
     skipRateMap,
+    userTaste,
     refreshSeed,
     skipPenaltyFn,
     excludeIds,
@@ -757,6 +763,27 @@ export function sequenceDiscoverMix(
           tagsLow.includes("mood:love") ||
           p.mood === "romantic" ||
           (song.subtype ?? "").toLowerCase() === "romantic"
+        );
+      }
+      if (reqMood === "romantic") {
+        if (isHardOrParty(song, p, tagsLow)) return false;
+        if (p.energy > 0.60 || p.bpm > 112) return false;
+        if ((song.subtype ?? "").toLowerCase() === "sad") return false;
+        return (
+          tagsLow.includes("mood:romantic") ||
+          p.mood === "romantic" ||
+          (song.subtype ?? "").toLowerCase() === "romantic" ||
+          tagsLow.includes("mood:love")
+        );
+      }
+      if (reqMood === "focus") {
+        if (isHardOrParty(song, p, tagsLow)) return false;
+        if (p.energy > 0.50 || p.bpm > 105) return false;
+        if (tagsLow.includes("mood:sad")) return false;
+        return (
+          tagsLow.includes("mood:focus") ||
+          (song.style ?? "").toLowerCase() === "instrumental" ||
+          (p.energy <= 0.42 && ["chill", "acoustic", "indie"].includes(p.mood))
         );
       }
       if (reqMood === "chill" || reqMood === "late-night") {
@@ -960,6 +987,7 @@ export function sequenceDiscoverMix(
       ? splitArtists(cand.song.artist).some((a) => likedArtists.has(a))
       : false;
     const likeBoost = (isLiked ? 22 : 0) + (isLikedArtist ? 14 : 0);
+    const tasteScore = scoreUserTasteAffinity(cand.song, userTaste);
     const globalSkipRate = skipRateMap?.get(cand.song.song_id) ?? 0;
     const skipRatePen = globalSkipRate >= 0.45 ? Math.round(globalSkipRate * 48) : 0;
 
@@ -967,7 +995,8 @@ export function sequenceDiscoverMix(
       ctxScore +
       sessionBonus +
       likeBoost +
-      (p.popularity / 100) * 20 +
+      tasteScore +
+      (p.popularity / 100) * 24 +
       trendBonus +
       freshBonus -
       skipPen * 0.6 -
@@ -975,7 +1004,7 @@ export function sequenceDiscoverMix(
       cdPen -
       userPlayPen -
       globalPlayPen +
-      rng() * 14;
+      rng() * 3.5;
     anchorScores.push({ idx: i, score });
   }
 
@@ -1069,6 +1098,7 @@ export function sequenceDiscoverMix(
         ? splitArtists(cand.song.artist).some((a) => likedArtists.has(a))
         : false;
       const likeBoost = (isLiked ? 24 : 0) + (isLikedArtist ? 14 : 0);
+      const tasteScore = scoreUserTasteAffinity(cand.song, userTaste);
       const globalSkipRate = skipRateMap?.get(cand.song.song_id) ?? 0;
       const skipRatePen = globalSkipRate >= 0.45 ? Math.round(globalSkipRate * 50) : 0;
 
@@ -1085,14 +1115,15 @@ export function sequenceDiscoverMix(
         collabScore +
         exploreBonus +
         likeBoost +
-        mSim * (isExploreSlot ? 16 : 24) +
+        tasteScore +
+        mSim * (isExploreSlot ? 20 : 28) +
         gSim * 14 +
-        bSim * 20 +
-        clamp01(1 - eDiff / 0.55) * 20 +
-        clamp01(1 - sessEDiff / 0.55) * 14 +
+        bSim * 22 +
+        clamp01(1 - eDiff / 0.55) * 22 +
+        clamp01(1 - sessEDiff / 0.55) * 16 +
         dSim * 9 +
         vSim * 8 +
-        (p.popularity / 100) * 14 -
+        (p.popularity / 100) * 18 -
         whiplashPen -
         artistPen -
         cdPen -
@@ -1100,7 +1131,7 @@ export function sequenceDiscoverMix(
         globalPlayPen -
         skipPen -
         skipRatePen +
-        rng() * (isExploreSlot ? 16 : 10);
+        rng() * (isExploreSlot ? 5 : 3);
 
       stepScores.push({ idx: i, score });
     }

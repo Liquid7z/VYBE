@@ -19,6 +19,7 @@ import {
   readTrendingSyncState,
   triggerBackgroundTrendingSyncIfStale,
 } from "@/lib/music/trending-sync";
+import { buildUserTasteProfile, type RawListeningEvent } from "@/lib/music/user-taste";
 import { createSupabaseAdminClient, isSupabaseConfigured } from "@/lib/supabase/server";
 import type { SavedSongEntry, SmartPlaylist, SongCue } from "@/lib/domain/types";
 
@@ -39,6 +40,21 @@ const MOOD_INFINITE_QUERIES: Record<string, string[]> = {
     "latest hindi romantic love songs T-Series Sony Music India official",
     "arijit singh romantic songs Zee Music Company official",
     "english romantic love songs official music video VEVO",
+  ],
+  romantic: [
+    "latest bollywood romantic songs T-Series YRF Sony Music official",
+    "hindi romantic melody Zee Music Company Saregama official",
+    "english romantic ballads official music video VEVO",
+  ],
+  focus: [
+    "ludovico einaudi yiruma max richter official",
+    "tycho bonobo ambient electronic official",
+    "hans zimmer film score instrumental official",
+  ],
+  dance: [
+    "bollywood dance songs T-Series YRF Sony Music India official",
+    "punjabi dance party hits official music video",
+    "global pop dance hits official music video VEVO",
   ],
   chill: [
     "hindi indie acoustic chill songs official",
@@ -169,6 +185,8 @@ async function readServerPlayHistory(
   skipRateMap: Map<string, number>;
   likedSongIds: Set<string>;
   likedArtists: Set<string>;
+  likedSongsList: { song_id: string; artist?: string }[];
+  sessionEvents: RawListeningEvent[];
   sessionSequences: string[][];
   lastUnskippedSongIds: string[];
   serverSkippedIds: string[];
@@ -178,6 +196,8 @@ async function readServerPlayHistory(
   const skipRateMap = new Map<string, number>();
   const likedSongIds = new Set<string>();
   const likedArtists = new Set<string>();
+  const likedSongsList: { song_id: string; artist?: string }[] = [];
+  const sessionEvents: RawListeningEvent[] = [];
   const sessionSequences: string[][] = [];
   const serverSkippedIds: string[] = [];
   const lastUnskippedSongIds: string[] = [];
@@ -189,6 +209,8 @@ async function readServerPlayHistory(
       skipRateMap,
       likedSongIds,
       likedArtists,
+      likedSongsList,
+      sessionEvents,
       sessionSequences,
       lastUnskippedSongIds,
       serverSkippedIds,
@@ -204,6 +226,8 @@ async function readServerPlayHistory(
         skipRateMap,
         likedSongIds,
         likedArtists,
+        likedSongsList,
+        sessionEvents,
         sessionSequences,
         lastUnskippedSongIds,
         serverSkippedIds,
@@ -222,7 +246,7 @@ async function readServerPlayHistory(
       sessionId && sessionId !== "anon"
         ? sb
             .from("playback_events")
-            .select("song_id,type,created_at")
+            .select("song_id,type,at_sec,to_sec,created_at")
             .eq("session_id", sessionId)
             .gte("created_at", cutoffIso)
             .in("type", ["play", "live", "complete", "skip", "playfull", "end"])
@@ -238,7 +262,10 @@ async function readServerPlayHistory(
       const ans = s.answers as { ai_prompt?: string } | null;
       if (ans?.ai_prompt === "VYBE_LIKED_SONGS" || String(s.name ?? "").toLowerCase() === "liked songs") {
         for (const item of (s.songs as SavedSongEntry[]) ?? []) {
-          if (item?.song_id) likedSongIds.add(item.song_id);
+          if (item?.song_id) {
+            likedSongIds.add(item.song_id);
+            likedSongsList.push({ song_id: item.song_id, artist: item.artist });
+          }
           if (item?.artist) {
             for (const a of splitArtists(item.artist)) likedArtists.add(a.toLowerCase());
           }
@@ -275,6 +302,13 @@ async function readServerPlayHistory(
     for (const row of sessionRes.data ?? []) {
       const sid = row.song_id as string | null;
       if (!sid || sid.includes("|")) continue;
+      sessionEvents.push({
+        song_id: sid,
+        type: row.type as string,
+        at_sec: (row as { at_sec?: number | null }).at_sec ?? null,
+        to_sec: (row as { to_sec?: number | null }).to_sec ?? null,
+        created_at: row.created_at as string,
+      });
       const at = Date.parse(row.created_at as string);
       if (!Number.isFinite(at)) continue;
 
@@ -302,6 +336,8 @@ async function readServerPlayHistory(
     skipRateMap,
     likedSongIds,
     likedArtists,
+    likedSongsList,
+    sessionEvents,
     sessionSequences,
     lastUnskippedSongIds,
     serverSkippedIds,
@@ -452,19 +488,23 @@ async function handleDiscover(payload: DiscoverRequestPayload) {
       const liveSubtype =
         reqMoodKey === "sad"
           ? "sad"
-          : reqMoodKey === "love"
+          : reqMoodKey === "love" || reqMoodKey === "romantic"
             ? "romantic"
-            : reqMoodKey === "chill" || reqMoodKey === "late-night"
+            : reqMoodKey === "chill" || reqMoodKey === "late-night" || reqMoodKey === "focus"
               ? "chill"
-              : reqMoodKey === "hiphop" || reqMoodKey === "gangsta"
-                ? "hiphop"
-                : item.subtype;
+              : reqMoodKey === "dance"
+                ? "dance"
+                : reqMoodKey === "hiphop" || reqMoodKey === "gangsta"
+                  ? "hiphop"
+                  : item.subtype;
       const liveEnergy =
-        reqMoodKey === "sad"
+        reqMoodKey === "sad" || reqMoodKey === "focus"
           ? 3
-          : reqMoodKey === "love" || reqMoodKey === "chill" || reqMoodKey === "late-night"
+          : reqMoodKey === "love" || reqMoodKey === "romantic" || reqMoodKey === "chill" || reqMoodKey === "late-night"
             ? 4
-            : item.energy;
+            : reqMoodKey === "dance"
+              ? 8
+              : item.energy;
       liveAdditions.push({
         ...item,
         subtype: liveSubtype,
@@ -482,6 +522,11 @@ async function handleDiscover(payload: DiscoverRequestPayload) {
   }
 
   const coOccurrenceMap = buildCoOccurrenceMap(playlists, serverHistory.sessionSequences);
+  const userTaste = buildUserTasteProfile({
+    events: serverHistory.sessionEvents,
+    songsById,
+    likedSongs: serverHistory.likedSongsList,
+  });
   const combinedCandidates = [...candidates, ...liveAdditions];
   const { cues, diagnostics } = sequenceDiscoverMix(combinedCandidates, {
     limit,
@@ -497,6 +542,7 @@ async function handleDiscover(payload: DiscoverRequestPayload) {
     likedSongIds: serverHistory.likedSongIds,
     likedArtists: serverHistory.likedArtists,
     skipRateMap: serverHistory.skipRateMap,
+    userTaste,
     refreshSeed: payload.nonce ?? (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0,
     skipPenaltyFn: (song) => scoreSkipPenalty(song, skipProfile),
     excludeIds,
@@ -514,6 +560,7 @@ async function handleDiscover(payload: DiscoverRequestPayload) {
       playback_mode: "single_official",
       mix_meta: {
         ...diagnostics,
+        taste_summary: userTaste.summary,
         trending_last_synced: syncState.last_synced_at,
         trending_sources: syncState.sources,
         spotify_connected: isSpotifyApiConfigured(),
