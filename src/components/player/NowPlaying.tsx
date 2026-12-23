@@ -523,7 +523,7 @@ export function NowPlaying({
     <main
       data-player="true"
       data-paused={isPaused ? "true" : undefined}
-      className="relative z-10 flex h-dvh flex-col overflow-clip px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6 sm:pb-5 sm:pt-4 lg:px-8"
+      className="relative z-10 flex flex-col px-3 pb-[max(0.65rem,env(safe-area-inset-bottom))] pt-[max(0.65rem,env(safe-area-inset-top))] max-md:min-h-dvh max-md:overflow-x-clip max-md:overflow-y-auto sm:px-6 sm:pb-5 sm:pt-4 md:h-dvh md:overflow-clip [@media(max-height:500px)]:overflow-y-auto lg:px-8"
     >
       <div
         className="pulse-glow pointer-events-none absolute -left-[20vw] top-[10vh] h-[90vh] w-[90vw] rounded-full bg-[radial-gradient(closest-side,var(--lc-glow),transparent)]"
@@ -587,8 +587,8 @@ export function NowPlaying({
         </button>
       )}
 
-      {/* Dual-Deck Stage */}
-      <div className="relative z-10 mt-3 min-h-0 flex-1 overflow-clip [container-type:size] sm:mt-6">
+      {/* Dual-Deck Stage (auto-sizes to live card on mobile so nothing clips or overlaps UP NEXT) */}
+      <div className="relative z-10 mt-2.5 overflow-clip max-md:my-auto max-md:w-full max-md:shrink-0 max-md:py-1 sm:mt-4 md:mt-6 md:min-h-0 md:flex-1 md:[container-type:size]">
         <Deck
           id="A"
           slot={slotFor("A")}
@@ -653,9 +653,9 @@ export function NowPlaying({
       {!state.finished && nextCue && (
         <div
           aria-label={`Up next: ${nextCue.title} by ${nextCue.artist}`}
-          className="chrome-panel relative z-10 mt-2.5 flex w-full max-w-full items-center gap-3 overflow-hidden rounded-2xl border border-[#f5f0e8]/12 px-3.5 py-2.5 md:hidden"
+          className="chrome-panel relative z-10 mt-2 flex w-full max-w-full shrink-0 items-center gap-2.5 overflow-hidden rounded-2xl border border-[#f5f0e8]/12 px-3 py-2 md:hidden"
         >
-          <div className="h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-black/50">
+          <div className="h-10 w-10 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-black/50">
             {nextCue.artwork_url ? (
               <img src={nextCue.artwork_url} alt="" decoding="async" className="h-full w-full object-cover" />
             ) : (
@@ -685,9 +685,9 @@ export function NowPlaying({
       )}
 
       {/* Clean Floating Capsule Console Dock */}
-      <div className="chrome-panel relative z-10 mt-2.5 rounded-[24px] p-3 sm:mt-3 sm:rounded-[28px] sm:p-4">
+      <div className="chrome-panel relative z-10 mt-2 shrink-0 rounded-[22px] p-2.5 sm:mt-3 sm:rounded-[28px] sm:p-4">
         {/* Agent Telemetry & Controls (stacked cleanly on mobile, single row on desktop) */}
-        <div className="mb-2.5 flex flex-col gap-2 border-b border-[#f5f0e8]/[0.08] pb-2.5 sm:mb-3 sm:gap-2.5 sm:pb-3 lg:flex-row lg:items-center lg:gap-3 [@media(max-height:500px)]:hidden">
+        <div className="mb-2 flex flex-col gap-1.5 border-b border-[#f5f0e8]/[0.08] pb-2 sm:mb-3 sm:gap-2.5 sm:pb-3 lg:flex-row lg:items-center lg:gap-3 [@media(max-height:500px)]:hidden">
           {/* Status / Narration Line — full width on mobile so ticker never clips! */}
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <div className="flex shrink-0 items-center gap-1.5 rounded-full border border-[#c4b5fd]/30 bg-[#c4b5fd]/12 px-2.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-widest text-[#ddd6fe] sm:text-[10px]">

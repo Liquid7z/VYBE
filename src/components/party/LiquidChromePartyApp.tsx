@@ -67,20 +67,51 @@ interface ShowcaseTile {
   tag: string;
 }
 
-const TILE_POSITIONS = [
-  "left-[5%] top-[10%] -rotate-6",
-  "right-[6%] top-[9%] rotate-6",
-  "left-[13%] top-[35%] rotate-3",
-  "right-[12%] top-[33%] -rotate-3",
-  "left-[4%] bottom-[26%] rotate-6",
-  "right-[5%] bottom-[28%] -rotate-6",
-  "left-[18%] bottom-[10%] -rotate-3",
-  "right-[19%] bottom-[9%] rotate-3",
-  "left-[35%] top-[6%] rotate-2",
-  "right-[34%] top-[7%] -rotate-2",
-  "left-[36%] bottom-[6%] -rotate-2",
-  "right-[35%] bottom-[6%] rotate-2",
+const DESKTOP_TILE_POSITIONS = [
+  "left-[3.5%] top-[10%] -rotate-3",
+  "right-[3.5%] top-[10%] rotate-3",
+  "left-[6%] top-[40%] rotate-2",
+  "right-[6%] top-[39%] -rotate-2",
+  "left-[3.5%] bottom-[16%] rotate-3",
+  "right-[3.5%] bottom-[16%] -rotate-3",
+  "left-[20%] top-[6%] rotate-1",
+  "right-[20%] bottom-[8%] -rotate-1",
 ];
+
+function PopTileCard({
+  tile,
+  wrapperClass = "",
+  tiltClass = "",
+}: {
+  tile: ShowcaseTile;
+  wrapperClass?: string;
+  tiltClass?: string;
+}) {
+  return (
+    <div className={`${wrapperClass} ${tiltClass}`}>
+      <div
+        data-pop-tile
+        className="flex items-center gap-2.5 rounded-2xl border border-[#f5f0e8]/14 bg-[#121118]/78 p-1.5 pr-3 shadow-[0_14px_34px_rgba(0,0,0,0.48)] backdrop-blur-xl will-change-transform sm:p-2 sm:pr-3.5"
+      >
+        <img
+          src={tile.artwork_url}
+          alt=""
+          loading="eager"
+          decoding="async"
+          className="h-9 w-9 shrink-0 rounded-xl object-cover sm:h-10 sm:w-10"
+        />
+        <div className="min-w-0 text-left">
+          <div className="truncate font-display text-[11px] font-bold leading-tight text-[#f5f0e8] sm:text-xs">
+            {tile.title}
+          </div>
+          <div className="truncate font-mono text-[9px] tracking-wider text-[#a19e99]">
+            {tile.artist}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function SplashView({ children }: { children?: React.ReactNode }) {
   const rootRef = useRef<HTMLElement | null>(null);
@@ -98,7 +129,7 @@ function SplashView({ children }: { children?: React.ReactNode }) {
       .then((r) => r.json())
       .then((d: { items?: ShowcaseTile[] }) => {
         if (active && Array.isArray(d.items) && d.items.length) {
-          setTiles(d.items.slice(0, 12));
+          setTiles(d.items.slice(0, 8));
         }
       })
       .catch(() => {});
@@ -114,22 +145,30 @@ function SplashView({ children }: { children?: React.ReactNode }) {
     const ctx = gsap.context(() => {
       const tl = gsap.timeline({ defaults: { ease: "power3.out" } });
       tl.fromTo(
-        "[data-splash-card]",
-        { scale: 0.92, opacity: 0, y: 16 },
-        { scale: 1, opacity: 1, y: 0, duration: 0.45 },
+        "[data-splash-mark]",
+        { scale: 0.72, opacity: 0 },
+        { scale: 1, opacity: 1, duration: 0.5, ease: "back.out(1.6)" },
       )
         .fromTo(
           "[data-splash-letter]",
-          { y: 18, opacity: 0 },
-          { y: 0, opacity: 1, duration: 0.38, stagger: 0.045 },
-          "-=0.25",
+          { y: 22, opacity: 0 },
+          { y: 0, opacity: 1, duration: 0.42, stagger: 0.05 },
+          "-=0.28",
         )
         .fromTo(
           "[data-splash-sub]",
-          { y: 8, opacity: 0 },
-          { y: 0, opacity: 1, duration: 0.32, stagger: 0.05 },
-          "-=0.18",
+          { y: 10, opacity: 0 },
+          { y: 0, opacity: 1, duration: 0.34, stagger: 0.06 },
+          "-=0.2",
         );
+
+      gsap.to("[data-splash-mark]", {
+        y: -5,
+        duration: 2.1,
+        repeat: -1,
+        yoyo: true,
+        ease: "sine.inOut",
+      });
 
       gsap.fromTo(
         "[data-splash-rail]",
@@ -148,16 +187,29 @@ function SplashView({ children }: { children?: React.ReactNode }) {
     }
 
     const ctx = gsap.context(() => {
+      const popEls = gsap.utils.toArray<HTMLElement>("[data-pop-tile]");
       gsap.fromTo(
-        "[data-pop-tile]",
-        { scale: 0.72, opacity: 0, y: 20 },
+        popEls,
+        { scale: 0.78, opacity: 0, y: 16 },
         {
           scale: 1,
           opacity: 1,
           y: 0,
-          duration: 0.5,
-          stagger: 0.075,
-          ease: "power3.out",
+          duration: 0.52,
+          stagger: 0.09,
+          ease: "back.out(1.4)",
+          onComplete: () => {
+            popEls.forEach((node, i) => {
+              gsap.to(node, {
+                y: i % 2 === 0 ? -6 : 6,
+                duration: 2.4 + (i % 3) * 0.45,
+                repeat: -1,
+                yoyo: true,
+                ease: "sine.inOut",
+                delay: i * 0.12,
+              });
+            });
+          },
         },
       );
     }, el);
@@ -165,52 +217,85 @@ function SplashView({ children }: { children?: React.ReactNode }) {
     return () => ctx.revert();
   }, [tiles]);
 
+  const mobileTop = tiles.slice(0, 2);
+  const mobileBottom = tiles.slice(2, 4);
+
   return (
     <main
       ref={rootRef}
-      className="relative z-10 flex min-h-dvh flex-col items-center justify-center overflow-hidden px-6 text-center"
+      className="relative z-10 flex min-h-dvh flex-col items-center justify-center overflow-hidden px-5 py-6 text-center"
     >
-      {/* Sequential Real Song Artwork & Titles Field */}
+      {/* Mobile Safe-Zone Non-Overlapping Popping Songs (1+1 on short phones, 2+2 on tall phones) */}
       {!children && tiles.length > 0 && (
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-          {tiles.map((tile, idx) => (
-            <div
-              key={tile.song_id}
-              data-pop-tile
-              className={`absolute flex max-w-[210px] items-center gap-2.5 rounded-2xl border border-[#f5f0e8]/14 bg-[#14131a]/78 p-2 pr-3.5 shadow-[0_14px_34px_rgba(0,0,0,0.5)] backdrop-blur-xl will-change-transform ${
-                TILE_POSITIONS[idx % TILE_POSITIONS.length]
-              } ${idx >= 8 ? "hidden md:flex" : "flex"}`}
-            >
-              <img
-                src={tile.artwork_url}
-                alt=""
-                loading="eager"
-                decoding="async"
-                className="h-10 w-10 shrink-0 rounded-xl object-cover"
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 flex flex-col justify-between px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] md:hidden [@media(max-height:520px)]:hidden"
+        >
+          <div className="flex flex-col gap-2">
+            {mobileTop.map((tile, idx) => (
+              <PopTileCard
+                key={`mt-${tile.song_id}`}
+                tile={tile}
+                wrapperClass={`max-w-[78%] sm:max-w-[230px] ${
+                  idx === 0 ? "self-start" : "self-end [@media(max-height:680px)]:hidden"
+                }`}
+                tiltClass={idx === 0 ? "-rotate-2" : "rotate-2"}
               />
-              <div className="min-w-0 text-left">
-                <div className="truncate font-display text-xs font-bold leading-tight text-[#f5f0e8]">
-                  {tile.title}
-                </div>
-                <div className="truncate font-mono text-[9px] tracking-wider text-[#a19e99]">
-                  {tile.artist}
-                </div>
-              </div>
-            </div>
+            ))}
+          </div>
+
+          <div className="min-h-[240px] flex-1 [@media(max-height:680px)]:min-h-[220px]" />
+
+          <div className="flex flex-col gap-2">
+            {mobileBottom.map((tile, idx) => (
+              <PopTileCard
+                key={`mb-${tile.song_id}`}
+                tile={tile}
+                wrapperClass={`max-w-[78%] sm:max-w-[230px] ${
+                  idx === 0 ? "self-end" : "self-start [@media(max-height:680px)]:hidden"
+                }`}
+                tiltClass={idx === 0 ? "-rotate-2" : "rotate-2"}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Desktop Outer-Perimeter Popping Songs Field */}
+      {!children && tiles.length > 0 && (
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 hidden overflow-hidden md:block">
+          {tiles.map((tile, idx) => (
+            <PopTileCard
+              key={`dt-${tile.song_id}`}
+              tile={tile}
+              wrapperClass={`absolute max-w-[220px] ${DESKTOP_TILE_POSITIONS[idx % DESKTOP_TILE_POSITIONS.length]}`}
+            />
           ))}
         </div>
       )}
 
-      {/* Center Frosted Glass Hero Card */}
-      <div
-        data-splash-card
-        className="chrome-panel relative z-10 flex w-full max-w-md flex-col items-center rounded-[32px] border border-[#f5f0e8]/15 px-8 py-9 shadow-[0_24px_80px_rgba(0,0,0,0.65)]"
-      >
-        <BrandMark className="mb-4 h-12 w-12 rounded-full shadow-[0_0_40px_rgba(196,181,253,0.32)]" />
+      {/* Open Floating Hero (no heavy opaque box cutting through songs) */}
+      <div className="relative z-10 flex w-full max-w-md flex-col items-center px-4 py-3">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -inset-x-10 -inset-y-8 -z-10 rounded-full bg-[radial-gradient(closest-side,rgba(9,9,13,0.72),rgba(9,9,13,0.32)_55%,transparent)]"
+        />
+
+        <div data-splash-mark className="relative mb-5 flex items-center justify-center will-change-transform">
+          <span
+            aria-hidden="true"
+            className="splash-ring-pulse pointer-events-none absolute h-20 w-20 rounded-full border border-[#c4b5fd]/40"
+          />
+          <span
+            aria-hidden="true"
+            className="splash-ring-pulse pointer-events-none absolute h-20 w-20 rounded-full border border-[#f5f0e8]/25 [animation-delay:0.9s]"
+          />
+          <BrandMark className="relative h-14 w-14 rounded-full shadow-[0_0_46px_rgba(196,181,253,0.45)] sm:h-16 sm:w-16" />
+        </div>
 
         <h1
           aria-label="VYBE"
-          className="flex items-center justify-center font-display text-[clamp(42px,6.2vw,72px)] font-bold leading-none tracking-[-0.03em]"
+          className="flex items-center justify-center font-display text-[clamp(48px,11vw,78px)] font-bold leading-none tracking-[-0.03em]"
         >
           {"VYBE".split("").map((ch, idx) => (
             <span
@@ -225,7 +310,7 @@ function SplashView({ children }: { children?: React.ReactNode }) {
 
         <p
           data-splash-sub
-          className="mt-2.5 font-mono text-[10px] uppercase tracking-[0.26em] text-[#c4b5fd]/90"
+          className="mt-2.5 font-mono text-[10px] uppercase tracking-[0.28em] text-[#c4b5fd]/95"
         >
           Popping Fresh Audio Sets
         </p>
@@ -234,7 +319,7 @@ function SplashView({ children }: { children?: React.ReactNode }) {
           <>
             <div
               data-splash-sub
-              className="mt-6 h-[3px] w-48 overflow-hidden rounded-full bg-[#f5f0e8]/10"
+              className="mt-6 h-[3px] w-44 overflow-hidden rounded-full bg-[#f5f0e8]/12 sm:w-52"
             >
               <div
                 data-splash-rail
@@ -244,25 +329,25 @@ function SplashView({ children }: { children?: React.ReactNode }) {
 
             <p
               data-splash-sub
-              className={`mt-4 min-h-[1.2em] text-xs font-medium text-slate-300/85 sm:text-sm ${
+              className={`mt-4 min-h-[1.2em] max-w-[280px] text-xs font-medium text-slate-200/85 sm:max-w-sm sm:text-sm ${
                 line ? "" : "invisible"
               }`}
             >
               {line ?? "."}
             </p>
-            <p data-splash-sub className="mt-5 max-w-xs text-[11px] text-slate-500">
-              <Link href="/songs" className="text-slate-400 underline decoration-white/20 hover:text-white">
+            <p data-splash-sub className="mt-4 max-w-xs text-[11px] text-slate-400">
+              <Link href="/songs" className="text-slate-300 underline decoration-white/25 hover:text-white">
                 Song lists
               </Link>{" "}
               ·{" "}
-              <Link href="/playlists" className="text-slate-400 underline decoration-white/20 hover:text-white">
+              <Link href="/playlists" className="text-slate-300 underline decoration-white/25 hover:text-white">
                 Smart Playlists
               </Link>
             </p>
           </>
         )}
         {children && (
-          <div data-splash-sub className="mt-8">
+          <div data-splash-sub className="mt-7">
             {children}
           </div>
         )}

@@ -88,7 +88,7 @@ export function Waveform({
   const showHint = Boolean(hint) && seekable && dragSec === null && cursorSec !== null;
 
   return (
-    <div className="relative w-full select-none pt-8">
+    <div className="relative w-full select-none pt-7 sm:pt-8">
       {playFull ? null : cramped ? (
         <>
           <Marker
@@ -121,7 +121,7 @@ export function Waveform({
 
       <div
         ref={trackRef}
-        className={`relative flex h-[clamp(56px,11vh,140px)] items-center gap-px md:gap-[3px] ${
+        className={`relative flex h-[clamp(44px,8.5vh,132px)] items-center gap-px md:gap-[3px] ${
           seekable ? "cursor-grab touch-none active:cursor-grabbing" : ""
         }`}
         onPointerDown={(e) => {
@@ -176,7 +176,7 @@ export function Waveform({
       {showHint && (
         <>
           <div
-            className="drag-hint-ring pointer-events-none absolute top-[calc(3rem+clamp(56px,11vh,140px)/2)] h-7 w-7 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-[var(--color-lime)]"
+            className="drag-hint-ring pointer-events-none absolute top-[calc(2.5rem+clamp(44px,8.5vh,132px)/2)] h-7 w-7 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-[var(--color-lime)]"
             style={{ left: pct(cursorSec!) }}
           />
           {hint === "full" ? (

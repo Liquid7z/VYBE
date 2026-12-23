@@ -94,12 +94,14 @@ export function Deck({
     <section
       ref={sectionRef}
       data-slot={slot}
-      className={`deck chrome-panel absolute left-0 top-0 flex w-full flex-col gap-3 overflow-hidden rounded-3xl p-4 sm:gap-4 sm:p-5 md:w-[59%] md:p-7 ${
-        slot === "cue" ? "md:max-w-[59%]" : ""
-      }`}
+      className={`deck chrome-panel flex w-full flex-col gap-2.5 overflow-hidden rounded-3xl p-3.5 sm:gap-4 sm:p-5 md:absolute md:left-0 md:top-0 md:w-[59%] md:p-7 ${
+        slot === "live"
+          ? "max-md:relative"
+          : "max-md:pointer-events-none max-md:absolute max-md:left-0 max-md:top-0"
+      } ${slot === "cue" ? "md:max-w-[59%]" : ""}`}
       aria-hidden={!isLive}
     >
-      <header className="flex items-center justify-between gap-4 border-b border-[#f5f0e8]/[0.08] pb-3 font-mono text-xs tracking-wider">
+      <header className="flex items-center justify-between gap-3 border-b border-[#f5f0e8]/[0.08] pb-2.5 font-mono text-xs tracking-wider sm:gap-4 sm:pb-3">
         <div className="flex items-center gap-3">
           <span className="rounded-full border border-[#f5f0e8]/15 bg-[#f5f0e8]/[0.05] px-2.5 py-0.5 font-semibold text-[#f5f0e8]">
             DECK {id}
@@ -172,8 +174,8 @@ export function Deck({
               isLive ? "title-land cursor-pointer" : ""
             } ${
               isLong
-                ? "text-[clamp(26px,min(3.8vw,6.8vh),56px)]"
-                : "text-[clamp(32px,min(4.8vw,8.4vh),72px)]"
+                ? "text-[clamp(22px,min(5.8vw,6.8vh),56px)]"
+                : "text-[clamp(26px,min(7vw,8.4vh),72px)]"
             }`}
             style={{
               display: "-webkit-box",
@@ -204,7 +206,7 @@ export function Deck({
               onClick={isLive && onTogglePause ? onTogglePause : undefined}
               aria-label={isPaused ? "Tap to resume" : "Tap to pause"}
               title={isPaused ? "Tap to resume" : "Tap to pause"}
-              className={`relative flex h-16 w-16 items-center justify-center rounded-full border border-[#f5f0e8]/20 bg-[#121116] shadow-[0_12px_36px_rgba(0,0,0,0.6),0_0_28px_rgba(196,181,253,0.18)] transition active:scale-95 sm:h-24 sm:w-24 lg:h-28 lg:w-28 ${
+              className={`relative flex h-14 w-14 items-center justify-center rounded-full border border-[#f5f0e8]/20 bg-[#121116] shadow-[0_12px_36px_rgba(0,0,0,0.6),0_0_28px_rgba(196,181,253,0.18)] transition active:scale-95 sm:h-24 sm:w-24 lg:h-28 lg:w-28 ${
                 isLive && status === "live" ? "lc-disc-spin" : ""
               }`}
             >
@@ -246,7 +248,7 @@ export function Deck({
       </div>
 
       {cue && slot !== "cue" && (
-        <div className="pt-1">
+        <div className="pb-0.5 pt-0.5 sm:pt-1">
           <Waveform
             cue={cue}
             position={position}
