@@ -28,6 +28,7 @@ import type { LiveMusicSearchResult } from "@/lib/music/search-provider";
 type AdminTab =
   | "overview"
   | "analytics"
+  | "topcard"
   | "catalogue"
   | "reports"
   | "nav"
@@ -256,6 +257,24 @@ export default function AdminDashboardPage() {
       created_at: string;
     }[]
   >([]);
+  const [topCardCfg, setTopCardCfg] = useState<{
+    enabled: boolean;
+    title: string;
+    limit: number;
+    useCustomValues: boolean;
+    customEntries: { song_id: string; rank: number; plays: number; likes: number }[];
+  }>({
+    enabled: true,
+    title: "Most Played Songs",
+    limit: 5,
+    useCustomValues: false,
+    customEntries: [],
+  });
+  const [topCardBusy, setTopCardBusy] = useState(false);
+  const [tcSongId, setTcSongId] = useState("");
+  const [tcRank, setTcRank] = useState(1);
+  const [tcPlays, setTcPlays] = useState(100);
+  const [tcLikes, setTcLikes] = useState(25);
   const [mixUrl, setMixUrl] = useState("");
   const [mixContext, setMixContext] = useState<"riders" | "room" | "party">("riders");
   const [mixCreatePl, setMixCreatePl] = useState(true);
@@ -728,6 +747,34 @@ export default function AdminDashboardPage() {
     }
   }, []);
 
+  const loadTopCardCfg = useCallback(async () => {
+    const res = await fetch("/api/admin/most-played-card", { cache: "no-store" });
+    if (res.ok) {
+      const data = (await res.json()) as { config?: typeof topCardCfg };
+      if (data.config) setTopCardCfg(data.config);
+    }
+  }, []);
+
+  const saveTopCardCfg = async (nextCfg: typeof topCardCfg, msg = "Saved Most Played card settings!") => {
+    setTopCardBusy(true);
+    try {
+      const res = await fetch("/api/admin/most-played-card", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(nextCfg),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { config?: typeof topCardCfg };
+        if (data.config) setTopCardCfg(data.config);
+        notify(msg);
+      } else {
+        notify("Failed to save Top Card settings");
+      }
+    } finally {
+      setTopCardBusy(false);
+    }
+  };
+
   const callCatalogueAction = async (payload: Record<string, unknown>, okMsg: string) => {
     setCatBusy(true);
     try {
@@ -802,12 +849,13 @@ export default function AdminDashboardPage() {
           loadAnalytics(),
           loadCatalogue(),
           loadBugReports(),
+          loadTopCardCfg(),
           loadPlaylists(),
           loadUsers(),
         ]);
       }
     });
-  }, [loadOverview, loadNavItems, loadSyncState, loadDailyArtists, loadPartyModes, loadCategories, loadSongs, loadAllSongs, loadTuning, loadRequests, loadUserSearches, loadAdminLikes, loadAnalytics, loadCatalogue, loadBugReports, loadPlaylists, loadUsers]);
+  }, [loadOverview, loadNavItems, loadSyncState, loadDailyArtists, loadPartyModes, loadCategories, loadSongs, loadAllSongs, loadTuning, loadRequests, loadUserSearches, loadAdminLikes, loadAnalytics, loadCatalogue, loadBugReports, loadTopCardCfg, loadPlaylists, loadUsers]);
 
   useEffect(() => {
     if (authState === "ready") void loadSongs();
@@ -838,6 +886,7 @@ export default function AdminDashboardPage() {
         loadAnalytics(),
         loadCatalogue(),
         loadBugReports(),
+        loadTopCardCfg(),
         loadAdminLikes(),
         loadUsers(),
       ]);
@@ -1705,6 +1754,7 @@ export default function AdminDashboardPage() {
             [
               { id: "overview", label: "Overview" },
               { id: "analytics", label: "Analytics" },
+              { id: "topcard", label: `Top Card (${topCardCfg.enabled ? "ON" : "OFF"})` },
               { id: "catalogue", label: `Catalogue${catData?.analytics.pendingApprovalCount ? ` (${catData.analytics.pendingApprovalCount})` : ""}` },
               { id: "reports", label: `Reports (${bugReports.filter((r) => r.status === "open").length})` },
               { id: "nav", label: `Nav (${navItems.filter((n) => n.is_active).length}/${navItems.length})` },
@@ -3418,6 +3468,203 @@ export default function AdminDashboardPage() {
                   </div>
                 )}
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB: MOST PLAYED RANK CARD CONTROLS */}
+        {tab === "topcard" && (
+          <div className="mt-7 space-y-6">
+            <div className="chrome-panel space-y-5 rounded-3xl p-6">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h2 className="font-display text-2xl font-bold text-[#f5f0e8]">
+                    Most Played Songs Card (Main Frontend)
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[#a19e99]">
+                    Show or hide the ranked Most Played card on the home page, and switch between real live Supabase stats or custom admin values.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={topCardBusy}
+                  onClick={() =>
+                    void saveTopCardCfg(
+                      { ...topCardCfg, enabled: !topCardCfg.enabled },
+                      !topCardCfg.enabled ? "Most Played card turned ON" : "Most Played card hidden from homepage",
+                    )
+                  }
+                  className={`rounded-full border px-5 py-2 font-display text-xs font-bold uppercase tracking-wider transition ${
+                    topCardCfg.enabled
+                      ? "border-emerald-400/50 bg-emerald-400/20 text-emerald-200"
+                      : "border-white/20 bg-white/10 text-[#a19e99]"
+                  }`}
+                >
+                  {topCardCfg.enabled ? "● Visible (ON)" : "○ Hidden (OFF)"}
+                </button>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-3">
+                <label className="text-xs text-[#a19e99] sm:col-span-2">
+                  Card Title
+                  <input
+                    value={topCardCfg.title}
+                    onChange={(e) => setTopCardCfg((p) => ({ ...p, title: e.target.value }))}
+                    className="mt-1 w-full rounded-xl border border-white/15 bg-black/45 px-3.5 py-2 text-sm text-white"
+                  />
+                </label>
+                <label className="text-xs text-[#a19e99]">
+                  Max Songs (1–10)
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={topCardCfg.limit}
+                    onChange={(e) => setTopCardCfg((p) => ({ ...p, limit: Math.min(10, Math.max(1, Number(e.target.value) || 5)) }))}
+                    className="mt-1 w-full rounded-xl border border-white/15 bg-black/45 px-3.5 py-2 text-sm text-white"
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setTopCardCfg((p) => ({ ...p, useCustomValues: false }))}
+                  className={`rounded-full border px-4 py-1.5 font-mono text-xs transition ${
+                    !topCardCfg.useCustomValues
+                      ? "border-[#c4b5fd] bg-[#c4b5fd] font-bold text-[#0a0a0c]"
+                      : "border-white/15 text-[#a19e99]"
+                  }`}
+                >
+                  Use Real Live Data
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTopCardCfg((p) => ({ ...p, useCustomValues: true }))}
+                  className={`rounded-full border px-4 py-1.5 font-mono text-xs transition ${
+                    topCardCfg.useCustomValues
+                      ? "border-[#c4b5fd] bg-[#c4b5fd] font-bold text-[#0a0a0c]"
+                      : "border-white/15 text-[#a19e99]"
+                  }`}
+                >
+                  Use Custom Admin Values
+                </button>
+                <button
+                  type="button"
+                  disabled={topCardBusy}
+                  onClick={() => void saveTopCardCfg(topCardCfg)}
+                  className="chrome-cta-primary ml-auto rounded-full px-6 py-2 font-display text-xs font-bold uppercase tracking-wider disabled:opacity-50"
+                >
+                  {topCardBusy ? "Saving…" : "Save Settings"}
+                </button>
+              </div>
+            </div>
+
+            {/* Custom Entries Builder */}
+            <div className="chrome-panel space-y-4 rounded-3xl p-6">
+              <div>
+                <h3 className="font-display text-lg font-bold text-[#f5f0e8]">Custom Ranked Entries</h3>
+                <p className="text-xs text-[#a19e99]">
+                  Used when &ldquo;Use Custom Admin Values&rdquo; is selected.
+                </p>
+              </div>
+
+              <div className="grid gap-2.5 sm:grid-cols-5">
+                <select
+                  value={tcSongId}
+                  onChange={(e) => setTcSongId(e.target.value)}
+                  className="rounded-xl border border-white/15 bg-black/55 px-3 py-2 text-xs text-white sm:col-span-2"
+                >
+                  <option value="">Select song…</option>
+                  {allSongs.map((s) => (
+                    <option key={s.song_id} value={s.song_id}>
+                      {s.title} — {s.artist}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={tcRank}
+                  onChange={(e) => setTcRank(Number(e.target.value) || 1)}
+                  placeholder="Rank #"
+                  className="rounded-xl border border-white/15 bg-black/45 px-3 py-2 text-xs text-white"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  value={tcPlays}
+                  onChange={(e) => setTcPlays(Number(e.target.value) || 0)}
+                  placeholder="Plays"
+                  className="rounded-xl border border-white/15 bg-black/45 px-3 py-2 text-xs text-white"
+                />
+                <div className="flex gap-2">
+                  <input
+                    type="number"
+                    min={0}
+                    value={tcLikes}
+                    onChange={(e) => setTcLikes(Number(e.target.value) || 0)}
+                    placeholder="Likes"
+                    className="w-full rounded-xl border border-white/15 bg-black/45 px-3 py-2 text-xs text-white"
+                  />
+                  <button
+                    type="button"
+                    disabled={!tcSongId}
+                    onClick={() => {
+                      const nextEntries = [
+                        ...topCardCfg.customEntries.filter((x) => x.song_id !== tcSongId),
+                        { song_id: tcSongId, rank: tcRank, plays: tcPlays, likes: tcLikes },
+                      ].sort((a, b) => a.rank - b.rank);
+                      const nextCfg = { ...topCardCfg, customEntries: nextEntries };
+                      setTopCardCfg(nextCfg);
+                      setTcSongId("");
+                      setTcRank(nextEntries.length + 1);
+                      void saveTopCardCfg(nextCfg, "Added custom ranked song!");
+                    }}
+                    className="shrink-0 rounded-xl bg-[#c4b5fd] px-3 py-2 font-display text-xs font-bold text-[#0a0a0c] disabled:opacity-40"
+                  >
+                    + Add
+                  </button>
+                </div>
+              </div>
+
+              {topCardCfg.customEntries.length === 0 ? (
+                <p className="text-xs text-[#7c7873]">No custom entries added yet.</p>
+              ) : (
+                <ol className="divide-y divide-white/[0.06] text-xs">
+                  {topCardCfg.customEntries.map((entry) => {
+                    const s = allSongs.find((x) => x.song_id === entry.song_id);
+                    return (
+                      <li key={entry.song_id} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
+                        <div className="min-w-0 flex-1">
+                          <span className="mr-2 font-mono font-bold text-[#c4b5fd]">#{entry.rank}</span>
+                          <span className="font-bold text-[#f5f0e8]">{s?.title || entry.song_id}</span>
+                          <span className="ml-2 text-[#7c7873]">{s?.artist || ""}</span>
+                        </div>
+                        <div className="flex items-center gap-3 font-mono text-[11px]">
+                          <span className="text-[#d6d0c7]">▶ {entry.plays.toLocaleString()}</span>
+                          <span className="text-rose-300">♥ {entry.likes.toLocaleString()}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextCfg = {
+                                ...topCardCfg,
+                                customEntries: topCardCfg.customEntries.filter((x) => x.song_id !== entry.song_id),
+                              };
+                              setTopCardCfg(nextCfg);
+                              void saveTopCardCfg(nextCfg, "Removed custom entry");
+                            }}
+                            className="rounded-full border border-white/15 px-2.5 py-0.5 text-[10px] text-rose-300 hover:bg-rose-500/15"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
             </div>
           </div>
         )}

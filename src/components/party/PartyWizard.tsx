@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { BrandMark } from "@/components/chrome/BrandMark";
 import { ExitButton } from "@/components/chrome/ExitButton";
+import { MostPlayedRankCard } from "./MostPlayedRankCard";
 import { fetchArtists, generateAiPartyClient, searchArtists, signIn } from "@/lib/client/api";
 import {
   isNewLanguage,
@@ -713,6 +714,8 @@ export function PartyWizard({
                 for instant playback.
               </p>
             )}
+
+            <MostPlayedRankCard />
 
             <footer className="mt-10 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-[#f5f0e8]/[0.07] pt-5 text-xs text-[#7c7873]">
               {[
