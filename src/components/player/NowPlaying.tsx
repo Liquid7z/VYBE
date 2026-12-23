@@ -13,7 +13,7 @@ import { Deck } from "./Deck";
 import { LikeAuthModal } from "./LikeAuthModal";
 import { PlayNextModal } from "./PlayNextModal";
 
-import { MOOD_SELECTOR_OPTIONS, type ListeningContext } from "@/lib/music/audio-profile";
+import { LANGUAGE_SELECTOR_OPTIONS, MOOD_SELECTOR_OPTIONS, type ListeningContext } from "@/lib/music/audio-profile";
 
 interface NowPlayingProps {
   engine: PlayerEngine;
@@ -31,6 +31,8 @@ interface NowPlayingProps {
   onContextChange?: (ctx: ListeningContext) => void | Promise<void>;
   activeMood?: string;
   onMoodChange?: (moodId: string) => void | Promise<void>;
+  activeLanguage?: string;
+  onLanguageChange?: (langId: string) => void | Promise<void>;
   onAutoplayFromSeed?: (cue: SongCue) => void;
   onAuthChange?: () => void;
 }
@@ -132,11 +134,14 @@ export function NowPlaying({
   onContextChange,
   activeMood = "all",
   onMoodChange,
+  activeLanguage = "all",
+  onLanguageChange,
   onAutoplayFromSeed,
   onAuthChange,
 }: NowPlayingProps) {
   const [vibeOpen, setVibeOpen] = useState(false);
   const [moodOpen, setMoodOpen] = useState(false);
+  const [langOpen, setLangOpen] = useState(false);
   const [playNextOpen, setPlayNextOpen] = useState(false);
   const [editingCue, setEditingCue] = useState<SongCue | null>(null);
   const [authModalSong, setAuthModalSong] = useState<SongCue | null>(null);
@@ -826,14 +831,18 @@ export function NowPlaying({
               </div>
             )}
 
-            <div className="flex items-center justify-between gap-2 lg:shrink-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 lg:flex-nowrap lg:shrink-0">
+              <div className="flex min-w-0 items-center gap-1.5">
               {onMoodChange && !state.finished && (
                 <div className="flex min-w-0 items-center gap-1">
                   <button
                     type="button"
                     aria-expanded={moodOpen}
                     aria-pressed={activeMood !== "all"}
-                    onClick={() => setMoodOpen((o) => !o)}
+                    onClick={() => {
+                      setLangOpen(false);
+                      setMoodOpen((o) => !o);
+                    }}
                     className={`flex min-w-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 font-mono text-[10px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c4b5fd] lg:py-1 ${
                       activeMood !== "all" || moodOpen
                         ? "border-[#c4b5fd] bg-[#c4b5fd] font-bold text-[#0a0a0c] shadow-[0_0_14px_rgba(196,181,253,0.4)]"
@@ -868,6 +877,52 @@ export function NowPlaying({
                   )}
                 </div>
               )}
+
+              {onLanguageChange && !state.finished && (
+                <div className="flex min-w-0 items-center gap-1">
+                  <button
+                    type="button"
+                    aria-expanded={langOpen}
+                    aria-pressed={activeLanguage !== "all"}
+                    onClick={() => {
+                      setMoodOpen(false);
+                      setLangOpen((o) => !o);
+                    }}
+                    className={`flex min-w-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 font-mono text-[10px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c4b5fd] lg:py-1 ${
+                      activeLanguage !== "all" || langOpen
+                        ? "border-[#c4b5fd] bg-[#c4b5fd] font-bold text-[#0a0a0c] shadow-[0_0_14px_rgba(196,181,253,0.4)]"
+                        : "border-[#c4b5fd]/35 bg-[#c4b5fd]/10 text-[#ede9fe] hover:border-[#c4b5fd]/70"
+                    }`}
+                  >
+                    <span>
+                      {LANGUAGE_SELECTOR_OPTIONS.find((l) => l.id === activeLanguage)?.emoji ?? "🌐"}
+                    </span>
+                    <span className="truncate">
+                      {activeLanguage === "all"
+                        ? "Language"
+                        : LANGUAGE_SELECTOR_OPTIONS.find((l) => l.id === activeLanguage)?.label ?? activeLanguage}
+                    </span>
+                  </button>
+                  {activeLanguage !== "all" && (
+                    <button
+                      type="button"
+                      aria-label="Clear selected language"
+                      onClick={() => {
+                        void onLanguageChange("all");
+                        setLangOpen(false);
+                        setTransient({
+                          text: "Language filter OFF · playing your balanced regional & trending mix",
+                          until: Date.now() + 4500,
+                        });
+                      }}
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/15 bg-black/40 text-[10px] text-[#d6d0c7] transition hover:border-white/40 hover:text-white"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+              )}
+              </div>
 
               {!state.finished && activeCue && (
                 <div className="flex shrink-0 items-center gap-1.5">
@@ -953,6 +1008,41 @@ export function NowPlaying({
                   }`}
                 >
                   {m.emoji} {m.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Expandable Language Selector Tray (only chosen language plays more!) */}
+        {langOpen && onLanguageChange && !state.finished && (
+          <div className="no-scrollbar mb-2.5 flex flex-nowrap items-center gap-1.5 overflow-x-auto border-b border-[#f5f0e8]/[0.08] pb-2.5 sm:mb-3 sm:flex-wrap sm:overflow-visible sm:pb-3">
+            {LANGUAGE_SELECTOR_OPTIONS.map((lang) => {
+              const selected = activeLanguage === lang.id;
+              return (
+                <button
+                  key={lang.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => {
+                    const next = selected && lang.id !== "all" ? "all" : lang.id;
+                    void onLanguageChange(next);
+                    setLangOpen(false);
+                    setTransient({
+                      text:
+                        next === "all"
+                          ? "Language filter OFF · playing your balanced regional & trending mix"
+                          : `${lang.emoji} ${lang.label} ON · playing ${lang.label} tracks`,
+                      until: Date.now() + 5000,
+                    });
+                  }}
+                  className={`shrink-0 whitespace-nowrap rounded-full border px-3 py-1 font-mono text-[11px] font-medium transition active:scale-[0.97] ${
+                    selected
+                      ? "border-[#c4b5fd] bg-[#c4b5fd] font-bold text-[#0a0a0c]"
+                      : "border-white/12 bg-black/35 text-[#d6d0c7] hover:border-[#c4b5fd]/55 hover:text-white"
+                  }`}
+                >
+                  {lang.emoji} {lang.label}
                 </button>
               );
             })}

@@ -22,6 +22,24 @@ export const MOOD_SELECTOR_OPTIONS = [
   { id: "roadtrip", label: "Road Trip", emoji: "🛣" },
 ] as const;
 
+export const LANGUAGE_SELECTOR_OPTIONS = [
+  { id: "all", label: "All", emoji: "🌐" },
+  { id: "hindi", label: "Hindi", emoji: "🇮🇳" },
+  { id: "assamese", label: "Assamese", emoji: "🎵" },
+  { id: "bengali", label: "Bengali", emoji: "🎶" },
+  { id: "punjabi", label: "Punjabi", emoji: "🔥" },
+  { id: "english", label: "English", emoji: "🌍" },
+  { id: "tamil", label: "Tamil", emoji: "✨" },
+  { id: "telugu", label: "Telugu", emoji: "💫" },
+  { id: "haryanvi", label: "Haryanvi", emoji: "💥" },
+  { id: "marathi", label: "Marathi", emoji: "🥁" },
+  { id: "malayalam", label: "Malayalam", emoji: "🌴" },
+  { id: "kannada", label: "Kannada", emoji: "⭐" },
+  { id: "bhojpuri", label: "Bhojpuri", emoji: "🎤" },
+  { id: "gujarati", label: "Gujarati", emoji: "🎉" },
+  { id: "rajasthani", label: "Rajasthani", emoji: "🏜" },
+] as const;
+
 export type MoodSelectorId = (typeof MOOD_SELECTOR_OPTIONS)[number]["id"];
 
 export type MoodCluster =
@@ -592,6 +610,7 @@ export interface SequenceMixOptions {
   rotationPreferredMoods?: string[];
   timeWindow?: TimeWindow | null;
   regionalBoosts?: Record<string, number> | null;
+  preferredLanguage?: string | null;
   dailySeed?: number;
   refreshSeed?: number;
   skipPenaltyFn: (song: SongCue) => number;
@@ -665,6 +684,7 @@ export function sequenceDiscoverMix(
     rotationPreferredMoods,
     timeWindow = null,
     regionalBoosts = null,
+    preferredLanguage = null,
     dailySeed = 0,
     refreshSeed,
     skipPenaltyFn,
@@ -1045,6 +1065,13 @@ export function sequenceDiscoverMix(
     const likeBoost = (isLiked ? 22 : 0) + (isLikedArtist ? 14 : 0);
     const tasteScore = scoreUserTasteAffinity(cand.song, userTaste, timeWindow);
     const regionalLangBoost = regionalBoosts?.[cand.song.language.toLowerCase()] ?? 0;
+    const reqLang = (preferredLanguage ?? "").toLowerCase().trim();
+    const chosenLangScore =
+      reqLang && reqLang !== "all"
+        ? cand.song.language.toLowerCase() === reqLang
+          ? 120
+          : -80
+        : 0;
     const trendDbBoost = trendingSongIds?.has(cand.song.song_id) ? 14 : 0;
     const nostalgicBoost = nostalgicSongIds?.has(cand.song.song_id) ? 9 : 0;
     const rotationMoodBoost =
@@ -1061,6 +1088,7 @@ export function sequenceDiscoverMix(
       likeBoost +
       tasteScore +
       regionalLangBoost +
+      chosenLangScore +
       trendDbBoost +
       nostalgicBoost +
       rotationMoodBoost +
@@ -1192,6 +1220,11 @@ export function sequenceDiscoverMix(
         ctxScore +
         hindiBalanceAdj +
         regionalLangBoost +
+        (preferredLanguage && preferredLanguage !== "all"
+          ? cand.song.language.toLowerCase() === preferredLanguage.toLowerCase()
+            ? 120
+            : -80
+          : 0) +
         collabScore +
         exploreBonus +
         likeBoost +

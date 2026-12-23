@@ -433,6 +433,9 @@ export function LiquidChromePartyApp({
   const [activeMood, setActiveMood] = useState<string>("all");
   const activeMoodRef = useRef<string>("all");
   activeMoodRef.current = activeMood;
+  const [activeLanguage, setActiveLanguage] = useState<string>("all");
+  const activeLanguageRef = useRef<string>("all");
+  activeLanguageRef.current = activeLanguage;
 
   useEffect(() => {
     try {
@@ -444,6 +447,11 @@ export function LiquidChromePartyApp({
       if (savedMood && savedMood.length <= 24) {
         setActiveMood(savedMood);
         activeMoodRef.current = savedMood;
+      }
+      const savedLang = localStorage.getItem("vybe.language");
+      if (savedLang && savedLang.length <= 24) {
+        setActiveLanguage(savedLang);
+        activeLanguageRef.current = savedLang;
       }
     } catch {
       // ignore
@@ -729,6 +737,10 @@ export function LiquidChromePartyApp({
           body: JSON.stringify({
             count: 16,
             context: listeningContextRef.current,
+            mood: activeMoodRef.current !== "all" ? activeMoodRef.current : undefined,
+            language: activeLanguageRef.current !== "all" ? activeLanguageRef.current : undefined,
+            clientHour: new Date().getHours(),
+            clientTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             session: sessionId(),
             seedId,
             exclude,
@@ -865,6 +877,7 @@ export function LiquidChromePartyApp({
         fresh: true,
         context: chosenCtx,
         mood: activeMoodRef.current !== "all" ? activeMoodRef.current : undefined,
+        language: activeLanguageRef.current !== "all" ? activeLanguageRef.current : undefined,
         clientHour: new Date().getHours(),
         clientTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         nonce: Date.now() ^ Math.floor(Math.random() * 0x7fffffff),
@@ -951,6 +964,7 @@ export function LiquidChromePartyApp({
           fresh: true,
           context: nextCtx,
           mood: activeMoodRef.current !== "all" ? activeMoodRef.current : undefined,
+          language: activeLanguageRef.current !== "all" ? activeLanguageRef.current : undefined,
           clientHour: new Date().getHours(),
           clientTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           nonce: Date.now() ^ Math.floor(Math.random() * 0x7fffffff),
@@ -994,6 +1008,7 @@ export function LiquidChromePartyApp({
         fresh: true,
         context: listeningContextRef.current,
         mood: moodId !== "all" ? moodId : undefined,
+        language: activeLanguageRef.current !== "all" ? activeLanguageRef.current : undefined,
         clientHour: new Date().getHours(),
         clientTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         nonce: Date.now() ^ Math.floor(Math.random() * 0x7fffffff),
@@ -1010,6 +1025,48 @@ export function LiquidChromePartyApp({
       engineRef.current.requeue(data.cues);
       // Drop straight into the selected mood WITHOUT logging a false skip!
       if (moodId !== "all") engineRef.current.switchNow();
+    }
+  }, []);
+
+  const handleLanguageChangeLive = useCallback(async (langId: string) => {
+    setActiveLanguage(langId);
+    activeLanguageRef.current = langId;
+    try {
+      localStorage.setItem("vybe.language", langId);
+    } catch {
+      // ignore
+    }
+    if (!engineRef.current) return;
+    discoverModeRef.current = true;
+    moreCursorRef.current = "discover";
+    const played = playedLogRef.current.map((s) => s.song_id);
+    const exclude = [...new Set([...played, ...getRecentlyPlayedIds()])].slice(-180);
+    const res = await fetch("/api/discover", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      cache: "no-store",
+      body: JSON.stringify({
+        count: 18,
+        fresh: true,
+        context: listeningContextRef.current,
+        mood: activeMoodRef.current !== "all" ? activeMoodRef.current : undefined,
+        language: langId !== "all" ? langId : undefined,
+        clientHour: new Date().getHours(),
+        clientTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        nonce: Date.now() ^ Math.floor(Math.random() * 0x7fffffff),
+        session: sessionId(),
+        exclude,
+        skipped: getRecentlySkippedIds().slice(0, 100),
+        recentPlayed: getRecentPlayHistory(),
+      }),
+    });
+    const data = (await res.json()) as { cues?: SongCue[] };
+    if (data.cues?.length) {
+      data.cues.forEach((c) => discoverSeenIdsRef.current.add(c.song_id));
+      discoverLastSeedRef.current = data.cues[data.cues.length - 1].song_id;
+      engineRef.current.requeue(data.cues);
+      // Jump smoothly into chosen language WITHOUT logging a false skip!
+      if (langId !== "all") engineRef.current.switchNow();
     }
   }, []);
 
@@ -1078,6 +1135,11 @@ export function LiquidChromePartyApp({
         body: JSON.stringify({
           count: 16,
           fresh: true,
+          context: listeningContextRef.current,
+          mood: activeMoodRef.current !== "all" ? activeMoodRef.current : undefined,
+          language: activeLanguageRef.current !== "all" ? activeLanguageRef.current : undefined,
+          clientHour: new Date().getHours(),
+          clientTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           session: sessionId(),
           seedId: discoverLastSeedRef.current ?? getLastPlayedSongId(),
           exclude,
@@ -1383,6 +1445,8 @@ export function LiquidChromePartyApp({
         onContextChange={handleContextSwitchLive}
         activeMood={activeMood}
         onMoodChange={handleMoodChangeLive}
+        activeLanguage={activeLanguage}
+        onLanguageChange={handleLanguageChangeLive}
         onAutoplayFromSeed={handleAutoplayFromSeed}
         onAuthChange={() => void me.refresh()}
       />

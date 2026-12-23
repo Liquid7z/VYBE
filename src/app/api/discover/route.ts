@@ -129,6 +129,7 @@ interface DiscoverRequestPayload {
   vibe?: string;
   context?: ListeningContext;
   mood?: string | null;
+  language?: string | null;
   region?: string | null;
   clientHour?: number | null;
   clientTimezone?: string | null;
@@ -476,9 +477,20 @@ async function handleDiscover(payload: DiscoverRequestPayload, reqHeaders?: Head
     if (matched.length >= 6) candidates = matched;
   }
 
-  // Infinite Discovery: when unplayed tracks for this mood/mode drop below limit + 6,
+  // Infinite Discovery: when unplayed tracks for this mood/language/mode drop below limit + 6,
   // stream fresh official songs live from Spotify (when configured) & official YouTube label channels!
   const reqMoodKey = (payload.mood ?? "").toLowerCase().trim();
+  const reqLangKey = (payload.language ?? "").toLowerCase().trim();
+  const hasLangFilter = Boolean(reqLangKey && reqLangKey !== "all");
+
+  if (hasLangFilter) {
+    const langOnly = candidates.filter((s) => s.language.toLowerCase() === reqLangKey);
+    // Prioritize chosen language strongly; keep backup pool only if catalogue has fewer than 6 unplayed
+    if (langOnly.filter((s) => !excludeIds.has(s.song_id)).length >= 4) {
+      candidates = langOnly;
+    }
+  }
+
   const moodPoolCount = reqMoodKey && reqMoodKey !== "all"
     ? candidates.filter(
         (s) =>
@@ -493,8 +505,9 @@ async function handleDiscover(payload: DiscoverRequestPayload, reqHeaders?: Head
   if (unplayedCount < limit + 6) {
     const moodQueries = reqMoodKey && MOOD_INFINITE_QUERIES[reqMoodKey];
     const queries = moodQueries || CONTEXT_OFFICIAL_YT_QUERIES[effectiveContext];
-    const query =
-      vibe.length >= 2
+    const query = hasLangFilter
+      ? `${reqLangKey} ${reqMoodKey && reqMoodKey !== "all" ? reqMoodKey : "latest hit"} official song`
+      : vibe.length >= 2
         ? `${vibe} T-Series YRF Sony Music official`
         : queries[Math.floor(Math.random() * queries.length)];
     const live = await searchYouTubeLive(query, 14, { officialOnly: true });
@@ -537,6 +550,7 @@ async function handleDiscover(payload: DiscoverRequestPayload, reqHeaders?: Head
               : item.energy;
       liveAdditions.push({
         ...item,
+        language: hasLangFilter ? reqLangKey : item.language,
         subtype: liveSubtype,
         energy: liveEnergy,
         tags: [
@@ -588,6 +602,7 @@ async function handleDiscover(payload: DiscoverRequestPayload, reqHeaders?: Head
     rotationPreferredMoods: rotation.preferredMoods,
     timeWindow: rotation.timeWindow,
     regionalBoosts,
+    preferredLanguage: hasLangFilter ? reqLangKey : null,
     dailySeed: rotation.dailySeed,
     refreshSeed: payload.nonce ?? (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0,
     skipPenaltyFn: (song) => scoreSkipPenalty(song, skipProfile),
@@ -646,6 +661,7 @@ export async function GET(req: NextRequest) {
         vibe: req.nextUrl.searchParams.get("vibe") ?? "",
         context: (req.nextUrl.searchParams.get("context") as ListeningContext) ?? "auto",
         mood: req.nextUrl.searchParams.get("mood") ?? null,
+        language: req.nextUrl.searchParams.get("language") ?? null,
         region: req.nextUrl.searchParams.get("region") ?? null,
         clientHour: req.nextUrl.searchParams.has("hour") ? Number(req.nextUrl.searchParams.get("hour")) : null,
         session: req.nextUrl.searchParams.get("session"),
