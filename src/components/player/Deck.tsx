@@ -133,13 +133,23 @@ export function Deck({
                   onClick={onTogglePause}
                   aria-label={isPaused ? "Resume song" : "Pause song"}
                   title={isPaused ? "Resume" : "Pause"}
-                  className={`flex h-9 w-9 items-center justify-center rounded-full border text-sm transition active:scale-95 ${
+                  className={`flex h-9 items-center justify-center gap-1.5 rounded-full border px-3 font-mono text-[10px] font-semibold uppercase tracking-wider transition active:scale-95 sm:w-9 sm:px-0 ${
                     isPaused
-                      ? "border-[#c4b5fd]/70 bg-[#c4b5fd]/20 text-[#ede9fe]"
-                      : "border-[#f5f0e8]/18 bg-[#f5f0e8]/[0.06] text-[#f5f0e8] hover:border-[#c4b5fd]/60"
+                      ? "border-[#c4b5fd] bg-[#c4b5fd] text-[#0a0a0c] shadow-[0_0_16px_rgba(196,181,253,0.45)]"
+                      : "border-[#c4b5fd]/55 bg-[#c4b5fd]/14 text-[#f5f0e8] hover:border-[#c4b5fd] hover:bg-[#c4b5fd]/22"
                   }`}
                 >
-                  {isPaused ? "▶" : "⏸"}
+                  {isPaused ? (
+                    <svg viewBox="0 0 24 24" fill="currentColor" className="h-3.5 w-3.5 shrink-0" aria-hidden="true">
+                      <path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.68-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z" />
+                    </svg>
+                  ) : (
+                    <svg viewBox="0 0 24 24" fill="currentColor" className="h-3.5 w-3.5 shrink-0" aria-hidden="true">
+                      <rect x="6" y="4" width="4.5" height="16" rx="1.2" />
+                      <rect x="13.5" y="4" width="4.5" height="16" rx="1.2" />
+                    </svg>
+                  )}
+                  <span className="sm:hidden">{isPaused ? "Play" : "Pause"}</span>
                 </button>
               )}
               {onToggleLike && (

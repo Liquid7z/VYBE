@@ -594,7 +594,16 @@ export function NowPlaying({
                   : "border-[#f5f0e8]/12 bg-[#f5f0e8]/[0.05] text-[#f5f0e8] hover:border-[#f5f0e8]/30"
               }`}
             >
-              <span>{isPaused ? "▶" : "⏸"}</span>
+              {isPaused ? (
+                <svg viewBox="0 0 24 24" fill="currentColor" className="h-3 w-3 shrink-0" aria-hidden="true">
+                  <path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.68-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 24 24" fill="currentColor" className="h-3 w-3 shrink-0" aria-hidden="true">
+                  <rect x="6" y="4" width="4.5" height="16" rx="1.2" />
+                  <rect x="13.5" y="4" width="4.5" height="16" rx="1.2" />
+                </svg>
+              )}
               <span className={isPaused ? "clock-blink" : ""}>
                 {fmtTime(pos.seconds)} / {fmtTime(pos.duration)}
               </span>
@@ -1059,20 +1068,47 @@ export function NowPlaying({
         ) : isPaused ? (
           <div className="flex gap-3">
             <BigActionButton onClick={() => engine.resume()} primary>
-              ▶ RESUME
+              <span className="inline-flex items-center justify-center gap-2">
+                <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4 shrink-0" aria-hidden="true">
+                  <path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.68-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z" />
+                </svg>
+                RESUME
+              </span>
             </BigActionButton>
           </div>
         ) : (
-          <div className="flex gap-3">
+          <div className="flex gap-2 sm:gap-3">
+            <BigActionButton
+              onClick={() => engine.togglePause()}
+              disabled={!activeCue}
+              className="md:hidden !px-3 !text-xs border-[#c4b5fd]/55 bg-[#c4b5fd]/14 text-[#ede9fe]"
+            >
+              <span className="inline-flex items-center justify-center gap-1.5">
+                <svg viewBox="0 0 24 24" fill="currentColor" className="h-3.5 w-3.5 shrink-0" aria-hidden="true">
+                  <rect x="6" y="4" width="4.5" height="16" rx="1.2" />
+                  <rect x="13.5" y="4" width="4.5" height="16" rx="1.2" />
+                </svg>
+                PAUSE
+              </span>
+            </BigActionButton>
             <BigActionButton
               onClick={() => engine.skip()}
               primary
               disabled={!activeCue || state.crossfading || state.waiting !== null}
+              className="max-md:!px-3 max-md:!text-xs"
             >
               {state.waiting ? "LOADING…" : "SKIP"}
             </BigActionButton>
-            <BigActionButton onClick={triggerPlayFull} active={playFull} disabled={!activeCue}>
-              {state.playFullAll ? "PLAY FULL: ON (ALL)" : playFull ? "PLAYING FULL" : "PLAY FULL"}
+            <BigActionButton
+              onClick={triggerPlayFull}
+              active={playFull}
+              disabled={!activeCue}
+              className="max-md:!px-3 max-md:!text-xs"
+            >
+              <span className="md:hidden">{state.playFullAll ? "FULL ON" : playFull ? "FULL" : "FULL"}</span>
+              <span className="hidden md:inline">
+                {state.playFullAll ? "PLAY FULL: ON (ALL)" : playFull ? "PLAYING FULL" : "PLAY FULL"}
+              </span>
             </BigActionButton>
           </div>
         )}
