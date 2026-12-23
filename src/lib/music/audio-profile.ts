@@ -568,26 +568,45 @@ const MOOD_PRETTY: Record<MoodCluster, string> = {
 function describeOfficialNote(
   song: SongCue,
   curr: TrackAudioProfile,
-  context: Exclude<ListeningContext, "auto">,
-  explicitContext: boolean,
+  _context: Exclude<ListeningContext, "auto">,
+  _explicitContext: boolean,
   activeMood: string | null,
-  isExplore: boolean,
+  _isExplore: boolean,
 ): string {
-  const ch = curr.officialChannel
-    ? curr.officialChannel.replace(/\s*-\s*Topic$/i, "").slice(0, 22)
-    : curr.featureSource === "spotify"
-      ? "Spotify"
-      : "Official";
-  if (activeMood && activeMood !== "all") {
-    const moodMeta = MOOD_SELECTOR_OPTIONS.find((m) => m.id === activeMood);
-    return `${ch} · ${moodMeta?.label ?? activeMood} · ${curr.bpm} BPM`;
-  }
-  const fitsContext = matchesContextStrict(song, curr, context);
-  const label =
-    explicitContext && fitsContext
-      ? CONTEXT_ENVELOPES[context].label
-      : MOOD_PRETTY[curr.mood] ?? (isExplore ? "Fresh Pick" : CONTEXT_ENVELOPES[context].label);
-  return `${ch} · ${label} · ${curr.bpm} BPM`;
+  // Always show the song's REAL analyzed music type (Romantic, Chill, Rock, Dance, Sad, etc.)
+  // instead of blindly overwriting the badge with the toggle name "Riders"!
+  const primaryArtist = (song.artist ?? "")
+    .split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0]
+    ?.trim()
+    .slice(0, 22);
+  const rawCh = curr.officialChannel
+    ? curr.officialChannel.replace(/\s*-\s*Topic$/i, "").replace(/VEVO$/i, "").trim().slice(0, 22)
+    : "";
+  const isKnownLabel = rawCh
+    ? /\b(t-series|sony music|yrf|zee music|saregama|tips|venus|speed records|times music|svf|coke studio|think music|aditya music|universal|warner|atlantic|republic|columbia|interscope)\b/i.test(
+        rawCh,
+      )
+    : false;
+  const badgeLeft = isKnownLabel ? rawCh : primaryArtist || rawCh || "Official";
+
+  const tagsLow = (song.tags ?? []).map((t) => t.toLowerCase());
+  const subtypeLow = (song.subtype ?? "").toLowerCase();
+  const realType =
+    activeMood && activeMood !== "all"
+      ? MOOD_SELECTOR_OPTIONS.find((m) => m.id === activeMood)?.label ?? activeMood
+      : subtypeLow === "sad" || tagsLow.includes("mood:sad")
+        ? "Sad"
+        : subtypeLow === "rock" || /rock|fossils/i.test(song.style ?? "")
+          ? "Rock"
+          : subtypeLow === "bihu" || tagsLow.includes("bihu")
+            ? "Bihu"
+            : subtypeLow === "sufi"
+              ? "Sufi"
+              : subtypeLow === "folk"
+                ? "Folk"
+                : MOOD_PRETTY[curr.mood] ?? "Pop";
+
+  return `${badgeLeft} · ${realType} · ${curr.bpm} BPM`;
 }
 
 export interface SequenceMixOptions {
