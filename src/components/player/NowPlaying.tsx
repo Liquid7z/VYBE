@@ -148,6 +148,26 @@ export function NowPlaying({
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
   const [likePop, setLikePop] = useState(false);
   const [likeAuthed, setLikeAuthed] = useState(false);
+  const [ctxEnabled, setCtxEnabled] = useState({ riders: true, room: true, party: true });
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/context-modes", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d: { riders?: boolean; room?: boolean; party?: boolean }) => {
+        if (active) {
+          setCtxEnabled({
+            riders: d.riders !== false,
+            room: d.room !== false,
+            party: d.party !== false,
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
   const [miniOpen, setMiniOpen] = useState(false);
   const pipRef = useRef<FloatingMiniPlayer | null>(null);
   const [, setTick] = useState(0);
@@ -679,15 +699,17 @@ export function NowPlaying({
 
           {/* Modes, Mood & Quick Actions — ZERO clipping grid on mobile, inline on desktop */}
           <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:gap-2">
-            {onContextChange && !state.finished && (
-              <div className="grid grid-cols-3 gap-1.5 lg:flex lg:shrink-0 lg:items-center lg:gap-1">
+            {onContextChange && !state.finished && (ctxEnabled.riders || ctxEnabled.room || ctxEnabled.party) && (
+              <div className="flex flex-wrap items-center gap-1.5 lg:flex-nowrap lg:shrink-0 lg:gap-1">
                 {(
                   [
                     { id: "riders", label: "🏍 Riders" },
                     { id: "room", label: "🛏 Room" },
                     { id: "party", label: "🎉 Party" },
                   ] as const
-                ).map((ctx) => {
+                )
+                  .filter((ctx) => ctxEnabled[ctx.id])
+                  .map((ctx) => {
                   const active = listeningContext === ctx.id;
                   return (
                     <button
@@ -705,7 +727,7 @@ export function NowPlaying({
                           until: Date.now() + 4500,
                         });
                       }}
-                      className={`flex items-center justify-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1.5 font-mono text-[10px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c4b5fd] active:scale-[0.96] lg:py-1 ${
+                      className={`flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1.5 font-mono text-[10px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c4b5fd] active:scale-[0.96] lg:flex-none lg:py-1 ${
                         active
                           ? "border-[#c4b5fd] bg-[#c4b5fd] font-bold text-[#0a0a0c] shadow-[0_0_14px_rgba(196,181,253,0.42)]"
                           : "border-white/12 bg-white/[0.03] text-[#a19e99] hover:border-[#c4b5fd]/50 hover:text-white"

@@ -95,7 +95,7 @@ export function Deck({
       ref={sectionRef}
       data-slot={slot}
       className={`deck chrome-panel absolute left-0 top-0 flex w-full flex-col gap-3 overflow-hidden rounded-3xl p-4 sm:gap-4 sm:p-5 md:w-[59%] md:p-7 ${
-        slot === "cue" ? "max-md:hidden md:max-w-[59%]" : ""
+        slot === "cue" ? "md:max-w-[59%]" : ""
       }`}
       aria-hidden={!isLive}
     >
@@ -204,8 +204,8 @@ export function Deck({
               onClick={isLive && onTogglePause ? onTogglePause : undefined}
               aria-label={isPaused ? "Tap to resume" : "Tap to pause"}
               title={isPaused ? "Tap to resume" : "Tap to pause"}
-              className={`relative flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl border border-[#f5f0e8]/20 bg-[#121116] shadow-[0_12px_32px_rgba(0,0,0,0.55)] transition active:scale-95 sm:h-24 sm:w-24 sm:rounded-full sm:shadow-[0_12px_36px_rgba(0,0,0,0.6),0_0_28px_rgba(196,181,253,0.18)] lg:h-28 lg:w-28 ${
-                isLive && status === "live" ? "sm:lc-disc-spin" : ""
+              className={`relative flex h-16 w-16 items-center justify-center rounded-full border border-[#f5f0e8]/20 bg-[#121116] shadow-[0_12px_36px_rgba(0,0,0,0.6),0_0_28px_rgba(196,181,253,0.18)] transition active:scale-95 sm:h-24 sm:w-24 lg:h-28 lg:w-28 ${
+                isLive && status === "live" ? "lc-disc-spin" : ""
               }`}
             >
               {cue.artwork_url ? (
@@ -213,23 +213,18 @@ export function Deck({
                   src={cue.artwork_url}
                   alt=""
                   decoding="async"
-                  className="h-full w-full rounded-2xl object-cover opacity-95 sm:rounded-full sm:opacity-85"
+                  className="h-full w-full rounded-full object-cover opacity-85"
                 />
               ) : (
-                <div className="h-full w-full rounded-2xl bg-[conic-gradient(from_0deg,#1a1824,#3a324d,#1a1824,#c4b5fd55,#1a1824)] sm:rounded-full" />
+                <div className="h-full w-full rounded-full bg-[conic-gradient(from_0deg,#1a1824,#3a324d,#1a1824,#c4b5fd55,#1a1824)]" />
               )}
-              <div className="hidden sm:block absolute inset-0 rounded-full bg-[radial-gradient(circle,transparent_28%,rgba(10,10,12,0.4)_100%)]" />
-              <div className="hidden sm:flex absolute h-6 w-6 items-center justify-center rounded-full border border-[#f5f0e8]/45 bg-[#0a0a0c]/85 text-[9px] text-[#f5f0e8]">
+              <div className="pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(circle,transparent_28%,rgba(10,10,12,0.4)_100%)]" />
+              <div className="pointer-events-none absolute flex h-5 w-5 items-center justify-center rounded-full border border-[#f5f0e8]/45 bg-[#0a0a0c]/85 text-[8px] text-[#f5f0e8] sm:h-6 sm:w-6 sm:text-[9px]">
                 {isLive && isPaused ? "▶" : ""}
               </div>
-              {isLive && isPaused && (
-                <div className="flex sm:hidden absolute inset-0 items-center justify-center bg-black/45 text-lg text-[#f5f0e8]">
-                  ▶
-                </div>
-              )}
             </button>
 
-            <div className="hidden h-5 items-end gap-1 sm:flex" aria-hidden="true">
+            <div className="flex h-4 items-end gap-0.5 sm:h-5 sm:gap-1" aria-hidden="true">
               {[0.65, 1.0, 0.8, 0.9, 0.55].map((h, i) => (
                 <span
                   key={i}

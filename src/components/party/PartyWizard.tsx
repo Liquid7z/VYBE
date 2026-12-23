@@ -112,6 +112,26 @@ export function PartyWizard({
   const [aiPrompt, setAiPrompt] = useState("");
   const [aiBusy, setAiBusy] = useState(false);
   const [aiErr, setAiErr] = useState<string | null>(null);
+  const [ctxEnabled, setCtxEnabled] = useState({ riders: true, room: true, party: true });
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/context-modes", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d: { riders?: boolean; room?: boolean; party?: boolean }) => {
+        if (active) {
+          setCtxEnabled({
+            riders: d.riders !== false,
+            room: d.room !== false,
+            party: d.party !== false,
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const sectionRef = useRef<HTMLDivElement | null>(null);
   const onShaadiRef = useRef(onShaadi);
@@ -629,8 +649,8 @@ export function PartyWizard({
               </form>
             )}
 
-            {/* Toggleable Context Mode Pills (Riders / Room / Party) */}
-            {!shaadiOn && discoverEnabled && onDiscover && (
+            {/* Toggleable Context Mode Pills (Riders / Room / Party — controlled from Admin) */}
+            {!shaadiOn && discoverEnabled && onDiscover && (ctxEnabled.riders || ctxEnabled.room || ctxEnabled.party) && (
               <div className="mx-auto -mt-5 mb-7 flex flex-wrap items-center justify-center gap-2">
                 <span className="mr-1 font-mono text-[10px] uppercase tracking-wider text-[#7c7873]">
                   Mode:
@@ -641,7 +661,9 @@ export function PartyWizard({
                     { id: "room", label: "🛏 Room" },
                     { id: "party", label: "🎉 Party" },
                   ] as const
-                ).map((ctx) => {
+                )
+                  .filter((ctx) => ctxEnabled[ctx.id])
+                  .map((ctx) => {
                   const active = listeningContext === ctx.id;
                   return (
                     <button

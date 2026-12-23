@@ -151,19 +151,19 @@ body {
 }
 @media (max-width: 767px) {
   .deck[data-slot="cue"] {
-    opacity: 0.36;
-    transform: translateY(calc(100cqh - 32%)) scale(0.62);
+    opacity: 0.34;
+    filter: grayscale(0.8);
+    transform: translate(118%) scale(0.56);
   }
   .deck[data-slot="out"] {
     opacity: 0;
-    filter: blur(6px);
-    transition-duration: 1.5s, 0.35s, 0.35s;
-    transform: translateY(-12vh) scale(0.94);
+    filter: blur(8px);
+    transform: translate(-55%) scale(0.92);
   }
   .deck[data-slot="enter"] {
     opacity: 0;
     transition: none;
-    transform: translateY(100cqh) scale(0.62);
+    transform: translate(150%) scale(0.56);
   }
 }
 

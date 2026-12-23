@@ -133,6 +133,12 @@ export default function AdminDashboardPage() {
 
   const [categories, setCategories] = useState<CategoryRecord[]>([]);
   const [partyModes, setPartyModes] = useState<PartyModeRecord[]>([]);
+  const [ctxModesCfg, setCtxModesCfg] = useState<{ riders: boolean; room: boolean; party: boolean }>({
+    riders: true,
+    room: true,
+    party: true,
+  });
+  const [ctxModesBusy, setCtxModesBusy] = useState<"riders" | "room" | "party" | null>(null);
   const [navItems, setNavItems] = useState<NavItemRecord[]>([]);
   const [navEditingId, setNavEditingId] = useState<string | null>(null);
   const [navLabel, setNavLabel] = useState("");
@@ -443,12 +449,40 @@ export default function AdminDashboardPage() {
   }, []);
 
   const loadPartyModes = useCallback(async () => {
-    const res = await fetch("/api/admin/modes", { cache: "no-store" });
+    const [res, ctxRes] = await Promise.all([
+      fetch("/api/admin/modes", { cache: "no-store" }),
+      fetch("/api/admin/context-modes", { cache: "no-store" }),
+    ]);
     if (res.ok) {
       const data = (await res.json()) as { modes: PartyModeRecord[] };
       setPartyModes(data.modes ?? []);
     }
+    if (ctxRes.ok) {
+      const ctxData = (await ctxRes.json()) as { config?: { riders: boolean; room: boolean; party: boolean } };
+      if (ctxData.config) setCtxModesCfg(ctxData.config);
+    }
   }, []);
+
+  const toggleCtxMode = async (key: "riders" | "room" | "party") => {
+    setCtxModesBusy(key);
+    try {
+      const next = { ...ctxModesCfg, [key]: !ctxModesCfg[key] };
+      const res = await fetch("/api/admin/context-modes", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ [key]: next[key] }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { config?: { riders: boolean; room: boolean; party: boolean } };
+        if (data.config) setCtxModesCfg(data.config);
+        notify(`${key[0].toUpperCase() + key.slice(1)} mode turned ${next[key] ? "ON" : "OFF"}`);
+      } else {
+        notify(`Failed to toggle ${key} mode`);
+      }
+    } finally {
+      setCtxModesBusy(null);
+    }
+  };
 
   const loadNavItems = useCallback(async () => {
     const res = await fetch("/api/admin/nav", { cache: "no-store" });
@@ -2103,7 +2137,67 @@ export default function AdminDashboardPage() {
 
         {/* TAB: PARTY MODES CRUD (AI Architect, Christmas, Shaadi, Smart Lists, Custom) */}
         {tab === "modes" && (
-          <div className="mt-7 grid gap-6 lg:grid-cols-[410px_minmax(0,1fr)]">
+          <div className="mt-7 space-y-6">
+            <div className="chrome-panel rounded-3xl p-5 sm:p-6">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-lg font-bold text-[#f5f0e8]">
+                    Listening Context Toggles
+                  </h2>
+                  <p className="mt-1 text-xs text-[#a19e99]">
+                    Turn Riders, Room, and Party pills ON or OFF live across the homepage and player dock.
+                  </p>
+                </div>
+                <span className="rounded-full border border-[#c4b5fd]/30 bg-[#c4b5fd]/10 px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-[#ddd6fe]">
+                  Live Control
+                </span>
+              </div>
+              <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                {(
+                  [
+                    { key: "riders", icon: "🏍", label: "Riders", desc: "Road trip & highway cruising mode" },
+                    { key: "room", icon: "🛏", label: "Room", desc: "Chilling in room & late-night vibe" },
+                    { key: "party", icon: "🎉", label: "Party", desc: "High-energy dance & party floor" },
+                  ] as const
+                ).map((item) => {
+                  const on = ctxModesCfg[item.key];
+                  const busy = ctxModesBusy === item.key;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      disabled={busy}
+                      aria-pressed={on}
+                      onClick={() => void toggleCtxMode(item.key)}
+                      className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 text-left transition active:scale-[0.98] disabled:opacity-60 ${
+                        on
+                          ? "border-[#c4b5fd]/55 bg-[#c4b5fd]/12 text-[#f5f0e8]"
+                          : "border-white/10 bg-black/35 text-[#a19e99] hover:border-white/25"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 font-display text-sm font-bold">
+                          <span>{item.icon}</span>
+                          <span>{item.label}</span>
+                        </div>
+                        <p className="mt-0.5 truncate text-[11px] text-[#a19e99]">{item.desc}</p>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-full px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider ${
+                          on
+                            ? "bg-[#c4b5fd] text-[#09090d]"
+                            : "border border-white/15 bg-white/5 text-[#7c7873]"
+                        }`}
+                      >
+                        {busy ? "..." : on ? "ON" : "OFF"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid gap-6 lg:grid-cols-[410px_minmax(0,1fr)]">
             <form onSubmit={savePartyMode} className="chrome-panel h-fit space-y-4 rounded-3xl p-6">
               <div className="flex items-center justify-between">
                 <h2 className="font-display text-xl font-bold text-[#f5f0e8]">
@@ -2434,6 +2528,7 @@ export default function AdminDashboardPage() {
                   </div>
                 </div>
               ))}
+            </div>
             </div>
           </div>
         )}
