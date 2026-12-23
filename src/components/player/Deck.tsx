@@ -94,8 +94,8 @@ export function Deck({
     <section
       ref={sectionRef}
       data-slot={slot}
-      className={`deck chrome-panel absolute left-0 top-0 flex w-full flex-col gap-3 rounded-3xl p-4 sm:gap-4 sm:p-5 md:w-[59%] md:p-7 ${
-        slot === "cue" ? "max-md:hidden" : ""
+      className={`deck chrome-panel absolute left-0 top-0 flex w-full flex-col gap-3 overflow-hidden rounded-3xl p-4 sm:gap-4 sm:p-5 md:w-[59%] md:p-7 ${
+        slot === "cue" ? "max-md:hidden md:max-w-[59%]" : ""
       }`}
       aria-hidden={!isLive}
     >

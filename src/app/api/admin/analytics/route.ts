@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth/admin-guard";
 import { splitArtists } from "@/lib/db/party-engine";
+import { readIndianTrends, readRecommendationConfig } from "@/lib/music/rotation";
 import { createSupabaseAdminClient, isSupabaseConfigured } from "@/lib/supabase/server";
 import type { SavedSongEntry } from "@/lib/domain/types";
 
@@ -9,6 +10,11 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const auth = await requireAdmin();
   if (!auth.ok) return auth.response;
+
+  const [trends, recConfig] = await Promise.all([
+    readIndianTrends(),
+    readRecommendationConfig(),
+  ]);
 
   if (!isSupabaseConfigured()) {
     return NextResponse.json({
@@ -19,13 +25,21 @@ export async function GET() {
         totalLikes: 0,
         completionRate: 0,
         skipRate: 0,
+        avgSkipSec: 0,
+        earlySkipRate: 0,
+        acceptRate: 0,
+        totalListenMinutes: 0,
+        repeatPlays: 0,
       },
+      favouriteMoods: [],
       mostPlayed: [],
       mostLiked: [],
       mostSkipped: [],
       artists: [],
       daily: [],
       weekly: [],
+      trends,
+      recommendationConfig: recConfig,
     });
   }
 
@@ -37,10 +51,10 @@ export async function GET() {
 
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
     const [songsRes, eventsRes, setsRes] = await Promise.all([
-      sb.from("songs").select("song_id,title,artist,language,is_active"),
+      sb.from("songs").select("song_id,title,artist,language,subtype,tags,duration_sec,is_active"),
       sb
         .from("playback_events")
-        .select("song_id,type,created_at,session_id")
+        .select("song_id,type,at_sec,to_sec,created_at,session_id")
         .gte("created_at", thirtyDaysAgo)
         .in("type", ["played", "play", "live", "complete", "skip", "playfull"])
         .order("created_at", { ascending: false })
@@ -48,23 +62,40 @@ export async function GET() {
       sb.from("saved_sets").select("name,answers,songs"),
     ]);
 
-    const songMap = new Map<string, { title: string; artist: string; language: string }>();
+    const songMap = new Map<
+      string,
+      { title: string; artist: string; language: string; duration_sec: number; tags: string[] }
+    >();
     for (const s of songsRes.data ?? []) {
       songMap.set(s.song_id as string, {
         title: (s.title as string) || (s.song_id as string),
         artist: (s.artist as string) || "Unknown",
         language: (s.language as string) || "hindi",
+        duration_sec: Math.max(60, Number(s.duration_sec) || 210),
+        tags: (s.tags as string[]) ?? [],
       });
     }
 
     const songStats = new Map<
       string,
-      { song_id: string; title: string; artist: string; plays: number; completions: number; skips: number; likes: number }
+      {
+        song_id: string;
+        title: string;
+        artist: string;
+        plays: number;
+        completions: number;
+        skips: number;
+        earlySkips: number;
+        likes: number;
+        skipSecSum: number;
+        listenSecSum: number;
+      }
     >();
     const artistStats = new Map<
       string,
       { artist: string; plays: number; completions: number; skips: number; likes: number }
     >();
+    const moodCounts = new Map<string, number>();
 
     const getSongRow = (sid: string) => {
       let row = songStats.get(sid);
@@ -77,7 +108,10 @@ export async function GET() {
           plays: 0,
           completions: 0,
           skips: 0,
+          earlySkips: 0,
           likes: 0,
+          skipSecSum: 0,
+          listenSecSum: 0,
         };
         songStats.set(sid, row);
       }
@@ -94,7 +128,6 @@ export async function GET() {
       return row;
     };
 
-    // Likes from real Supabase saved_sets
     let totalLikes = 0;
     for (const set of setsRes.data ?? []) {
       const ans = set.answers as { ai_prompt?: string } | null;
@@ -107,11 +140,16 @@ export async function GET() {
           if (sr.artist === "Unknown" && item.artist) sr.artist = item.artist;
           sr.likes += 1;
           for (const a of splitArtists(sr.artist)) getArtistRow(a).likes += 1;
+          for (const tag of songMap.get(item.song_id)?.tags ?? []) {
+            if (tag.startsWith("mood:")) {
+              const m = tag.slice(5);
+              moodCounts.set(m, (moodCounts.get(m) ?? 0) + 2);
+            }
+          }
         }
       }
     }
 
-    // Daily (7 days) & Weekly (4 weeks) buckets
     const dailyMap = new Map<string, { label: string; plays: number; skips: number; completions: number }>();
     for (let i = 6; i >= 0; i--) {
       const d = new Date(Date.now() - i * 86_400_000);
@@ -129,6 +167,10 @@ export async function GET() {
     let totalPlays = 0;
     let totalCompletions = 0;
     let totalSkips = 0;
+    let totalEarlySkips = 0;
+    let skipSecTotal = 0;
+    let skipSecCount = 0;
+    let totalListenSec = 0;
     const nowMs = Date.now();
 
     for (const ev of eventsRes.data ?? []) {
@@ -141,11 +183,25 @@ export async function GET() {
       const wIdx = daysAgo < 7 ? 3 : daysAgo < 14 ? 2 : daysAgo < 21 ? 1 : daysAgo < 28 ? 0 : -1;
 
       const sr = getSongRow(sid);
+      const meta = songMap.get(sid);
+      const dur = meta?.duration_sec ?? 210;
       const arts = splitArtists(sr.artist);
 
       if (t === "skip") {
         totalSkips += 1;
         sr.skips += 1;
+        const atSec = Number(ev.at_sec);
+        if (Number.isFinite(atSec) && atSec >= 0) {
+          skipSecTotal += atSec;
+          skipSecCount += 1;
+          sr.skipSecSum += atSec;
+          sr.listenSecSum += Math.min(dur, atSec);
+          totalListenSec += Math.min(dur, atSec);
+          if (atSec > recConfig.accidentalSkipSec && atSec <= recConfig.earlySkipSec) {
+            totalEarlySkips += 1;
+            sr.earlySkips += 1;
+          }
+        }
         for (const a of arts) getArtistRow(a).skips += 1;
         const dm = dailyMap.get(dayKey);
         if (dm) dm.skips += 1;
@@ -153,7 +209,16 @@ export async function GET() {
       } else if (t === "complete") {
         totalCompletions += 1;
         sr.completions += 1;
+        const cSec = Math.min(dur, Number(ev.to_sec ?? dur) || dur);
+        sr.listenSecSum += cSec;
+        totalListenSec += cSec;
         for (const a of arts) getArtistRow(a).completions += 1;
+        for (const tag of meta?.tags ?? []) {
+          if (tag.startsWith("mood:")) {
+            const m = tag.slice(5);
+            moodCounts.set(m, (moodCounts.get(m) ?? 0) + 1.5);
+          }
+        }
         const dm = dailyMap.get(dayKey);
         if (dm) dm.completions += 1;
         if (wIdx >= 0) weekly[wIdx].completions += 1;
@@ -161,6 +226,12 @@ export async function GET() {
         totalPlays += 1;
         sr.plays += 1;
         for (const a of arts) getArtistRow(a).plays += 1;
+        for (const tag of meta?.tags ?? []) {
+          if (tag.startsWith("mood:")) {
+            const m = tag.slice(5);
+            moodCounts.set(m, (moodCounts.get(m) ?? 0) + 1);
+          }
+        }
         const dm = dailyMap.get(dayKey);
         if (dm) dm.plays += 1;
         if (wIdx >= 0) weekly[wIdx].plays += 1;
@@ -173,21 +244,19 @@ export async function GET() {
         ...s,
         skipRate: Math.round((s.skips / denom) * 100),
         completionRate: Math.round((s.completions / Math.max(1, s.plays)) * 100),
+        avgSkipSec: s.skips > 0 ? Math.round(s.skipSecSum / s.skips) : 0,
+        listenMinutes: Number((s.listenSecSum / 60).toFixed(1)),
       };
     });
 
-    const mostPlayed = [...withRates]
-      .filter((s) => s.plays > 0)
-      .sort((a, b) => b.plays - a.plays)
-      .slice(0, 15);
-    const mostLiked = [...withRates]
-      .filter((s) => s.likes > 0)
-      .sort((a, b) => b.likes - a.likes)
-      .slice(0, 15);
-    const mostSkipped = [...withRates]
-      .filter((s) => s.skips > 0)
-      .sort((a, b) => b.skips - a.skips || b.skipRate - a.skipRate)
-      .slice(0, 15);
+    const repeatPlays = withRates.filter((s) => s.plays >= 2).length;
+    const mostPlayed = [...withRates].filter((s) => s.plays > 0).sort((a, b) => b.plays - a.plays).slice(0, 15);
+    const mostLiked = [...withRates].filter((s) => s.likes > 0).sort((a, b) => b.likes - a.likes).slice(0, 15);
+    const mostSkipped = [...withRates].filter((s) => s.skips > 0).sort((a, b) => b.skips - a.skips || b.skipRate - a.skipRate).slice(0, 15);
+    const favouriteMoods = [...moodCounts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 10)
+      .map(([mood, score]) => ({ mood, score: Math.round(score) }));
 
     const artists = [...artistStats.values()]
       .filter((a) => a.artist !== "Unknown" && a.plays + a.likes + a.skips > 0)
@@ -209,19 +278,27 @@ export async function GET() {
           totalLikes,
           completionRate: Math.round((totalCompletions / Math.max(1, totalPlays)) * 100),
           skipRate: Math.round((totalSkips / totalAttempts) * 100),
+          avgSkipSec: skipSecCount > 0 ? Math.round(skipSecTotal / skipSecCount) : 0,
+          earlySkipRate: Math.round((totalEarlySkips / totalAttempts) * 100),
+          acceptRate: Math.round(((totalPlays + totalCompletions) / Math.max(1, totalPlays + totalCompletions + totalEarlySkips)) * 100),
+          totalListenMinutes: Math.round(totalListenSec / 60),
+          repeatPlays,
         },
+        favouriteMoods,
         mostPlayed,
         mostLiked,
         mostSkipped,
         artists,
         daily: [...dailyMap.values()],
         weekly,
+        trends,
+        recommendationConfig: recConfig,
       },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to compute analytics" },
+      { error: err instanceof Error ? err.message : "Analytics failed" },
       { status: 500 },
     );
   }

@@ -19,6 +19,11 @@ import {
   readTrendingSyncState,
   triggerBackgroundTrendingSyncIfStale,
 } from "@/lib/music/trending-sync";
+import {
+  getTimeDayRotation,
+  readIndianTrends,
+  readRecommendationConfig,
+} from "@/lib/music/rotation";
 import { buildUserTasteProfile, type RawListeningEvent } from "@/lib/music/user-taste";
 import { createSupabaseAdminClient, isSupabaseConfigured } from "@/lib/supabase/server";
 import type { SavedSongEntry, SmartPlaylist, SongCue } from "@/lib/domain/types";
@@ -352,12 +357,15 @@ async function handleDiscover(payload: DiscoverRequestPayload) {
   const effectiveContext = resolveEffectiveContext(payload.context);
 
   const identity = await getActiveSessionIdentity().catch(() => null);
-  const [db, storedMetadata, syncState, serverHistory] = await Promise.all([
+  const [db, storedMetadata, syncState, serverHistory, trends, recConfig] = await Promise.all([
     getDb(),
     readTrackAudioProfiles(),
     readTrendingSyncState(),
     readServerPlayHistory(payload.session, identity?.uid),
+    readIndianTrends(),
+    readRecommendationConfig(),
   ]);
+  const rotation = getTimeDayRotation();
 
   const [allSongs, playlists] = await Promise.all([
     db.listSongs({ includeInactive: false }),
@@ -522,11 +530,21 @@ async function handleDiscover(payload: DiscoverRequestPayload) {
   }
 
   const coOccurrenceMap = buildCoOccurrenceMap(playlists, serverHistory.sessionSequences);
+  const playlistSongIds = new Set<string>(playlists.flatMap((pl) => pl.pinned_song_ids ?? []));
   const userTaste = buildUserTasteProfile({
     events: serverHistory.sessionEvents,
     songsById,
     likedSongs: serverHistory.likedSongsList,
+    playlistSongIds,
+    weeklyDislikedCap: recConfig.weeklyDislikedCap,
+    earlySkipSec: recConfig.earlySkipSec,
+    accidentalSkipSec: recConfig.accidentalSkipSec,
+    nearEndPct: recConfig.nearEndPct,
   });
+  const trendingSongIds = new Set(trends.map((t) => t.song_id));
+  const nostalgicSongIds = new Set(
+    trends.filter((t) => t.popularity_growth === "revival" || t.release_year <= 2018).map((t) => t.song_id),
+  );
   const combinedCandidates = [...candidates, ...liveAdditions];
   const { cues, diagnostics } = sequenceDiscoverMix(combinedCandidates, {
     limit,
@@ -543,6 +561,10 @@ async function handleDiscover(payload: DiscoverRequestPayload) {
     likedArtists: serverHistory.likedArtists,
     skipRateMap: serverHistory.skipRateMap,
     userTaste,
+    trendingSongIds,
+    nostalgicSongIds,
+    rotationPreferredMoods: rotation.preferredMoods,
+    dailySeed: rotation.dailySeed,
     refreshSeed: payload.nonce ?? (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0,
     skipPenaltyFn: (song) => scoreSkipPenalty(song, skipProfile),
     excludeIds,
@@ -560,6 +582,14 @@ async function handleDiscover(payload: DiscoverRequestPayload) {
       playback_mode: "single_official",
       mix_meta: {
         ...diagnostics,
+        rotation: {
+          day: rotation.dayName,
+          slot: rotation.slotId,
+          label: rotation.label,
+          preferred_moods: rotation.preferredMoods,
+        },
+        trend_db_count: trends.length,
+        weekly_disliked_cap: recConfig.weeklyDislikedCap,
         taste_summary: userTaste.summary,
         trending_last_synced: syncState.last_synced_at,
         trending_sources: syncState.sources,

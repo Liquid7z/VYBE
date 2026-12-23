@@ -20,22 +20,32 @@ export interface UserTasteSummary {
   topArtists: string[];
   topLanguages: string[];
   likedCount: number;
+  playlistSavedCount: number;
   completionRate: number;
   skipCount: number;
+  earlySkipCount: number;
+  suppressedCount: number;
   replayCount: number;
+  totalListenMinutes: number;
   peakWindow: "morning" | "afternoon" | "evening" | "late-night";
   analyzedEvents: number;
 }
 
 export interface UserTasteProfile {
   likedSongIds: Set<string>;
+  playlistSavedIds: Set<string>;
   preferredArtists: Map<string, number>;
   preferredLanguages: Map<string, number>;
   preferredGenres: Map<string, number>;
   preferredMoods: Map<string, number>;
   replayedSongCounts: Map<string, number>;
   completedSongCounts: Map<string, number>;
+  totalListenSecBySong: Map<string, number>;
   avgListenRatio: Map<string, number>;
+  avgSkipSecBySong: Map<string, number>;
+  earlySkipCountsBySong: Map<string, number>;
+  weeklyAppearancesBySong: Map<string, number>;
+  suppressedSongIds: Set<string>; // Capped (<10/week) after repeated early intentional skips
   frequentSkipSongIds: Set<string>;
   skipCountsBySong: Map<string, number>;
   summary: UserTasteSummary;
@@ -56,15 +66,36 @@ function topKeys(map: Map<string, number>, n: number): string[] {
 }
 
 /**
- * Builds a genuine per-user taste profile strictly from real Supabase playback_events
- * and saved_sets (VYBE_LIKED_SONGS). Zero mock data or fake statistics.
+ * Advanced per-user listening intelligence built strictly from real Supabase
+ * playback_events, saved_sets (likes/saves), and smart_playlists additions.
+ *
+ * Skip-position semantics:
+ * - <= accidentalSkipSec (2s): accidental interruption -> zero penalty
+ * - 3s..earlySkipSec (15s): strong intentional early skip -> strong negative signal
+ * - mid-song skip: moderate negative signal
+ * - >= nearEndPct (80%): listened nearly full -> mild cooldown only
+ * - NEVER permanently bans a song after a single skip!
  */
 export function buildUserTasteProfile(input: {
   events: RawListeningEvent[];
   songsById: Map<string, SongCue>;
   likedSongs: { song_id: string; artist?: string }[];
+  playlistSongIds?: Set<string>;
+  weeklyDislikedCap?: number;
+  earlySkipSec?: number;
+  accidentalSkipSec?: number;
+  nearEndPct?: number;
 }): UserTasteProfile {
-  const { events, songsById, likedSongs } = input;
+  const {
+    events,
+    songsById,
+    likedSongs,
+    playlistSongIds = new Set<string>(),
+    weeklyDislikedCap = 6,
+    earlySkipSec = 15,
+    accidentalSkipSec = 2,
+    nearEndPct = 0.8,
+  } = input;
 
   const likedSongIds = new Set<string>();
   const preferredArtists = new Map<string, number>();
@@ -73,8 +104,12 @@ export function buildUserTasteProfile(input: {
   const preferredMoods = new Map<string, number>();
   const replayedSongCounts = new Map<string, number>();
   const completedSongCounts = new Map<string, number>();
+  const totalListenSecBySong = new Map<string, number>();
   const listenSumBySong = new Map<string, number>();
   const listenCountBySong = new Map<string, number>();
+  const skipSecSumBySong = new Map<string, number>();
+  const earlySkipCountsBySong = new Map<string, number>();
+  const weeklyAppearancesBySong = new Map<string, number>();
   const playCountsBySong = new Map<string, number>();
   const skipCountsBySong = new Map<string, number>();
   const hourBuckets = { morning: 0, afternoon: 0, evening: 0, "late-night": 0 };
@@ -82,32 +117,46 @@ export function buildUserTasteProfile(input: {
   let totalPlays = 0;
   let totalCompletes = 0;
   let totalSkips = 0;
+  let totalEarlySkips = 0;
+  let totalListenSec = 0;
+  const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
 
-  // 1. Likes carry the strongest explicit positive signal
+  // 1. Explicit positive signals: Likes, Saves & Playlist Additions
   for (const item of likedSongs) {
     if (!item?.song_id) continue;
     likedSongIds.add(item.song_id);
     const song = songsById.get(item.song_id);
-    const artRaw = song?.artist || item.artist || "";
-    for (const a of splitArtists(artRaw)) addScore(preferredArtists, a, 6);
+    for (const a of splitArtists(song?.artist || item.artist || "")) {
+      addScore(preferredArtists, a, 6.5);
+    }
     if (song) {
       addScore(preferredLanguages, song.language, 4);
       addScore(preferredGenres, song.subtype, 4);
       for (const t of song.tags ?? []) {
-        if (t.startsWith("mood:")) addScore(preferredMoods, t.slice(5), 5);
+        if (t.startsWith("mood:")) addScore(preferredMoods, t.slice(5), 5.5);
       }
     }
   }
+  for (const pid of playlistSongIds) {
+    const song = songsById.get(pid);
+    if (!song) continue;
+    for (const a of splitArtists(song.artist)) addScore(preferredArtists, a, 2);
+    addScore(preferredGenres, song.subtype, 1.5);
+  }
 
-  // 2. Analyze real playback events (plays, completions, playfull, duration, skips)
+  // 2. Analyze real playback events with skip position & duration precision
   for (const ev of events) {
     const sid = ev.song_id;
     if (!sid || sid.includes("|")) continue;
     const song = songsById.get(sid);
+    const dur = Math.max(60, Number(song?.duration_sec) || 210);
     const t = ev.type;
-
     const createdMs = Date.parse(ev.created_at);
+
     if (Number.isFinite(createdMs)) {
+      if (createdMs >= sevenDaysAgo) {
+        weeklyAppearancesBySong.set(sid, (weeklyAppearancesBySong.get(sid) ?? 0) + 1);
+      }
       const hourIst = Number(
         new Intl.DateTimeFormat("en-US", {
           timeZone: "Asia/Kolkata",
@@ -123,14 +172,43 @@ export function buildUserTasteProfile(input: {
 
     if (t === "skip") {
       totalSkips += 1;
+      const atSec = Number.isFinite(ev.at_sec) ? Math.max(0, Number(ev.at_sec)) : -1;
+      const listenedSec =
+        atSec >= 0 && song?.entry_sec !== undefined && atSec >= song.entry_sec
+          ? atSec - Number(song.entry_sec || 0)
+          : atSec >= 0
+            ? atSec
+            : -1;
+      const pct = listenedSec >= 0 ? Math.min(1, listenedSec / dur) : 0.25;
+
+      // Distinguish accidental interruptions vs early intentional skips vs near-end skips
+      if (listenedSec >= 0 && listenedSec <= accidentalSkipSec) {
+        continue; // Accidental tap/interruption -> zero negative signal
+      }
+
       skipCountsBySong.set(sid, (skipCountsBySong.get(sid) ?? 0) + 1);
+      if (listenedSec >= 0) {
+        totalListenSec += Math.min(dur, listenedSec);
+        totalListenSecBySong.set(sid, (totalListenSecBySong.get(sid) ?? 0) + Math.min(dur, listenedSec));
+        skipSecSumBySong.set(sid, (skipSecSumBySong.get(sid) ?? 0) + listenedSec);
+        listenSumBySong.set(sid, (listenSumBySong.get(sid) ?? 0) + pct);
+        listenCountBySong.set(sid, (listenCountBySong.get(sid) ?? 0) + 1);
+      }
+
+      let pen = -1.2;
+      if (pct >= nearEndPct) {
+        pen = -0.15; // Listened nearly full -> very mild
+      } else if (listenedSec >= 0 && listenedSec <= earlySkipSec) {
+        pen = -3.8; // Strong early intentional skip
+        totalEarlySkips += 1;
+        earlySkipCountsBySong.set(sid, (earlySkipCountsBySong.get(sid) ?? 0) + 1);
+      }
+
       if (song) {
-        const fastSkip = Number.isFinite(ev.at_sec) && (ev.at_sec ?? 0) < 20;
-        const pen = fastSkip ? -2.2 : -1.1;
-        for (const a of splitArtists(song.artist)) addScore(preferredArtists, a, pen * 0.5);
-        addScore(preferredGenres, song.subtype, pen * 0.5);
+        for (const a of splitArtists(song.artist)) addScore(preferredArtists, a, pen * 0.45);
+        addScore(preferredGenres, song.subtype, pen * 0.45);
         for (const tag of song.tags ?? []) {
-          if (tag.startsWith("mood:")) addScore(preferredMoods, tag.slice(5), pen * 0.4);
+          if (tag.startsWith("mood:")) addScore(preferredMoods, tag.slice(5), pen * 0.35);
         }
       }
       continue;
@@ -139,12 +217,17 @@ export function buildUserTasteProfile(input: {
     if (t === "complete" || t === "playfull") {
       totalCompletes += 1;
       completedSongCounts.set(sid, (completedSongCounts.get(sid) ?? 0) + 1);
+      const fullSec = Math.min(dur, Number(ev.to_sec ?? dur) || dur);
+      totalListenSec += fullSec;
+      totalListenSecBySong.set(sid, (totalListenSecBySong.get(sid) ?? 0) + fullSec);
+      listenSumBySong.set(sid, (listenSumBySong.get(sid) ?? 0) + 1);
+      listenCountBySong.set(sid, (listenCountBySong.get(sid) ?? 0) + 1);
       if (song) {
-        for (const a of splitArtists(song.artist)) addScore(preferredArtists, a, 3.5);
+        for (const a of splitArtists(song.artist)) addScore(preferredArtists, a, 3.8);
         addScore(preferredLanguages, song.language, 2.2);
-        addScore(preferredGenres, song.subtype, 2.5);
+        addScore(preferredGenres, song.subtype, 2.8);
         for (const tag of song.tags ?? []) {
-          if (tag.startsWith("mood:")) addScore(preferredMoods, tag.slice(5), 2.8);
+          if (tag.startsWith("mood:")) addScore(preferredMoods, tag.slice(5), 3);
         }
       }
     }
@@ -152,15 +235,6 @@ export function buildUserTasteProfile(input: {
     if (t === "play" || t === "played" || t === "live" || t === "complete" || t === "playfull") {
       totalPlays += 1;
       playCountsBySong.set(sid, (playCountsBySong.get(sid) ?? 0) + 1);
-
-      const dur = Math.max(60, Number(song?.duration_sec) || 210);
-      const listened = Number(ev.to_sec ?? ev.at_sec ?? 0);
-      if (Number.isFinite(listened) && listened > 5 && listened <= dur * 1.2) {
-        const ratio = Math.min(1, listened / dur);
-        listenSumBySong.set(sid, (listenSumBySong.get(sid) ?? 0) + ratio);
-        listenCountBySong.set(sid, (listenCountBySong.get(sid) ?? 0) + 1);
-      }
-
       if (song && t !== "complete" && t !== "playfull") {
         for (const a of splitArtists(song.artist)) addScore(preferredArtists, a, 1.2);
         addScore(preferredLanguages, song.language, 0.8);
@@ -169,7 +243,7 @@ export function buildUserTasteProfile(input: {
     }
   }
 
-  // 3. Identify genuinely replayed favorites vs frequently skipped tracks
+  // 3. Identify replayed favorites & strongly disliked tracks capped (<10/week, NEVER banned on 1 skip!)
   let replayCount = 0;
   for (const [sid, plays] of playCountsBySong.entries()) {
     const skips = skipCountsBySong.get(sid) ?? 0;
@@ -180,17 +254,28 @@ export function buildUserTasteProfile(input: {
   }
 
   const frequentSkipSongIds = new Set<string>();
+  const suppressedSongIds = new Set<string>();
   for (const [sid, skips] of skipCountsBySong.entries()) {
     const plays = playCountsBySong.get(sid) ?? 0;
-    if (skips >= 2 && skips >= plays) {
+    const earlySkips = earlySkipCountsBySong.get(sid) ?? 0;
+    const wkCount = weeklyAppearancesBySong.get(sid) ?? 0;
+    // Require >=2 skips (never ban on 1 single skip!)
+    if (skips >= 2 && (earlySkips >= 2 || skips > plays)) {
       frequentSkipSongIds.add(sid);
+      if (wkCount >= Math.min(9, weeklyDislikedCap)) {
+        suppressedSongIds.add(sid);
+      }
     }
   }
 
   const avgListenRatio = new Map<string, number>();
   for (const [sid, sum] of listenSumBySong.entries()) {
-    const cnt = listenCountBySong.get(sid) ?? 1;
-    avgListenRatio.set(sid, sum / cnt);
+    avgListenRatio.set(sid, sum / (listenCountBySong.get(sid) ?? 1));
+  }
+
+  const avgSkipSecBySong = new Map<string, number>();
+  for (const [sid, sum] of skipSecSumBySong.entries()) {
+    avgSkipSecBySong.set(sid, Math.round(sum / (skipCountsBySong.get(sid) ?? 1)));
   }
 
   const peakWindow = (
@@ -199,13 +284,19 @@ export function buildUserTasteProfile(input: {
 
   return {
     likedSongIds,
+    playlistSavedIds: playlistSongIds,
     preferredArtists,
     preferredLanguages,
     preferredGenres,
     preferredMoods,
     replayedSongCounts,
     completedSongCounts,
+    totalListenSecBySong,
     avgListenRatio,
+    avgSkipSecBySong,
+    earlySkipCountsBySong,
+    weeklyAppearancesBySong,
+    suppressedSongIds,
     frequentSkipSongIds,
     skipCountsBySong,
     summary: {
@@ -213,9 +304,13 @@ export function buildUserTasteProfile(input: {
       topArtists: topKeys(preferredArtists, 4),
       topLanguages: topKeys(preferredLanguages, 3),
       likedCount: likedSongIds.size,
+      playlistSavedCount: playlistSongIds.size,
       completionRate: totalPlays > 0 ? Math.round((totalCompletes / totalPlays) * 100) : 0,
       skipCount: totalSkips,
+      earlySkipCount: totalEarlySkips,
+      suppressedCount: suppressedSongIds.size,
       replayCount,
+      totalListenMinutes: Math.round(totalListenSec / 60),
       peakWindow,
       analyzedEvents: events.length,
     },
@@ -223,29 +318,31 @@ export function buildUserTasteProfile(input: {
 }
 
 /**
- * Computes a personalized relevance score (-55..+65) for a candidate song based on
- * the user's real listening behaviour, likes, replays, completion rate, and skips.
+ * Computes a personalized relevance score (-65..+70) for a candidate song.
+ * Rewards likes, playlist saves, replays, completion rate & listen duration;
+ * penalizes repeated early skips more heavily than near-ending skips.
  */
 export function scoreUserTasteAffinity(song: SongCue, taste: UserTasteProfile | null | undefined): number {
   if (!taste) return 0;
   let score = 0;
 
-  if (taste.likedSongIds.has(song.song_id)) score += 22;
+  if (taste.likedSongIds.has(song.song_id)) score += 24;
+  if (taste.playlistSavedIds.has(song.song_id)) score += 8;
   if (taste.replayedSongCounts.has(song.song_id)) {
-    score += Math.min(18, (taste.replayedSongCounts.get(song.song_id) ?? 1) * 5);
+    score += Math.min(20, (taste.replayedSongCounts.get(song.song_id) ?? 1) * 5);
   }
-  if (taste.completedSongCounts.has(song.song_id)) score += 10;
+  if (taste.completedSongCounts.has(song.song_id)) score += 12;
 
   const listenRatio = taste.avgListenRatio.get(song.song_id);
   if (listenRatio !== undefined) {
-    if (listenRatio >= 0.7) score += 12;
-    else if (listenRatio < 0.2) score -= 12;
+    if (listenRatio >= 0.72) score += 14;
+    else if (listenRatio < 0.18) score -= 18;
   }
 
   for (const a of splitArtists(song.artist)) {
     const av = taste.preferredArtists.get(a.toLowerCase()) ?? 0;
-    if (av > 0) score += Math.min(16, av * 1.4);
-    else if (av < 0) score += Math.max(-18, av * 2);
+    if (av > 0) score += Math.min(18, av * 1.4);
+    else if (av < 0) score += Math.max(-20, av * 2);
   }
 
   const lv = taste.preferredLanguages.get(song.language.toLowerCase()) ?? 0;
@@ -253,7 +350,7 @@ export function scoreUserTasteAffinity(song: SongCue, taste: UserTasteProfile | 
 
   const gv = taste.preferredGenres.get((song.subtype || "").toLowerCase()) ?? 0;
   if (gv > 0) score += Math.min(12, gv * 1.2);
-  else if (gv < 0) score += Math.max(-14, gv * 1.5);
+  else if (gv < 0) score += Math.max(-16, gv * 1.5);
 
   let moodBoost = 0;
   for (const t of song.tags ?? []) {
@@ -264,8 +361,12 @@ export function scoreUserTasteAffinity(song: SongCue, taste: UserTasteProfile | 
   }
   score += moodBoost;
 
-  if (taste.frequentSkipSongIds.has(song.song_id)) score -= 52;
-  else score -= Math.min(28, (taste.skipCountsBySong.get(song.song_id) ?? 0) * 12);
+  // Smart skip suppression (stronger on repeated early intentional skips)
+  const earlySkips = taste.earlySkipCountsBySong.get(song.song_id) ?? 0;
+  if (taste.suppressedSongIds.has(song.song_id)) score -= 65;
+  else if (taste.frequentSkipSongIds.has(song.song_id)) score -= 48;
+  else if (earlySkips >= 1) score -= 22;
+  else score -= Math.min(18, (taste.skipCountsBySong.get(song.song_id) ?? 0) * 8);
 
-  return Math.max(-55, Math.min(65, score));
+  return Math.max(-65, Math.min(70, score));
 }

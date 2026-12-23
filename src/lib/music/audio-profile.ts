@@ -587,6 +587,10 @@ export interface SequenceMixOptions {
   likedArtists?: Set<string>;
   skipRateMap?: Map<string, number>; // 0..1 skip rate over last 7 days
   userTaste?: UserTasteProfile | null;
+  trendingSongIds?: Set<string>;
+  nostalgicSongIds?: Set<string>;
+  rotationPreferredMoods?: string[];
+  dailySeed?: number;
   refreshSeed?: number;
   skipPenaltyFn: (song: SongCue) => number;
   excludeIds: Set<string>;
@@ -654,6 +658,10 @@ export function sequenceDiscoverMix(
     likedArtists,
     skipRateMap,
     userTaste,
+    trendingSongIds,
+    nostalgicSongIds,
+    rotationPreferredMoods,
+    dailySeed = 0,
     refreshSeed,
     skipPenaltyFn,
     excludeIds,
@@ -671,8 +679,8 @@ export function sequenceDiscoverMix(
   const env = CONTEXT_ENVELOPES[effCtx];
   const rng = makeRng(
     refreshSeed !== undefined
-      ? refreshSeed
-      : (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0,
+      ? ((refreshSeed ^ dailySeed) >>> 0)
+      : ((Date.now() ^ dailySeed ^ Math.floor(Math.random() * 0xffffffff)) >>> 0),
   );
 
   const now = Date.now();
@@ -695,6 +703,11 @@ export function sequenceDiscoverMix(
 
   for (const song of candidates) {
     if (excludeIds.has(song.song_id)) {
+      cooldownFiltered += 1;
+      continue;
+    }
+    // Hard weekly cap (<10/week) for strongly disliked / repeatedly early-skipped tracks
+    if (userTaste?.suppressedSongIds?.has(song.song_id)) {
       cooldownFiltered += 1;
       continue;
     }
@@ -988,6 +1001,13 @@ export function sequenceDiscoverMix(
       : false;
     const likeBoost = (isLiked ? 22 : 0) + (isLikedArtist ? 14 : 0);
     const tasteScore = scoreUserTasteAffinity(cand.song, userTaste);
+    const trendDbBoost = trendingSongIds?.has(cand.song.song_id) ? 14 : 0;
+    const nostalgicBoost = nostalgicSongIds?.has(cand.song.song_id) ? 9 : 0;
+    const rotationMoodBoost =
+      rotationPreferredMoods &&
+      (cand.song.tags ?? []).some((t) => t.startsWith("mood:") && rotationPreferredMoods.includes(t.slice(5)))
+        ? 10
+        : 0;
     const globalSkipRate = skipRateMap?.get(cand.song.song_id) ?? 0;
     const skipRatePen = globalSkipRate >= 0.45 ? Math.round(globalSkipRate * 48) : 0;
 
@@ -996,6 +1016,9 @@ export function sequenceDiscoverMix(
       sessionBonus +
       likeBoost +
       tasteScore +
+      trendDbBoost +
+      nostalgicBoost +
+      rotationMoodBoost +
       (p.popularity / 100) * 24 +
       trendBonus +
       freshBonus -

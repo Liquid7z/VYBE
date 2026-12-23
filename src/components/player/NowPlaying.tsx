@@ -137,7 +137,6 @@ export function NowPlaying({
 }: NowPlayingProps) {
   const [vibeOpen, setVibeOpen] = useState(false);
   const [moodOpen, setMoodOpen] = useState(false);
-  const [queueOpen, setQueueOpen] = useState(false);
   const [playNextOpen, setPlayNextOpen] = useState(false);
   const [editingCue, setEditingCue] = useState<SongCue | null>(null);
   const [authModalSong, setAuthModalSong] = useState<SongCue | null>(null);
@@ -630,17 +629,15 @@ export function NowPlaying({
         />
       )}
 
-      {/* Dedicated Mobile UP NEXT Card (always visible & zero-overlap on phones!) */}
+      {/* Single Clean Next-Song Card (matches existing card design, no full queue list) */}
       {!state.finished && nextCue && (
-        <button
-          type="button"
-          onClick={() => setQueueOpen(true)}
-          aria-label={`Up next: ${nextCue.title}. Tap to open queue.`}
-          className="chrome-panel relative z-10 mt-2 flex w-full items-center gap-3 rounded-2xl border border-[#c4b5fd]/25 px-3 py-2 text-left transition hover:border-[#c4b5fd]/55 active:scale-[0.99] md:hidden"
+        <div
+          aria-label={`Up next: ${nextCue.title} by ${nextCue.artist}`}
+          className="chrome-panel relative z-10 mt-2.5 flex w-full max-w-full items-center gap-3 overflow-hidden rounded-2xl border border-[#f5f0e8]/12 px-3.5 py-2.5 md:hidden"
         >
-          <div className="h-9 w-9 shrink-0 overflow-hidden rounded-xl bg-black/50">
+          <div className="h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-black/50">
             {nextCue.artwork_url ? (
-              <img src={nextCue.artwork_url} alt="" className="h-full w-full object-cover" />
+              <img src={nextCue.artwork_url} alt="" decoding="async" className="h-full w-full object-cover" />
             ) : (
               <div className="flex h-full w-full items-center justify-center text-xs text-[#c4b5fd]">
                 ♪
@@ -648,18 +645,23 @@ export function NowPlaying({
             )}
           </div>
           <div className="min-w-0 flex-1">
-            <div className="font-mono text-[9px] font-semibold uppercase tracking-widest text-[#c4b5fd]">
-              Up Next
+            <div className="flex items-center gap-1.5 font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-[#a19e99]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#c4b5fd]/75" />
+              <span>Up Next</span>
+              <span className="text-[#7c7873]">·</span>
+              <span className="uppercase text-[#c4b5fd]">{nextCue.language}</span>
             </div>
-            <div className="truncate font-display text-xs font-bold leading-tight text-[#f5f0e8]">
+            <div className="mt-0.5 truncate font-display text-sm font-bold leading-snug text-[#f5f0e8]">
               {nextCue.title}
             </div>
-            <div className="truncate text-[10px] text-[#a19e99]">{nextCue.artist}</div>
+            <div className="truncate text-[11px] text-[#a19e99]">
+              {nextCue.artist}
+              {nextCue.entry_sec > 0 && nextCue.exit_sec
+                ? ` · ${fmtTime(nextCue.entry_sec)}–${fmtTime(nextCue.exit_sec)}`
+                : ""}
+            </div>
           </div>
-          <span className="shrink-0 rounded-full border border-[#c4b5fd]/35 bg-[#c4b5fd]/14 px-2.5 py-1 font-mono text-[9px] font-bold uppercase tracking-wider text-[#ede9fe]">
-            Queue ({engine.upcoming().length})
-          </span>
-        </button>
+        </div>
       )}
 
       {/* Clean Floating Capsule Console Dock */}
@@ -939,99 +941,6 @@ export function NowPlaying({
           void persistLike(targetSong, true);
         }}
       />
-
-      {/* Mobile Up Next Queue Bottom-Sheet Drawer */}
-      {queueOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Upcoming queue"
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-sm md:hidden"
-          onClick={() => setQueueOpen(false)}
-        >
-          <div
-            className="chrome-panel flex max-h-[72dvh] w-full flex-col rounded-t-[28px] border-t border-[#c4b5fd]/35 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2.5">
-              <div>
-                <h3 className="font-display text-base font-bold text-[#f5f0e8]">Up Next Queue</h3>
-                <p className="font-mono text-[10px] text-[#a19e99]">
-                  {engine.upcoming().length} verified official tracks queued
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setQueueOpen(false)}
-                aria-label="Close queue"
-                className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-white/5 text-sm text-[#d6d0c7]"
-              >
-                ✕
-              </button>
-            </div>
-
-            {engine.upcoming().length === 0 ? (
-              <p className="py-8 text-center text-xs text-[#a19e99]">
-                Loading fresh tracks for your vibe…
-              </p>
-            ) : (
-              <ol className="flex-1 space-y-2 overflow-y-auto pr-1">
-                {engine.upcoming().slice(0, 20).map((qCue, idx) => (
-                  <li
-                    key={`${qCue.song_id}-${idx}`}
-                    className="flex items-center gap-2.5 rounded-2xl border border-white/10 bg-black/35 p-2"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        engine.playNext(qCue);
-                        engine.skip();
-                        setQueueOpen(false);
-                      }}
-                      className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-                    >
-                      <div className="h-10 w-10 shrink-0 overflow-hidden rounded-xl bg-black/50">
-                        {qCue.artwork_url ? (
-                          <img src={qCue.artwork_url} alt="" className="h-full w-full object-cover" />
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center text-xs text-[#c4b5fd]">
-                            ♪
-                          </div>
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate font-display text-xs font-bold text-[#f5f0e8]">
-                          {idx === 0 ? "NEXT · " : `${idx + 1}. `}
-                          {qCue.title}
-                        </div>
-                        <div className="truncate text-[10px] text-[#a19e99]">
-                          {qCue.artist}
-                          {qCue.entry_sec > 0 && qCue.exit_sec
-                            ? ` · ${fmtTime(qCue.entry_sec)}–${fmtTime(qCue.exit_sec)}`
-                            : ""}
-                        </div>
-                      </div>
-                    </button>
-                    {idx === 0 && (
-                      <button
-                        type="button"
-                        aria-label="Remove next song"
-                        onClick={() => {
-                          engine.dropNext();
-                          setTick((x) => x + 1);
-                        }}
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/12 text-[10px] text-[#a19e99] hover:text-white"
-                      >
-                        ✕
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ol>
-            )}
-          </div>
-        </div>
-      )}
     </main>
   );
 }
