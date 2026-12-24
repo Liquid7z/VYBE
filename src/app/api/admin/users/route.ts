@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth/admin-guard";
+import { getCuratorUserIds, setUserCurator } from "@/lib/auth/curator-guard";
 import { getDb } from "@/lib/db/repository";
 import { createSupabaseAdminClient, isSupabaseConfigured } from "@/lib/supabase/server";
 
@@ -32,17 +33,19 @@ export async function GET() {
   if (!auth.ok) return auth.response;
 
   const db = await getDb();
-  const [profiles, savedSetCounts, activeSessions, subs] = await Promise.all([
+  const [profiles, savedSetCounts, activeSessions, subs, curatorIds] = await Promise.all([
     db.listProfiles(),
     db.countSavedSetsByUser(),
     db.listActiveSessions(15),
     readSubscriptions(),
+    getCuratorUserIds(),
   ]);
 
   const onlineCutoff = Date.now() - 15 * 60_000;
   const users = profiles.map((u) => ({
     ...u,
     is_active: u.is_active !== false,
+    is_curator: u.role === "admin" || curatorIds.has(u.id),
     saved_sets_count: savedSetCounts[u.id] ?? 0,
     subscription_tier:
       u.role === "admin" ||
@@ -75,12 +78,14 @@ export async function PATCH(req: NextRequest) {
     id?: string;
     role?: "user" | "admin";
     is_active?: boolean;
+    is_curator?: boolean;
     subscription_tier?: "free" | "pro";
   };
   if (
     !body.id ||
     (body.role === undefined &&
       body.is_active === undefined &&
+      body.is_curator === undefined &&
       body.subscription_tier === undefined)
   ) {
     return NextResponse.json({ error: "Invalid user update payload" }, { status: 400 });
@@ -118,6 +123,22 @@ export async function PATCH(req: NextRequest) {
         details: { is_active: body.is_active },
       });
     }
+  }
+
+  if (typeof body.is_curator === "boolean") {
+    if (!updated) return NextResponse.json({ error: "User not found" }, { status: 404 });
+    const nextCurators = await setUserCurator(updated.id, body.is_curator);
+    await db.logAdminAudit({
+      admin_email: auth.admin.email,
+      action: body.is_curator ? "grant_curator_role" : "revoke_curator_role",
+      target_type: "profile",
+      target_id: updated.id,
+      details: { email: updated.email, is_curator: body.is_curator },
+    });
+    return NextResponse.json({
+      ok: true,
+      user: { ...updated, is_curator: updated.role === "admin" || nextCurators.has(updated.id) },
+    });
   }
 
   if (body.subscription_tier === "free" || body.subscription_tier === "pro") {

@@ -72,6 +72,7 @@ export const DEFAULT_OFFICIAL_SOURCES: OfficialSourceRecord[] = [
 ];
 
 export const ALL_MOOD_TAGS = [
+  "pop",
   "hiphop",
   "gangsta",
   "love",

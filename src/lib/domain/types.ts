@@ -141,6 +141,7 @@ export interface UserProfile {
   name: string | null;
   avatar_url: string | null;
   role: "user" | "admin";
+  is_curator?: boolean;
   subscription_tier?: "free" | "pro";
   is_active?: boolean;
   last_seen_at?: string | null;

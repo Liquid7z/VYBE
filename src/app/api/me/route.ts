@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUserCurator } from "@/lib/auth/curator-guard";
 import { getActiveSessionIdentity } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/repository";
 
@@ -33,11 +34,19 @@ export async function GET() {
     return res;
   }
 
-  await db.touchProfileSeen(profile.id).catch(() => {});
+  const [_, curator] = await Promise.all([
+    db.touchProfileSeen(profile.id).catch(() => {}),
+    profile.role === "admin" ? Promise.resolve(true) : isUserCurator(profile.id),
+  ]);
+  void _;
 
   return NextResponse.json({
     enabled: true,
-    user: { ...profile, last_seen_at: new Date().toISOString() },
+    user: {
+      ...profile,
+      is_curator: curator,
+      last_seen_at: new Date().toISOString(),
+    },
     settings,
   });
 }

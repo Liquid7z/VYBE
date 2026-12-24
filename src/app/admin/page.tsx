@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { BrandMark } from "@/components/chrome/BrandMark";
 import { LiquidChromeCanvas } from "@/components/chrome/LiquidChromeCanvas";
 import { AdminDiscoverPanel } from "@/components/admin/AdminDiscoverPanel";
+import { AdminDuplicatesPanel } from "@/components/admin/AdminDuplicatesPanel";
 import type { AdminStatsSummary, TuneConsensusItem } from "@/lib/db/repository";
 import { fmtTime, LANGUAGES } from "@/lib/domain/catalog-meta";
 import type {
@@ -29,6 +30,7 @@ import type { LiveMusicSearchResult } from "@/lib/music/search-provider";
 type AdminTab =
   | "overview"
   | "discover"
+  | "duplicates"
   | "analytics"
   | "topcard"
   | "catalogue"
@@ -310,6 +312,7 @@ export default function AdminDashboardPage() {
   const [userSearches, setUserSearches] = useState<AdminUserSearchItem[]>([]);
   const [playlists, setPlaylists] = useState<SmartPlaylist[]>([]);
   const [users, setUsers] = useState<UserProfile[]>([]);
+  const [dupCount, setDupCount] = useState<number>(0);
   const [activeSessions, setActiveSessions] = useState<ActiveSessionRecord[]>([]);
   const [userMetrics, setUserMetrics] = useState({
     onlineUsersCount: 0,
@@ -1624,6 +1627,26 @@ export default function AdminDashboardPage() {
     }
   };
 
+  const toggleUserCurator = async (u: UserProfile) => {
+    const nextCurator = !u.is_curator;
+    const res = await fetch("/api/admin/users", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: u.id, is_curator: nextCurator }),
+    });
+    if (res.ok) {
+      notify(
+        nextCurator
+          ? `${u.email} is now Low-Admin (Curator) — can tag moods, flag fixes & reject in /discover`
+          : `Removed Low-Admin (Curator) access from ${u.email}`,
+      );
+      await loadUsers();
+    } else {
+      const err = (await res.json().catch(() => ({}))) as { error?: string };
+      notify(err.error ?? "Curator update failed");
+    }
+  };
+
   const toggleUserActive = async (u: UserProfile) => {
     const nextActive = u.is_active === false;
     const res = await fetch("/api/admin/users", {
@@ -1790,6 +1813,7 @@ export default function AdminDashboardPage() {
             [
               { id: "overview", label: "Overview" },
               { id: "discover", label: "Discover" },
+              { id: "duplicates", label: `Duplicates${dupCount ? ` (${dupCount})` : ""}` },
               { id: "analytics", label: "Analytics" },
               { id: "topcard", label: `Top Card (${topCardCfg.enabled ? "ON" : "OFF"})` },
               { id: "catalogue", label: `Catalogue${catData?.analytics.pendingApprovalCount ? ` (${catData.analytics.pendingApprovalCount})` : ""}` },
@@ -1822,6 +1846,23 @@ export default function AdminDashboardPage() {
 
         {/* TAB 1: OVERVIEW */}
         {tab === "discover" && <AdminDiscoverPanel onNotify={notify} />}
+        {tab === "duplicates" && (
+          <AdminDuplicatesPanel
+            onNotify={notify}
+            onCountChange={setDupCount}
+            onAudition={(ytId, title) => {
+              if (!ytId) return;
+              if (auditionTrack?.ytId === ytId) {
+                setAuditionTrack(null);
+              } else {
+                setAuditionTrack({ ytId, title: title || "Preview", artist: "Duplicate Check" });
+              }
+            }}
+            onCatalogMutated={() => {
+              void Promise.all([loadSongs(), loadAllSongs(), loadOverview()]);
+            }}
+          />
+        )}
 
         {tab === "overview" && stats && (
           <div className="mt-7 space-y-6">
@@ -3092,6 +3133,19 @@ export default function AdminDashboardPage() {
                           >
                             {u.subscription_tier === "pro" ? "✦ PRO" : "FREE"}
                           </button>
+                          {u.role !== "admin" && (
+                            <button
+                              onClick={() => void toggleUserCurator(u)}
+                              title="Low-Admin (Curator): allows tagging moods (multi-select), flagging title fixes & rejecting songs right inside /discover"
+                              className={`rounded-full border px-3 py-1 font-mono text-[10px] uppercase transition ${
+                                u.is_curator
+                                  ? "border-amber-400/65 bg-amber-500/20 font-semibold text-amber-200"
+                                  : "border-white/20 text-[#a19e99] hover:border-amber-400/50 hover:text-amber-200"
+                              }`}
+                            >
+                              {u.is_curator ? "⚑ LOW-ADMIN" : "+ LOW-ADMIN"}
+                            </button>
+                          )}
                           <button
                             onClick={() => void toggleUserRole(u)}
                             className={`rounded-full px-3 py-1 font-mono text-[10px] uppercase ${

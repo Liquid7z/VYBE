@@ -20,6 +20,7 @@ interface DeckProps {
   onSeek: (sec: number) => void;
   onTogglePause?: () => void;
   onToggleLike?: () => void;
+  onCurate?: () => void;
   hint?: boolean | "full";
 }
 
@@ -39,6 +40,7 @@ export function Deck({
   onSeek,
   onTogglePause,
   onToggleLike,
+  onCurate,
   hint = false,
 }: DeckProps) {
   const [slot, setSlot] = useState(targetSlot);
@@ -94,14 +96,14 @@ export function Deck({
     <section
       ref={sectionRef}
       data-slot={slot}
-      className={`deck chrome-panel flex w-full flex-col gap-3 overflow-hidden rounded-[26px] border border-[#f5f0e8]/14 bg-[#111018]/88 p-4 shadow-[0_18px_46px_rgba(0,0,0,0.48)] sm:gap-4 sm:rounded-[30px] sm:p-6 md:absolute md:left-0 md:top-0 md:w-[59%] md:p-7 ${
+      className={`deck chrome-panel flex w-full flex-col gap-2 overflow-hidden rounded-[24px] border border-[#f5f0e8]/14 bg-[#111018]/88 p-3 shadow-[0_18px_46px_rgba(0,0,0,0.48)] sm:gap-4 sm:rounded-[30px] sm:p-6 md:absolute md:left-0 md:top-0 md:w-[59%] md:p-7 ${
         slot === "live"
           ? "max-md:relative"
           : "max-md:pointer-events-none max-md:absolute max-md:left-0 max-md:top-0"
       } ${slot === "cue" ? "md:max-w-[59%]" : ""}`}
       aria-hidden={!isLive}
     >
-      <header className="flex items-center justify-between gap-3 border-b border-[#f5f0e8]/[0.08] pb-2.5 font-mono text-xs tracking-wider sm:gap-4 sm:pb-3">
+      <header className="flex items-center justify-between gap-2 border-b border-[#f5f0e8]/[0.08] pb-2 font-mono text-xs tracking-wider sm:gap-4 sm:pb-3">
         <div className="flex items-center gap-3">
           <span className="rounded-full border border-[#f5f0e8]/15 bg-[#f5f0e8]/[0.05] px-2.5 py-0.5 font-semibold text-[#f5f0e8]">
             DECK {id}
@@ -158,7 +160,7 @@ export function Deck({
                   onClick={onToggleLike}
                   aria-label={isLiked ? "Unlike song" : "Like song"}
                   title={isLiked ? "Saved to Liked Songs" : "Like song"}
-                  className={`flex h-9 w-9 items-center justify-center rounded-full border text-base transition active:scale-95 ${
+                  className={`flex h-8 w-8 items-center justify-center rounded-full border text-sm transition active:scale-95 sm:h-9 sm:w-9 sm:text-base ${
                     isLiked
                       ? "border-rose-400/75 bg-rose-500/20 text-rose-300 shadow-[0_0_16px_rgba(244,63,94,0.3)]"
                       : "border-[#f5f0e8]/18 bg-[#f5f0e8]/[0.06] text-[#d6d0c7] hover:border-rose-400/60 hover:text-rose-200"
@@ -169,12 +171,23 @@ export function Deck({
                   </span>
                 </button>
               )}
+              {onCurate && (
+                <button
+                  type="button"
+                  onClick={onCurate}
+                  aria-label="Curator tools: tag mood, flag title fix, or reject song"
+                  title="Curator tools (Low-Admin)"
+                  className="flex h-8 w-8 items-center justify-center rounded-full border border-amber-400/50 bg-amber-500/15 text-xs text-amber-200 transition hover:border-amber-300 hover:bg-amber-500/25 active:scale-95 sm:h-9 sm:w-9 sm:text-sm"
+                >
+                  ⚑
+                </button>
+              )}
             </div>
           )}
         </div>
       </header>
 
-      <div className="flex items-center gap-4 sm:gap-5">
+      <div className="flex items-center gap-3 sm:gap-5">
         <div className="min-w-0 flex-1">
           <h2
             ref={titleRef}
@@ -184,8 +197,8 @@ export function Deck({
               isLive ? "title-land cursor-pointer" : ""
             } ${
               isLong
-                ? "text-[clamp(22px,min(5.8vw,6.8vh),56px)]"
-                : "text-[clamp(26px,min(7vw,8.4vh),72px)]"
+                ? "text-[clamp(19px,min(5.2vw,6.2vh),56px)]"
+                : "text-[clamp(22px,min(6.4vw,7.8vh),72px)]"
             }`}
             style={{
               display: "-webkit-box",
@@ -197,10 +210,10 @@ export function Deck({
             {displayTitle}
           </h2>
           {cue && (
-            <p className="mt-2 flex flex-col items-start gap-1.5 text-sm font-medium text-[#a19e99] sm:mt-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2 sm:text-lg">
+            <p className="mt-1 flex flex-col items-start gap-1 text-xs font-medium text-[#a19e99] sm:mt-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2 sm:text-lg">
               <span className="max-w-full truncate">{cue.artist}</span>
               {cue.dj_note && isLive && (
-                <span className="max-w-full shrink-0 truncate rounded-full border border-[#c4b5fd]/35 bg-[#c4b5fd]/12 px-2.5 py-0.5 font-mono text-[10px] tracking-normal text-[#ddd6fe]">
+                <span className="max-w-full shrink-0 truncate rounded-full border border-[#c4b5fd]/35 bg-[#c4b5fd]/12 px-2 py-0.5 font-mono text-[9.5px] tracking-normal text-[#ddd6fe] sm:px-2.5 sm:text-[10px]">
                   ✦ {cue.dj_note}
                 </span>
               )}
@@ -210,13 +223,13 @@ export function Deck({
 
         {/* Crisp Upright Rounded-Square Album Artwork (Tap to Pause/Resume on Mobile & Desktop) */}
         {cue && slot !== "cue" && (
-          <div className="flex shrink-0 flex-col items-center gap-2">
+          <div className="flex shrink-0 flex-col items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={isLive && onTogglePause ? onTogglePause : undefined}
               aria-label={isPaused ? "Tap to resume" : "Tap to pause"}
               title={isPaused ? "Tap to resume" : "Tap to pause"}
-              className={`group relative flex h-[74px] w-[74px] items-center justify-center overflow-hidden rounded-2xl border bg-[#16151f] transition active:scale-95 sm:h-24 sm:w-24 sm:rounded-[20px] lg:h-28 lg:w-28 ${
+              className={`group relative flex h-[62px] w-[62px] items-center justify-center overflow-hidden rounded-2xl border bg-[#16151f] transition active:scale-95 sm:h-24 sm:w-24 sm:rounded-[20px] lg:h-28 lg:w-28 ${
                 isLive && status === "live" && !isPaused
                   ? "border-[#c4b5fd]/40 shadow-[0_14px_34px_rgba(0,0,0,0.55),0_0_26px_rgba(196,181,253,0.22)]"
                   : "border-[#f5f0e8]/18 shadow-[0_10px_28px_rgba(0,0,0,0.5)]"

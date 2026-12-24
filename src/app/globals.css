@@ -36,6 +36,28 @@ body {
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
 
+/* Lock page viewport strictly when the full-screen player is mounted (mobile & desktop) */
+html:has(main[data-player]),
+body:has(main[data-player]) {
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+.chrome-root:has(> main[data-player]) {
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+@media (max-height: 500px) {
+  html:has(main[data-player]),
+  body:has(main[data-player]),
+  .chrome-root:has(> main[data-player]) {
+    overflow-y: auto;
+  }
+}
+
 .chrome-root {
   position: relative;
   min-height: 100dvh;

@@ -32,6 +32,12 @@ interface UnifiedDiscoverTrack extends StagedDiscoverTrack {
   record_origin: "staged" | "catalog";
   is_active?: boolean;
   official_verified?: boolean;
+  review_note?: string | null;
+  suggested_title?: string | null;
+  suggested_artist?: string | null;
+  flagged_by?: string | null;
+  rejected_reason?: string | null;
+  rejected_by?: string | null;
 }
 
 function tokenOverlap(a: string, b: string): number {
@@ -160,6 +166,12 @@ function mapCatalogSongToUnified(
     record_origin: "catalog",
     is_active: song.is_active !== false,
     official_verified: profile?.official_verified !== false,
+    review_note: typeof profile?.review_note === "string" ? profile.review_note : null,
+    suggested_title: typeof profile?.suggested_title === "string" ? profile.suggested_title : null,
+    suggested_artist: typeof profile?.suggested_artist === "string" ? profile.suggested_artist : null,
+    flagged_by: typeof profile?.flagged_by === "string" ? profile.flagged_by : null,
+    rejected_reason: typeof profile?.rejected_reason === "string" ? profile.rejected_reason : null,
+    rejected_by: typeof profile?.rejected_by === "string" ? profile.rejected_by : null,
   };
 }
 

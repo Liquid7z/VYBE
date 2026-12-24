@@ -1453,6 +1453,7 @@ export function LiquidChromePartyApp({
         categories={categories}
         onRetune={handleRetune}
         playedIds={() => playedLogRef.current.map((s) => s.song_id)}
+        canCurate={Boolean(me.user && (me.user.role === "admin" || me.user.is_curator))}
         listeningContext={listeningContext}
         onContextChange={handleContextSwitchLive}
         activeMood={activeMood}

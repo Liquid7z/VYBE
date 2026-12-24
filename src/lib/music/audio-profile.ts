@@ -6,6 +6,7 @@ export type ListeningContext = "auto" | "riders" | "room" | "party";
 
 export const MOOD_SELECTOR_OPTIONS = [
   { id: "all", label: "All Moods", emoji: "✦" },
+  { id: "pop", label: "Pop", emoji: "✨" },
   { id: "chill", label: "Chill", emoji: "🌙" },
   { id: "love", label: "Love", emoji: "❤️" },
   { id: "romantic", label: "Romantic", emoji: "💫" },

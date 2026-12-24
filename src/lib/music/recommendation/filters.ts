@@ -70,8 +70,14 @@ export function matchesStrictMood(track: EligibleTrack, reqMood: string): boolea
   const sty = (s.style ?? "").toLowerCase();
   const moods = track.moodTags;
   const hard = isHardOrPartyTrack(track);
+  const curatorTagged = (s.tags ?? []).some((t) => t.toLowerCase() === "curator-tagged");
+
+  // Explicit admin/curator multi-tag assignment guarantees the song appears in every selected mood.
+  if (curatorTagged && moods.includes(reqMood)) return true;
 
   switch (reqMood) {
+    case "pop":
+      return moods.includes("pop") || track.moodCluster === "pop" || sub === "pop" || (s.tags ?? []).some((t) => t.toLowerCase() === "pop");
     case "sad":
       return !hard && track.energy <= 0.54 && track.bpm <= 108 && (moods.includes("sad") || sub === "sad");
     case "love":

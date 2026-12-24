@@ -8,6 +8,7 @@ import type { EngineEvent, EngineState, PlayerEngine } from "@/lib/client/player
 import { describeAnswers, fmtTime, INSTANT_LEARN_LANGUAGES } from "@/lib/domain/catalog-meta";
 import type { CategoryRecord, PartyAnswers, SongCue } from "@/lib/domain/types";
 import { ChangeVibeModal } from "./ChangeVibeModal";
+import { CuratorSongModal } from "./CuratorSongModal";
 import { CutEditorModal } from "./CutEditorModal";
 import { Deck } from "./Deck";
 import { LikeAuthModal } from "./LikeAuthModal";
@@ -27,6 +28,7 @@ interface NowPlayingProps {
   onRetune: (next: PartyAnswers) => Promise<string | null>;
   playedIds: () => string[];
   canEditCuts?: boolean;
+  canCurate?: boolean;
   listeningContext?: ListeningContext;
   onContextChange?: (ctx: ListeningContext) => void | Promise<void>;
   activeMood?: string;
@@ -130,6 +132,7 @@ export function NowPlaying({
   onRetune,
   playedIds,
   canEditCuts = true,
+  canCurate = false,
   listeningContext,
   onContextChange,
   activeMood = "all",
@@ -144,6 +147,7 @@ export function NowPlaying({
   const [langOpen, setLangOpen] = useState(false);
   const [playNextOpen, setPlayNextOpen] = useState(false);
   const [editingCue, setEditingCue] = useState<SongCue | null>(null);
+  const [curatingCue, setCuratingCue] = useState<SongCue | null>(null);
   const [authModalSong, setAuthModalSong] = useState<SongCue | null>(null);
 
   const [pos, setPos] = useState<{ seconds: number; duration: number } | null>(null);
@@ -551,7 +555,7 @@ export function NowPlaying({
     <main
       data-player="true"
       data-paused={isPaused ? "true" : undefined}
-      className="relative z-10 flex flex-col px-3 pb-[max(0.65rem,env(safe-area-inset-bottom))] pt-[max(0.65rem,env(safe-area-inset-top))] max-md:min-h-dvh max-md:overflow-x-clip max-md:overflow-y-auto sm:px-6 sm:pb-5 sm:pt-4 md:h-dvh md:overflow-clip [@media(max-height:500px)]:overflow-y-auto lg:px-8"
+      className="relative z-10 flex h-dvh max-h-dvh flex-col overflow-hidden overscroll-none px-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-6 sm:pb-5 sm:pt-4 [@media(max-height:500px)]:overflow-y-auto lg:px-8"
     >
       <div
         className="pulse-glow pointer-events-none absolute -left-[20vw] top-[10vh] h-[90vh] w-[90vw] rounded-full bg-[radial-gradient(closest-side,var(--lc-glow),transparent)]"
@@ -563,7 +567,7 @@ export function NowPlaying({
       />
 
       {/* Centered Floating Capsule Header */}
-      <header className="studio-nav relative z-30 flex h-12 items-center gap-2 rounded-full px-3 sm:h-14 sm:gap-4 sm:px-5">
+      <header className="studio-nav relative z-30 flex h-11 shrink-0 items-center gap-2 rounded-full px-3 sm:h-14 sm:gap-4 sm:px-5">
         <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
           <BrandMark className="h-6 w-6 rounded-full sm:h-7 sm:w-7" />
           <span className="mercury-title font-display text-xs font-bold tracking-[0.06em] sm:text-base">
@@ -574,11 +578,11 @@ export function NowPlaying({
         {answers && !state.finished && (
           <button
             onClick={() => setVibeOpen(true)}
-            className="hidden max-w-[44vw] items-center gap-2.5 rounded-full border border-[#f5f0e8]/12 bg-[#f5f0e8]/[0.04] px-3.5 py-1.5 text-xs text-[#d6d0c7] transition hover:border-[#c4b5fd]/55 hover:text-white md:flex"
+            className="flex min-w-0 max-w-[44vw] items-center gap-1.5 rounded-full border border-[#f5f0e8]/12 bg-[#f5f0e8]/[0.04] px-2.5 py-1 text-[10px] text-[#d6d0c7] transition hover:border-[#c4b5fd]/55 hover:text-white sm:gap-2.5 sm:px-3.5 sm:py-1.5 sm:text-xs"
           >
-            <span className="min-w-0 truncate">{describeAnswers(answers, categories)}</span>
-            <span className="shrink-0 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#c4b5fd]">
-              CHANGE
+            <span className="min-w-0 truncate max-md:hidden">{describeAnswers(answers, categories)}</span>
+            <span className="shrink-0 font-mono text-[9.5px] font-semibold uppercase tracking-wider text-[#c4b5fd] sm:text-[10px]">
+              <span className="md:hidden">VIBE · </span>CHANGE
             </span>
           </button>
         )}
@@ -613,20 +617,9 @@ export function NowPlaying({
         </div>
       </header>
 
-      {/* Mobile Vibe Chip */}
-      {answers && !state.finished && (
-        <button
-          onClick={() => setVibeOpen(true)}
-          className="relative z-10 mt-2 flex max-w-full items-center gap-2 self-start rounded-full border border-[#f5f0e8]/12 bg-[#f5f0e8]/[0.05] px-3 py-1 text-[11px] text-[#f5f0e8] md:hidden"
-        >
-          <span className="min-w-0 truncate">{describeAnswers(answers, categories)}</span>
-          <span className="shrink-0 font-mono text-[10px] text-[#c4b5fd]">CHANGE</span>
-        </button>
-      )}
-
       {/* Dual-Deck Stage (generous clip padding so all 4 rounded corners & borders render smoothly!) */}
       <div
-        className="relative z-10 mt-2.5 overflow-x-clip max-md:my-auto max-md:w-full max-md:shrink-0 max-md:py-2 sm:mt-4 md:mt-6 md:min-h-0 md:flex-1 md:[container-type:size]"
+        className="relative z-10 mt-2 flex min-h-0 flex-1 items-center overflow-x-clip py-1 sm:mt-4 md:mt-6 md:block md:[container-type:size]"
         style={{ overflowClipMargin: "18px" }}
       >
         <Deck
@@ -645,6 +638,7 @@ export function NowPlaying({
           onSeek={(sec) => engine.seek(sec)}
           onTogglePause={() => engine.togglePause()}
           onToggleLike={() => void toggleLikeCurrent()}
+          onCurate={canCurate && state.decks.A.cue ? () => setCuratingCue(state.decks.A.cue) : undefined}
           hint={showFullHint ? "full" : showDragHint}
         />
         <Deck
@@ -663,6 +657,7 @@ export function NowPlaying({
           onSeek={(sec) => engine.seek(sec)}
           onTogglePause={() => engine.togglePause()}
           onToggleLike={() => void toggleLikeCurrent()}
+          onCurate={canCurate && state.decks.B.cue ? () => setCuratingCue(state.decks.B.cue) : undefined}
           hint={showFullHint ? "full" : showDragHint}
         />
       </div>
@@ -693,7 +688,7 @@ export function NowPlaying({
       {!state.finished && nextCue && (
         <div
           aria-label={`Up next: ${nextCue.title} by ${nextCue.artist}`}
-          className="chrome-panel relative z-10 mt-2.5 w-full max-w-full shrink-0 overflow-hidden rounded-[22px] border border-[#f5f0e8]/14 bg-[#111018]/85 md:hidden"
+          className="chrome-panel relative z-10 mt-1.5 w-full max-w-full shrink-0 overflow-hidden rounded-[20px] border border-[#f5f0e8]/14 bg-[#111018]/85 md:hidden"
         >
           {/* Chrome shimmer streak across card on each transition */}
           {upNextSeq > 0 && (
@@ -745,11 +740,11 @@ export function NowPlaying({
           {/* Incoming active UP NEXT track sliding in right */}
           <div
             key={`in-${nextCue.song_id}-${upNextSeq}`}
-            className={`relative z-10 flex items-center gap-3 px-3 py-2.5 ${
+            className={`relative z-10 flex items-center gap-2.5 px-2.5 py-2 ${
               upNextSeq > 0 ? "upnext-in" : ""
             }`}
           >
-            <div className="h-11 w-11 shrink-0 overflow-hidden rounded-xl border border-white/12 bg-[#16151f]">
+            <div className="h-9 w-9 shrink-0 overflow-hidden rounded-xl border border-white/12 bg-[#16151f]">
               {nextCue.artwork_url ? (
                 <img
                   src={nextCue.artwork_url}
@@ -785,9 +780,9 @@ export function NowPlaying({
       )}
 
       {/* Clean Floating Capsule Console Dock */}
-      <div className="chrome-panel relative z-10 mt-2 shrink-0 rounded-[22px] p-2.5 sm:mt-3 sm:rounded-[28px] sm:p-4">
+      <div className="chrome-panel relative z-10 mt-1.5 shrink-0 rounded-[20px] p-2 sm:mt-3 sm:rounded-[28px] sm:p-4">
         {/* Agent Telemetry & Controls (stacked cleanly on mobile, single row on desktop) */}
-        <div className="mb-2 flex flex-col gap-1.5 border-b border-[#f5f0e8]/[0.08] pb-2 sm:mb-3 sm:gap-2.5 sm:pb-3 lg:flex-row lg:items-center lg:gap-3 [@media(max-height:500px)]:hidden">
+        <div className="mb-1.5 flex flex-col gap-1.5 border-b border-[#f5f0e8]/[0.08] pb-1.5 sm:mb-3 sm:gap-2.5 sm:pb-3 lg:flex-row lg:items-center lg:gap-3 [@media(max-height:500px)]:hidden">
           {/* Status / Narration Line — full width on mobile so ticker never clips! */}
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <div className="flex shrink-0 items-center gap-1.5 rounded-full border border-[#c4b5fd]/30 bg-[#c4b5fd]/12 px-2.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-widest text-[#ddd6fe] sm:text-[10px]">
@@ -1122,6 +1117,35 @@ export function NowPlaying({
           onSaved={(msg) => setTransient({ text: msg, until: Date.now() + 8000 })}
         />
       )}
+
+      <CuratorSongModal
+        song={curatingCue}
+        onClose={() => setCuratingCue(null)}
+        onMoodsSaved={(songId, moods, tags) => {
+          if (liveDeck?.cue?.song_id === songId) {
+            liveDeck.cue.tags = tags;
+          }
+          setTransient({
+            text: `⚑ Tagged with: ${moods.join(", ")}`,
+            until: Date.now() + 5500,
+          });
+        }}
+        onFlagged={(_songId, note) => {
+          setTransient({
+            text: `⚑ Flagged for title fix: ${note}`,
+            until: Date.now() + 5500,
+          });
+        }}
+        onRejected={(songId, title) => {
+          setTransient({
+            text: `⚑ Rejected "${title}" — removed from Discover`,
+            until: Date.now() + 5500,
+          });
+          if (activeCue?.song_id === songId) {
+            engine.skip();
+          }
+        }}
+      />
 
       {playNextOpen && (
         <PlayNextModal

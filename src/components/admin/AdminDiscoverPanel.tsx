@@ -38,6 +38,12 @@ interface StagedTrack {
   is_alt_version: boolean;
   version_note: string | null;
   updated_at: string;
+  review_note?: string | null;
+  suggested_title?: string | null;
+  suggested_artist?: string | null;
+  flagged_by?: string | null;
+  rejected_reason?: string | null;
+  rejected_by?: string | null;
 }
 
 interface ImportRecord {
@@ -576,6 +582,25 @@ export function AdminDiscoverPanel({ onNotify }: { onNotify: (msg: string) => vo
                     </a>
                   )}
                 </div>
+
+                {(activeTrack.review_note || activeTrack.suggested_title || activeTrack.suggested_artist) && (
+                  <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-100">
+                    <div className="font-mono text-[9px] font-semibold uppercase tracking-widest text-amber-300">
+                      ⚑ Title Fix Requested{activeTrack.flagged_by ? ` by ${activeTrack.flagged_by}` : ""}
+                    </div>
+                    {activeTrack.review_note && <p className="mt-0.5">{activeTrack.review_note}</p>}
+                    {(activeTrack.suggested_title || activeTrack.suggested_artist) && (
+                      <p className="mt-0.5 font-mono text-[10px] text-amber-200/90">
+                        Suggested: {activeTrack.suggested_title ?? activeTrack.title} — {activeTrack.suggested_artist ?? activeTrack.artist}
+                      </p>
+                    )}
+                  </div>
+                )}
+                {activeTrack.rejected_reason && activeTrack.approval_status === "rejected" && (
+                  <div className="rounded-xl border border-rose-400/35 bg-rose-500/10 px-3 py-1.5 text-[11px] text-rose-200">
+                    Rejected{activeTrack.rejected_by ? ` by ${activeTrack.rejected_by}` : ""}: {activeTrack.rejected_reason}
+                  </div>
+                )}
               </div>
 
               {/* Rounded-Square Album Art + Live EQ */}
