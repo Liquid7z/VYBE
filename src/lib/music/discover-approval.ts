@@ -58,38 +58,12 @@ export interface DiscoverImportRecord {
 export const STAGED_TRACKS_KEY = "discover_staged_tracks";
 export const DISCOVER_IMPORTS_KEY = "discover_imports";
 
-/**
- * Server-side approval guard used by /api/discover, /api/autoplay, /api/set,
- * /api/playlists, and /api/cues.
- * Existing approved catalogue entries without an explicit status remain allowed;
- * ANY track marked pending, rejected, or needs_review is strictly BLOCKED.
- */
-export function isTrackApprovedForPublic(
-  songId: string,
-  profiles: Record<string, { approval_status?: string | null; official_verified?: boolean | null }>,
-): boolean {
-  const meta = profiles[songId];
-  if (!meta) return true;
-  if (meta.official_verified === false) return false;
-  const st = (meta.approval_status ?? "").toLowerCase();
-  if (st === "pending" || st === "rejected" || st === "needs_review") return false;
-  return true;
-}
-
-export function normMeta(s: string): string {
-  return (s || "")
-    .toLowerCase()
-    .replace(/\([^)]*\)|\[[^\]]*\]/g, " ")
-    .replace(/[^a-z0-9\s]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-export function detectAltVersion(title: string): { isAlt: boolean; note: string | null } {
-  const m = (title || "").match(/\b(remix|rework|unplugged|acoustic|live|extended\s*mix|radio\s*edit|remaster(?:ed)?|vip)\b/i);
-  if (!m) return { isAlt: false, note: null };
-  return { isAlt: true, note: m[1] };
-}
+import { detectAltVersion, normMeta } from "@/lib/music/approval-guards";
+export {
+  detectAltVersion,
+  isTrackApprovedForPublic,
+  normMeta,
+} from "@/lib/music/approval-guards";
 
 export function extractYtIdsFromUrlOrText(input: string): {
   kind: "rd_mix" | "static_playlist" | "watch" | "text";

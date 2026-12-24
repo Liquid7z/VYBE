@@ -222,27 +222,42 @@ export interface DatabaseRepository {
 
 let cachedRepo: DatabaseRepository | null = null;
 
+/**
+ * Resolves the authoritative database repository.
+ * SECURITY & RELIABILITY RULE:
+ * - In PRODUCTION (`NODE_ENV === "production"`), NEVER silently fall back to
+ *   SQLite or ephemeral in-memory storage! Fail loudly with an explicit error so
+ *   production writes are never quietly discarded or served from stale seed data.
+ * - Local development may fall back to SQLite / Memory when Supabase is unconfigured.
+ */
 export async function getDb(): Promise<DatabaseRepository> {
   if (cachedRepo) return cachedRepo;
 
-  const { isSupabaseConfigured } = await import("@/lib/supabase/server");
-  if (isSupabaseConfigured()) {
+  const isProd = process.env.NODE_ENV === "production";
+  const { isSupabaseAdminDbConfigured } = await import("@/lib/supabase/server");
+
+  if (isSupabaseAdminDbConfigured()) {
     try {
       const { SupabaseRepository } = await import("./supabase-adapter");
       const sbRepo = new SupabaseRepository();
-      // Probe once so a misconfigured/unmigrated Supabase project never causes 0 tracks in prod
+      // Probe connectivity once before caching
       const songs = await sbRepo.listSongs();
-      if (songs.length > 0) {
+      if (songs.length > 0 || isProd) {
         cachedRepo = sbRepo;
         return cachedRepo;
       }
-      console.warn("[VYBE] Supabase returned 0 songs after seeding; falling back to seeded memory store.");
+      console.warn("[VYBE] Supabase returned 0 songs in dev; falling back to local store.");
     } catch (err) {
-      console.warn(
-        "[VYBE] Supabase unavailable; falling back to local/memory repository:",
-        err instanceof Error ? err.message : err,
-      );
+      const msg = err instanceof Error ? err.message : "unknown_supabase_error";
+      console.error("[VYBE] Supabase initialization failed:", msg);
+      if (isProd) {
+        throw new Error(`Production database unavailable: ${msg}`);
+      }
     }
+  } else if (isProd) {
+    throw new Error(
+      "Production database is not configured. Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.",
+    );
   }
 
   try {
@@ -251,7 +266,7 @@ export async function getDb(): Promise<DatabaseRepository> {
     return cachedRepo;
   } catch (err) {
     console.warn(
-      "[VYBE] SQLite unavailable on this runtime (using Vercel-safe seeded memory store):",
+      "[VYBE] SQLite unavailable in local dev; using ephemeral memory store:",
       err instanceof Error ? err.message : err,
     );
     const { MemoryRepository } = await import("./memory-adapter");

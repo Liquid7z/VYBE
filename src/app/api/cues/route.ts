@@ -1,28 +1,33 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getActiveSessionIdentity } from "@/lib/auth/session";
+import { z } from "zod";
+import { requireAdmin } from "@/lib/auth/admin-guard";
 import { getDb } from "@/lib/db/repository";
+import { readJsonWithLimit } from "@/lib/security/rate-limit";
 
+const cuePatchSchema = z.object({
+  action: z.string().max(40).optional(),
+  song_id: z.string().min(1).max(120),
+  entry_sec: z.number().finite().min(0).max(3600),
+  exit_sec: z.number().finite().min(0).max(3600).nullable().optional(),
+  play_full: z.boolean().optional(),
+});
+
+/**
+ * SECURITY FIX: Removed spoofable Host-header `localhost` bypass!
+ * Editing global song hook timings ALWAYS requires verified server-side Admin privileges.
+ */
 export async function POST(req: NextRequest) {
-  const identity = await getActiveSessionIdentity();
-  const host = req.headers.get("host") || "";
-  const isLocal = host.startsWith("127.0.0.1") || host.startsWith("localhost");
+  const auth = await requireAdmin();
+  if (!auth.ok) return auth.response;
 
-  if (!isLocal && identity?.role !== "admin") {
-    return NextResponse.json({ error: "Admin authorization required" }, { status: 403 });
+  const bodyRes = await readJsonWithLimit(req, 16 * 1024);
+  if (!bodyRes.ok) return bodyRes.response;
+  const parsed = cuePatchSchema.safeParse(bodyRes.data);
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid cue payload" }, { status: 400 });
   }
 
-  const body = (await req.json()) as {
-    action?: string;
-    song_id?: string;
-    entry_sec?: number;
-    exit_sec?: number | null;
-    play_full?: boolean;
-  };
-
-  if (!body.song_id || typeof body.entry_sec !== "number") {
-    return NextResponse.json({ error: "Missing song_id or entry_sec" }, { status: 400 });
-  }
-
+  const body = parsed.data;
   const db = await getDb();
   const updated = await db.applyTuneConsensus(
     body.song_id,
@@ -35,7 +40,7 @@ export async function POST(req: NextRequest) {
   }
 
   await db.logAdminAudit({
-    admin_email: identity?.email ?? "localhost-dj",
+    admin_email: auth.admin.email,
     action: "cut_edit",
     target_type: "song",
     target_id: body.song_id,

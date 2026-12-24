@@ -9,7 +9,8 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "test:db": "node --experimental-strip-types scripts/verify-db.ts",
-    "test:rec": "node --experimental-strip-types --test tests/recommendation-engine.test.ts"
+    "test:rec": "node --experimental-strip-types --import ./tests/ts-loader.mjs --test tests/recommendation-engine.test.ts",
+    "test:security": "node --experimental-strip-types --import ./tests/ts-loader.mjs --test tests/security.test.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.6.1",

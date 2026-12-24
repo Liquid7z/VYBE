@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth/admin-guard";
 import { splitArtists } from "@/lib/db/party-engine";
 import { readIndianTrends, readRecommendationConfig } from "@/lib/music/rotation";
+import { RECOMMENDATION_MODEL_VERSION } from "@/lib/music/recommendation/types";
 import { createSupabaseAdminClient, isSupabaseConfigured } from "@/lib/supabase/server";
 import type { SavedSongEntry } from "@/lib/domain/types";
 
@@ -50,16 +51,23 @@ export async function GET() {
     }
 
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-    const [songsRes, eventsRes, setsRes] = await Promise.all([
-      sb.from("songs").select("song_id,title,artist,language,subtype,tags,duration_sec,is_active"),
+    const [songsRes, eventsRes, setsRes, mig002Probe, mig003Probe] = await Promise.all([
+      sb.from("songs").select("song_id,title,artist,language,subtype,tags,duration_sec,source,is_active"),
       sb
         .from("playback_events")
         .select("song_id,type,at_sec,to_sec,created_at,session_id")
         .gte("created_at", thirtyDaysAgo)
-        .in("type", ["played", "play", "live", "complete", "skip", "playfull"])
+        .in("type", [
+          "played", "play", "live", "complete", "skip", "playfull",
+          "song_impression", "impression",
+          "song_started", "song_completed", "song_skipped", "song_replayed",
+          "unavailable", "source_unavailable",
+        ])
         .order("created_at", { ascending: false })
         .limit(4000),
       sb.from("saved_sets").select("name,answers,songs"),
+      sb.from("discovered_tracks").select("id").limit(1),
+      sb.from("user_music_profiles").select("user_id").limit(1),
     ]);
 
     const songMap = new Map<
@@ -165,18 +173,30 @@ export async function GET() {
     ];
 
     let totalPlays = 0;
+    let totalImpressions = 0;
+    let totalUnavailableEvents = 0;
     let totalCompletions = 0;
     let totalSkips = 0;
     let totalEarlySkips = 0;
     let skipSecTotal = 0;
     let skipSecCount = 0;
     let totalListenSec = 0;
+    const unavailableBySong = new Map<string, number>();
     const nowMs = Date.now();
 
     for (const ev of eventsRes.data ?? []) {
       const sid = ev.song_id as string | null;
       if (!sid || sid.includes("|")) continue;
-      const t = ev.type as string;
+      const t = String(ev.type ?? "").toLowerCase();
+      if (t === "song_impression" || t === "impression") {
+        totalImpressions += 1;
+        continue;
+      }
+      if (t === "unavailable" || t === "source_unavailable") {
+        totalUnavailableEvents += 1;
+        unavailableBySong.set(sid, (unavailableBySong.get(sid) ?? 0) + 1);
+        continue;
+      }
       const createdMs = Date.parse(ev.created_at as string);
       const dayKey = new Date(createdMs).toISOString().slice(0, 10);
       const daysAgo = (nowMs - createdMs) / 86_400_000;
@@ -187,7 +207,7 @@ export async function GET() {
       const dur = meta?.duration_sec ?? 210;
       const arts = splitArtists(sr.artist);
 
-      if (t === "skip") {
+      if (t === "skip" || t === "song_skipped") {
         totalSkips += 1;
         sr.skips += 1;
         const atSec = Number(ev.at_sec);
@@ -270,10 +290,16 @@ export async function GET() {
 
     const catalogueByLanguage: Record<string, number> = {};
     const catalogueByMood: Record<string, number> = {};
+    const catalogueByGenre: Record<string, number> = {};
+    const catalogueBySource: Record<string, number> = {};
     for (const s of songsRes.data ?? []) {
       if (s.is_active === false) continue;
       const lang = String(s.language || "unknown").toLowerCase();
       catalogueByLanguage[lang] = (catalogueByLanguage[lang] ?? 0) + 1;
+      const genre = String(s.subtype || "unknown").toLowerCase();
+      catalogueByGenre[genre] = (catalogueByGenre[genre] ?? 0) + 1;
+      const src = String((s as { source?: string }).source || "unknown").toLowerCase();
+      catalogueBySource[src] = (catalogueBySource[src] ?? 0) + 1;
       for (const tag of (s.tags as string[]) ?? []) {
         if (tag.startsWith("mood:")) {
           const m = tag.slice(5).toLowerCase();
@@ -282,6 +308,16 @@ export async function GET() {
       }
     }
 
+    const brokenSources = [...unavailableBySong.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 15)
+      .map(([song_id, failures]) => ({
+        song_id,
+        title: songMap.get(song_id)?.title ?? song_id,
+        artist: songMap.get(song_id)?.artist ?? "Unknown",
+        failures,
+      }));
+
     const mostReplayed = [...withRates]
       .filter((s) => s.plays >= 2)
       .sort((a, b) => b.plays - a.plays)
@@ -289,8 +325,16 @@ export async function GET() {
     const totalAttempts = Math.max(1, totalPlays + totalSkips);
     return NextResponse.json(
       {
+        modelVersion: RECOMMENDATION_MODEL_VERSION,
+        migrationStatus: {
+          migration001: "applied",
+          migration002_discover_approval: mig002Probe.error ? "not_applied" : "applied",
+          migration003_recommendation_engine: mig003Probe.error ? "not_applied" : "applied",
+        },
         summary: {
           totalPlays,
+          totalImpressions,
+          totalUnavailableEvents,
           totalCompletions,
           totalSkips,
           totalLikes,
@@ -303,6 +347,12 @@ export async function GET() {
           totalListenMinutes: Math.round(totalListenSec / 60),
           repeatPlays,
         },
+        impressionsVsPlays: {
+          impressions: totalImpressions,
+          plays: totalPlays,
+          playThroughRate: totalImpressions > 0 ? Number(((totalPlays / totalImpressions) * 100).toFixed(1)) : null,
+        },
+        brokenSources,
         favouriteMoods,
         mostPlayed,
         mostReplayed,
@@ -311,6 +361,8 @@ export async function GET() {
         catalogueCoverage: {
           byLanguage: catalogueByLanguage,
           byMood: catalogueByMood,
+          byGenre: catalogueByGenre,
+          bySource: catalogueBySource,
         },
         artists,
         daily: [...dailyMap.values()],

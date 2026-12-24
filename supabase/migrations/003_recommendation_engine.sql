@@ -196,3 +196,4 @@ CREATE POLICY own_rec_explanations ON public.recommendation_explanations
     auth.uid() = user_id
     OR EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'admin')
   );
+

@@ -203,6 +203,7 @@ export function savePass(pass: string): void {
 
 interface QueuedEvent {
   type: string;
+  idempotency_key?: string | null;
   song_id?: string | null;
   title?: string | null;
   artist?: string | null;
@@ -213,6 +214,9 @@ interface QueuedEvent {
   listened_sec?: number | null;
   duration_sec?: number | null;
   completion_pct?: number | null;
+  playback_source?: string | null;
+  mood_context?: string | null;
+  language_context?: string | null;
   lang?: string | null;
   t: number;
 }
@@ -260,7 +264,10 @@ function flushEvents(): void {
 
 export function reportEvent(ev: Omit<QueuedEvent, "t">): void {
   try {
-    eventQueue.push({ ...ev, t: Date.now() });
+    const idempotencyKey =
+      ev.idempotency_key ||
+      `${activeUserScope}:${ev.type}:${ev.song_id ?? "ctx"}:${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    eventQueue.push({ ...ev, idempotency_key: idempotencyKey, t: Date.now() });
     if (!listenersBound) {
       listenersBound = true;
       window.addEventListener("pagehide", flushEvents);

@@ -1,148 +1,250 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import type { SongCue } from "../src/lib/domain/types.ts";
 import {
   DEFAULT_RANKING_WEIGHTS,
+  RECOMMENDATION_MODEL_VERSION,
+  buildUserMusicProfile,
+  classifySkipSeverity,
   computeCompletion,
-  deduplicateEvents,
+  deduplicateCanonicalEvents,
   estimateSessionMood,
-  runRecommendationPipeline,
-  type RecBehaviorEvent,
-  type RecSong,
+  evaluateQueueQuality,
+  ndcgAtK,
+  recallAtK,
+  runUnifiedRecommendationService,
+  toCanonicalEvent,
+  type CanonicalMusicEvent,
 } from "../src/lib/music/recommendation-engine.ts";
 
-const NOW = Date.parse("2026-12-23T18:00:00Z");
-const hoursAgo = (h: number) => new Date(NOW - h * 3600_000).toISOString();
-const daysAgo = (d: number) => new Date(NOW - d * 86400_000).toISOString();
+const NOW = Date.parse("2026-12-24T10:30:00Z");
+const hoursAgo = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
+const daysAgo = (d: number) => new Date(NOW - d * 86_400_000).toISOString();
 
-const CATALOGUE: RecSong[] = [
-  { song_id: "hi-love-1", title: "Apna Bana Le", artist: "Arijit Singh", language: "hindi", subtype: "romantic", energy: 4, bpm: 86, duration_sec: 261, tags: ["mood:love", "mood:romantic", "mood:chill"], youtube_ids: ["yt1"], fame: 5, approval_status: "approved", release_year: 2022, is_trending: true },
-  { song_id: "hi-love-2", title: "Raataan Lambiyan", artist: "Jubin Nautiyal", language: "hindi", subtype: "romantic", energy: 4, bpm: 88, duration_sec: 230, tags: ["mood:love", "mood:romantic"], youtube_ids: ["yt2"], fame: 5, approval_status: "approved", release_year: 2021 },
-  { song_id: "hi-love-3", title: "Satranga", artist: "Arijit Singh", language: "hindi", subtype: "romantic", energy: 4, bpm: 82, duration_sec: 271, tags: ["mood:love", "mood:chill"], youtube_ids: ["yt3"], fame: 5, approval_status: "approved", release_year: 2023 },
-  { song_id: "hi-party-1", title: "Ghungroo", artist: "Vishal-Shekhar", language: "hindi", subtype: "dance", energy: 8, bpm: 120, duration_sec: 302, tags: ["mood:party", "mood:dance"], youtube_ids: ["yt4"], fame: 5, approval_status: "approved", release_year: 2019 },
-  { song_id: "as-love-1", title: "Meghali Suli Tari", artist: "Zubeen Garg", language: "assamese", subtype: "romantic", energy: 4, bpm: 82, duration_sec: 280, tags: ["mood:love", "mood:romantic", "mood:chill"], youtube_ids: ["yt5"], fame: 4, approval_status: "approved", release_year: 2018 },
-  { song_id: "as-love-2", title: "Soku Meli Saute", artist: "Zubeen Garg", language: "assamese", subtype: "romantic", energy: 4, bpm: 88, duration_sec: 217, tags: ["mood:love", "mood:romantic"], youtube_ids: ["yt6"], fame: 4, approval_status: "approved", release_year: 2017 },
-  { song_id: "as-dance-1", title: "Kahili Puwate", artist: "Zubeen Garg & Zublee Baruah", language: "assamese", subtype: "bihu", energy: 8, bpm: 126, duration_sec: 245, tags: ["mood:dance", "mood:party"], youtube_ids: ["yt7"], fame: 4, approval_status: "approved", release_year: 2009 },
-  { song_id: "bn-sad-1", title: "Ekhon Onek Raat", artist: "Anupam Roy", language: "bengali", subtype: "sad", energy: 3, bpm: 76, duration_sec: 254, tags: ["mood:sad", "mood:chill", "mood:late-night"], youtube_ids: ["yt8"], fame: 4, approval_status: "approved", release_year: 2015 },
-  { song_id: "en-chill-1", title: "Die For You", artist: "The Weeknd", language: "english", subtype: "chill", energy: 5, bpm: 92, duration_sec: 260, tags: ["mood:chill", "mood:romantic", "mood:late-night"], youtube_ids: ["yt9"], fame: 5, approval_status: "approved", release_year: 2016 },
-  { song_id: "en-chill-2", title: "Until I Found You", artist: "Stephen Sanchez", language: "english", subtype: "romantic", energy: 4, bpm: 94, duration_sec: 177, tags: ["mood:romantic", "mood:love", "mood:chill"], youtube_ids: ["yt10"], fame: 5, approval_status: "approved", release_year: 2022 },
-  { song_id: "hi-short", title: "Short Clip", artist: "Clip", language: "hindi", subtype: "romantic", energy: 4, bpm: 90, duration_sec: 35, tags: ["mood:love"], youtube_ids: ["yt11"], approval_status: "approved" },
-  { song_id: "hi-pending", title: "Unreleased Track", artist: "Pending Artist", language: "hindi", subtype: "romantic", energy: 4, bpm: 90, duration_sec: 220, tags: ["mood:love"], youtube_ids: ["yt12"], approval_status: "pending" },
-  { song_id: "hi-rejected", title: "Unofficial Upload", artist: "Fake", language: "hindi", subtype: "romantic", energy: 4, bpm: 90, duration_sec: 220, tags: ["mood:love"], youtube_ids: ["yt13"], approval_status: "rejected" },
-  { song_id: "hi-review", title: "Needs Review Track", artist: "Unknown", language: "hindi", subtype: "romantic", energy: 4, bpm: 90, duration_sec: 220, tags: ["mood:love"], youtube_ids: ["yt14"], approval_status: "needs_review" },
-  { song_id: "hi-dup", title: "Apna Bana Le (Official)", artist: "Arijit Singh", language: "hindi", subtype: "romantic", energy: 4, bpm: 86, duration_sec: 261, tags: ["mood:love"], youtube_ids: ["yt1"], approval_status: "approved" },
+function song(overrides: Partial<SongCue> & { song_id: string; title: string; artist: string }): SongCue {
+  return {
+    youtube_ids: [`yt-${overrides.song_id}`],
+    duration_sec: 240,
+    entry_sec: 30,
+    exit_sec: 95,
+    play_full: false,
+    era: "post2020",
+    language: "hindi",
+    subtype: "romantic",
+    energy: 4,
+    tags: ["mood:love", "mood:romantic", "official-verified"],
+    style: "romantic",
+    unsure: false,
+    fame: 4,
+    heat: [],
+    is_active: true,
+    ...overrides,
+  };
+}
+
+const CATALOGUE: SongCue[] = [
+  song({ song_id: "hi-love-1", title: "Apna Bana Le", artist: "Arijit Singh", subtype: "romantic", energy: 4, tags: ["mood:love", "mood:romantic", "mood:chill", "official-verified"], fame: 5 }),
+  song({ song_id: "hi-love-2", title: "Raataan Lambiyan", artist: "Jubin Nautiyal", subtype: "romantic", energy: 4, tags: ["mood:love", "mood:romantic", "official-verified"], fame: 5 }),
+  song({ song_id: "hi-love-3", title: "Satranga", artist: "Arijit Singh", subtype: "romantic", energy: 4, tags: ["mood:love", "mood:chill", "official-verified"], fame: 5 }),
+  song({ song_id: "hi-love-4", title: "Kesariya", artist: "Pritam, Arijit Singh", subtype: "romantic", energy: 5, tags: ["mood:love", "mood:romantic", "official-verified"], fame: 5 }),
+  song({ song_id: "hi-love-remix", title: "Apna Bana Le (Official Remix)", artist: "Arijit Singh", subtype: "dance", energy: 8, tags: ["mood:party", "mood:dance", "official-verified"], youtube_ids: ["yt-hi-love-remix"] }),
+  song({ song_id: "hi-dup", title: "Apna Bana Le (Official Video)", artist: "Arijit Singh", subtype: "romantic", energy: 4, tags: ["mood:love", "mood:romantic"], youtube_ids: ["yt-hi-love-1"] }),
+  song({ song_id: "hi-party-1", title: "Ghungroo", artist: "Vishal-Shekhar", subtype: "dance", energy: 8, tags: ["mood:party", "mood:dance", "official-verified"], fame: 5 }),
+  song({ song_id: "hi-hiphop-1", title: "Seedha Makeover", artist: "KR$NA", subtype: "hiphop", energy: 8, tags: ["mood:hiphop", "mood:aggressive", "official-verified"], fame: 4 }),
+  song({ song_id: "as-love-1", title: "Meghali Suli Tari", artist: "Zubeen Garg", language: "assamese", subtype: "romantic", energy: 4, tags: ["mood:love", "mood:romantic", "mood:chill", "official-verified"], fame: 4 }),
+  song({ song_id: "as-love-2", title: "Soku Meli Saute", artist: "Zubeen Garg", language: "assamese", subtype: "romantic", energy: 4, tags: ["mood:love", "mood:romantic", "official-verified"], fame: 4 }),
+  song({ song_id: "as-dance-1", title: "Kahili Puwate", artist: "Zubeen Garg & Zublee Baruah", language: "assamese", subtype: "bihu", energy: 8, tags: ["mood:dance", "mood:party", "official-verified"], fame: 4 }),
+  song({ song_id: "as-chill-1", title: "Mayabini", artist: "Papon", language: "assamese", subtype: "chill", energy: 3, tags: ["mood:chill", "mood:love", "official-verified"], fame: 4 }),
+  song({ song_id: "bn-sad-1", title: "Ekhon Onek Raat", artist: "Anupam Roy", language: "bengali", subtype: "sad", energy: 3, tags: ["mood:sad", "mood:chill", "mood:late-night", "official-verified"], fame: 4 }),
+  song({ song_id: "bn-love-1", title: "Amake Amar Moto", artist: "Anupam Roy", language: "bengali", subtype: "chill", energy: 4, tags: ["mood:chill", "mood:late-night", "official-verified"], fame: 4 }),
+  song({ song_id: "en-chill-1", title: "Die For You", artist: "The Weeknd", language: "english", subtype: "chill", energy: 5, tags: ["mood:chill", "mood:romantic", "mood:late-night", "official-verified"], fame: 5 }),
+  song({ song_id: "hi-short", title: "Short Clip", artist: "Clip", duration_sec: 35, tags: ["mood:love"], youtube_ids: ["yt-short"] }),
+  song({ song_id: "hi-pending", title: "Pending Track", artist: "Pending", tags: ["mood:love"], youtube_ids: ["yt-pending"] }),
+  song({ song_id: "hi-rejected", title: "Rejected Track", artist: "Fake", tags: ["mood:love"], youtube_ids: ["yt-rejected"] }),
+  song({ song_id: "hi-review", title: "Review Track", artist: "Unknown", tags: ["mood:love"], youtube_ids: ["yt-review"] }),
+  song({ song_id: "hi-slowed", title: "Apna Bana Le (Slowed + Reverb)", artist: "Edits", tags: ["mood:love"], youtube_ids: ["yt-slowed"] }),
 ];
 
-describe("VYBE Instagram-Inspired Recommendation Engine", () => {
-  it("weights sum strictly to 1.0", () => {
+const META: Record<string, { song_id: string; approval_status?: string; official_verified?: boolean }> = {
+  "hi-pending": { song_id: "hi-pending", approval_status: "pending", official_verified: false },
+  "hi-rejected": { song_id: "hi-rejected", approval_status: "rejected", official_verified: false },
+  "hi-review": { song_id: "hi-review", approval_status: "needs_review", official_verified: false },
+};
+
+const SONGS_BY_ID = new Map(CATALOGUE.map((s) => [s.song_id, s]));
+
+function ev(partial: Partial<CanonicalMusicEvent> & { type: CanonicalMusicEvent["type"]; session_id?: string; user_id?: string | null }): CanonicalMusicEvent {
+  return {
+    event_id: partial.event_id ?? `${Math.random().toString(36).slice(2)}`,
+    idempotency_key: partial.idempotency_key ?? `${Math.random().toString(36).slice(2)}`,
+    user_id: partial.user_id !== undefined ? partial.user_id : "user-a",
+    session_id: partial.session_id ?? "sess-a",
+    song_id: partial.song_id ?? null,
+    type: partial.type,
+    occurred_at: partial.occurred_at ?? hoursAgo(1),
+    listened_sec: partial.listened_sec ?? null,
+    duration_sec: partial.duration_sec ?? 240,
+    completion_pct: partial.completion_pct ?? null,
+    skip_position_sec: partial.skip_position_sec ?? null,
+    playback_source: partial.playback_source ?? "discover",
+    mood_context: partial.mood_context ?? null,
+    language_context: partial.language_context ?? null,
+  };
+}
+
+describe("VYBE Unified Recommendation Engine v2", () => {
+  it("normalizes ranking weights strictly to 1.00 and exposes model version", () => {
     const sum = Object.values(DEFAULT_RANKING_WEIGHTS).reduce((a, b) => a + b, 0);
-    assert.ok(Math.abs(sum - 1.0) < 1e-9, `Expected 1.0, got ${sum}`);
+    assert.ok(Math.abs(sum - 1.0) < 1e-9, `Expected 1.00, got ${sum}`);
+    assert.equal(RECOMMENDATION_MODEL_VERSION, "vybe-rec-v2.0.0");
   });
 
-  it("enforces strict language filtering without silent fallback", () => {
-    const res = runRecommendationPipeline(CATALOGUE, { userId: "u1", explicitLanguage: "assamese", events: [], nowMs: NOW });
-    assert.ok(res.queue.length >= 2);
-    assert.ok(res.queue.every((q) => q.song.language === "assamese"));
+  it("handles new-user cold start gracefully without crashing or leaking history", () => {
+    const profile = buildUserMusicProfile({ userId: "brand-new", sessionId: "s-new", events: [], songsById: SONGS_BY_ID, nowMs: NOW });
+    assert.equal(profile.isColdStart, true);
+    const res = runUnifiedRecommendationService({ entryPoint: "discover", catalogue: CATALOGUE, storedMetadata: META, profile, nowMs: NOW, limit: 8 });
+    assert.ok(res.cues.length >= 5);
+    assert.equal(res.sessionMood.calibrated, false);
+    assert.equal(res.sessionMood.sufficientEvidence, false);
   });
 
-  it("returns empty catalogue reason instead of unrelated songs when filter has no matches", () => {
-    const res = runRecommendationPipeline(CATALOGUE, { userId: "u1", explicitLanguage: "odia", explicitMood: "aggressive", events: [], nowMs: NOW });
-    assert.equal(res.queue.length, 0);
-    assert.ok(res.emptyCatalogueReason?.includes("odia"));
-  });
-
-  it("gives explicit mood priority over session mood", () => {
-    const evs: RecBehaviorEvent[] = [
-      { user_id: "u1", session_id: "s1", song_id: "hi-love-1", type: "song_liked", created_at: hoursAgo(1) },
-      { user_id: "u1", session_id: "s1", song_id: "hi-love-2", type: "song_completed", listened_sec: 230, duration_sec: 230, created_at: hoursAgo(1) },
+  it("strictly isolates User A and User B profiles and events", () => {
+    const sharedEvents: CanonicalMusicEvent[] = [
+      ev({ user_id: "user-a", song_id: "bn-sad-1", type: "song_liked", occurred_at: hoursAgo(2) }),
+      ev({ user_id: "user-a", song_id: "bn-sad-1", type: "song_completed", listened_sec: 240, duration_sec: 240, occurred_at: hoursAgo(2) }),
+      ev({ user_id: "user-b", song_id: "hi-party-1", type: "not_interested", occurred_at: hoursAgo(2) }),
     ];
-    const res = runRecommendationPipeline(CATALOGUE, { userId: "u1", explicitMood: "party", events: evs, sessionSongIds: ["hi-love-1"], nowMs: NOW });
+    const profileA = buildUserMusicProfile({ userId: "user-a", sessionId: "s1", events: sharedEvents, songsById: SONGS_BY_ID, nowMs: NOW });
+    const profileB = buildUserMusicProfile({ userId: "user-b", sessionId: "s2", events: sharedEvents, songsById: SONGS_BY_ID, nowMs: NOW });
+    assert.equal(profileA.likedSongIds.has("bn-sad-1"), true);
+    assert.equal(profileA.notInterestedSongIds.has("hi-party-1"), false);
+    assert.equal(profileB.likedSongIds.has("bn-sad-1"), false);
+    assert.equal(profileB.notInterestedSongIds.has("hi-party-1"), true);
+  });
+
+  it("enforces strict Assamese and Bengali language filtering with zero violations", () => {
+    const profile = buildUserMusicProfile({ userId: "u1", sessionId: "s1", events: [], songsById: SONGS_BY_ID, nowMs: NOW });
+    const asRes = runUnifiedRecommendationService({ entryPoint: "discover", catalogue: CATALOGUE, storedMetadata: META, profile, explicitLanguage: "assamese", nowMs: NOW });
+    const bnRes = runUnifiedRecommendationService({ entryPoint: "discover", catalogue: CATALOGUE, storedMetadata: META, profile, explicitLanguage: "bengali", nowMs: NOW });
+    assert.ok(asRes.cues.length >= 3);
+    assert.equal(evaluateQueueQuality(asRes, { expectedLanguage: "assamese" }).languageViolations, 0);
+    assert.ok(bnRes.cues.length >= 2);
+    assert.equal(evaluateQueueQuality(bnRes, { expectedLanguage: "bengali" }).languageViolations, 0);
+  });
+
+  it("gives explicit mood priority over inferred session mood and prevents cross-mood leaks", () => {
+    const events = [
+      ev({ song_id: "hi-love-1", type: "song_liked" }),
+      ev({ song_id: "hi-love-2", type: "song_completed", listened_sec: 240 }),
+      ev({ song_id: "hi-love-3", type: "song_replayed" }),
+    ];
+    const profile = buildUserMusicProfile({ userId: "user-a", sessionId: "sess-a", events, songsById: SONGS_BY_ID, nowMs: NOW });
+    const res = runUnifiedRecommendationService({ entryPoint: "discover", catalogue: CATALOGUE, storedMetadata: META, profile, explicitMood: "party", nowMs: NOW });
     assert.equal(res.sessionMood.source, "explicit_user");
     assert.equal(res.sessionMood.mood, "party");
-    assert.ok(res.queue.every((q) => q.song.tags.includes("mood:party")));
+    assert.equal(evaluateQueueQuality(res, { expectedMood: "party" }).moodViolations, 0);
+    assert.equal(res.cues.some((c) => c.song_id === "hi-hiphop-1"), false);
   });
 
-  it("blocks pending, rejected, needs_review, <60s & duplicate tracks", () => {
-    const res = runRecommendationPipeline(CATALOGUE, { userId: "u1", explicitLanguage: "hindi", events: [], nowMs: NOW });
-    const ids = new Set(res.queue.map((q) => q.song.song_id));
+  it("returns explicit empty-catalogue reason and admin coverage signal when no tracks match", () => {
+    const profile = buildUserMusicProfile({ userId: "u1", sessionId: "s1", events: [], songsById: SONGS_BY_ID, nowMs: NOW });
+    const res = runUnifiedRecommendationService({ entryPoint: "discover", catalogue: CATALOGUE, storedMetadata: META, profile, explicitLanguage: "odia", explicitMood: "aggressive", nowMs: NOW });
+    assert.equal(res.cues.length, 0);
+    assert.ok(res.emptyCatalogueReason?.includes("odia"));
+    assert.equal(res.coverageSignal.needsAdminExpansion, true);
+  });
+
+  it("classifies accidental, early, mid & near-end skips accurately and never bans after 1 skip", () => {
+    assert.equal(classifySkipSeverity({ listenedSec: 1.5, durationSec: 240 }), "accidental");
+    assert.equal(classifySkipSeverity({ listenedSec: 8, durationSec: 240 }), "early");
+    assert.equal(classifySkipSeverity({ listenedSec: 90, durationSec: 240 }), "mid");
+    assert.equal(classifySkipSeverity({ listenedSec: 210, durationSec: 240 }), "near_end");
+
+    const events = [
+      ev({ song_id: "hi-love-2", type: "song_skipped", skip_position_sec: 7, listened_sec: 7, occurred_at: daysAgo(3) }),
+      ev({ song_id: "hi-love-3", type: "song_skipped", skip_position_sec: 225, listened_sec: 225, occurred_at: daysAgo(3) }),
+      ev({ song_id: "hi-love-4", type: "song_skipped", skip_position_sec: 1, listened_sec: 1, occurred_at: daysAgo(1) }),
+    ];
+    const profile = buildUserMusicProfile({ userId: "user-a", sessionId: "sess-a", events, songsById: SONGS_BY_ID, nowMs: NOW });
+    assert.equal(profile.suppressedSongIds.size, 0, "Single skip must NEVER suppress a track");
+    assert.equal(profile.artistRecentSkips.size, 1, "Accidental skip must not penalize artist");
+
+    const res = runUnifiedRecommendationService({ entryPoint: "discover", catalogue: CATALOGUE, storedMetadata: META, profile, explicitLanguage: "hindi", explicitMood: "love", nowMs: NOW });
+    const early = res.ranked.find((r) => r.track.song.song_id === "hi-love-2")!;
+    const late = res.ranked.find((r) => r.track.song.song_id === "hi-love-3")!;
+    const acc = res.ranked.find((r) => r.track.song.song_id === "hi-love-4")!;
+    assert.ok(early.penalties.earlySkip > late.penalties.nearEndSkip);
+    assert.equal(acc.penalties.earlySkip, 0);
+  });
+
+  it("applies temporary suppression on repeated early skips without banning liked tracks", () => {
+    const events = [
+      ev({ song_id: "hi-love-2", type: "song_skipped", skip_position_sec: 6, listened_sec: 6, occurred_at: hoursAgo(4) }),
+      ev({ song_id: "hi-love-2", type: "song_skipped", skip_position_sec: 9, listened_sec: 9, occurred_at: hoursAgo(2) }),
+      ev({ song_id: "hi-love-1", type: "song_liked", occurred_at: daysAgo(5) }),
+      ev({ song_id: "hi-love-1", type: "song_skipped", skip_position_sec: 5, listened_sec: 5, occurred_at: hoursAgo(3) }),
+      ev({ song_id: "hi-love-1", type: "song_skipped", skip_position_sec: 5, listened_sec: 5, occurred_at: hoursAgo(1) }),
+    ];
+    const profile = buildUserMusicProfile({ userId: "user-a", sessionId: "sess-a", events, songsById: SONGS_BY_ID, nowMs: NOW });
+    assert.equal(profile.suppressedSongIds.has("hi-love-2"), true);
+    assert.equal(profile.suppressedSongIds.has("hi-love-1"), false, "Liked song stays recoverable");
+  });
+
+  it("blocks pending, rejected, needs_review, <60s, unofficial, unavailable & duplicate tracks while preserving remixes", () => {
+    const profile = buildUserMusicProfile({ userId: "u1", sessionId: "s1", events: [], songsById: SONGS_BY_ID, nowMs: NOW });
+    const res = runUnifiedRecommendationService({
+      entryPoint: "discover",
+      catalogue: CATALOGUE,
+      storedMetadata: META,
+      profile,
+      unavailableSongIds: new Set(["hi-love-4"]),
+      nowMs: NOW,
+      limit: 30,
+    });
+    const ids = new Set(res.cues.map((c) => c.song_id));
     assert.equal(ids.has("hi-pending"), false);
     assert.equal(ids.has("hi-rejected"), false);
     assert.equal(ids.has("hi-review"), false);
     assert.equal(ids.has("hi-short"), false);
+    assert.equal(ids.has("hi-slowed"), false);
     assert.equal(ids.has("hi-dup"), false);
+    assert.equal(ids.has("hi-love-4"), false);
+    assert.equal(ids.has("hi-love-remix"), true, "Legitimate remix must remain distinct");
   });
 
-  it("infers session mood from real behavior with calibrated confidence", () => {
-    const evs: RecBehaviorEvent[] = [
-      { user_id: "u1", session_id: "s1", song_id: "hi-love-1", type: "song_completed", listened_sec: 261, duration_sec: 261, created_at: hoursAgo(1) },
-      { user_id: "u1", session_id: "s1", song_id: "as-love-1", type: "song_replayed", created_at: hoursAgo(0.5) },
-      { user_id: "u1", session_id: "s1", song_id: "en-chill-2", type: "song_liked", created_at: hoursAgo(0.2) },
-    ];
-    const mood = estimateSessionMood({ sessionSongs: CATALOGUE, recentEvents: evs });
-    assert.equal(mood.source, "session_behavior");
-    assert.ok(mood.confidence > 0.5 && mood.confidence <= 0.95);
-    assert.ok(["love", "romantic", "chill"].includes(mood.mood));
+  it("deduplicates retry keys while preserving legitimate later replays", () => {
+    const e1 = toCanonicalEvent({ idempotency_key: "retry-key-1", verifiedUserId: "u1", session_id: "s1", song_id: "hi-love-1", type: "song_started", occurred_at: hoursAgo(2) })!;
+    const e1Dup = toCanonicalEvent({ idempotency_key: "retry-key-1", verifiedUserId: "u1", session_id: "s1", song_id: "hi-love-1", type: "song_started", occurred_at: hoursAgo(2) })!;
+    const eReplay = toCanonicalEvent({ idempotency_key: "replay-key-2", verifiedUserId: "u1", session_id: "s1", song_id: "hi-love-1", type: "song_replayed", occurred_at: hoursAgo(1) })!;
+    const deduped = deduplicateCanonicalEvents([e1, e1Dup, eReplay]);
+    assert.equal(deduped.length, 2);
   });
 
-  it("penalizes early skips more heavily than late skips and never bans after 1 skip", () => {
-    const evs: RecBehaviorEvent[] = [
-      { user_id: "u1", session_id: "s1", song_id: "hi-love-2", type: "song_skipped", listened_sec: 6, duration_sec: 230, created_at: daysAgo(2) },
-      { user_id: "u1", session_id: "s1", song_id: "hi-love-3", type: "song_skipped", listened_sec: 245, duration_sec: 271, created_at: daysAgo(2) },
-    ];
-    const res = runRecommendationPipeline(CATALOGUE, { userId: "u1", explicitLanguage: "hindi", explicitMood: "love", events: evs, nowMs: NOW });
-    const early = res.queue.find((q) => q.song.song_id === "hi-love-2");
-    const late = res.queue.find((q) => q.song.song_id === "hi-love-3");
-    assert.ok(early && late, "Neither track should be permanently banned after 1 skip");
-    assert.ok(early.penalties.earlySkip > late.penalties.earlySkip);
+  it("keeps Discover and Autoplay consistent via the exact same unified pipeline", () => {
+    const profile = buildUserMusicProfile({ userId: "u1", sessionId: "s1", events: [], songsById: SONGS_BY_ID, nowMs: NOW });
+    const disc = runUnifiedRecommendationService({ entryPoint: "discover", catalogue: CATALOGUE, storedMetadata: META, profile, explicitLanguage: "assamese", nowMs: NOW });
+    const auto = runUnifiedRecommendationService({ entryPoint: "autoplay", catalogue: CATALOGUE, storedMetadata: META, profile, seedSong: CATALOGUE[8], explicitLanguage: "assamese", excludeIds: new Set(["as-love-1"]), nowMs: NOW });
+    assert.equal(disc.modelVersion, auto.modelVersion);
+    assert.equal(evaluateQueueQuality(auto, { expectedLanguage: "assamese" }).languageViolations, 0);
+    assert.ok(auto.cues.every((c) => c.song_id !== "as-love-1"));
   });
 
-  it("rewards replays and completions over unengaged tracks", () => {
-    const evs: RecBehaviorEvent[] = [
-      { user_id: "u1", session_id: "s1", song_id: "hi-love-1", type: "song_replayed", created_at: daysAgo(3) },
-      { user_id: "u1", session_id: "s1", song_id: "hi-love-1", type: "song_completed", listened_sec: 261, duration_sec: 261, created_at: daysAgo(3) },
-    ];
-    const res = runRecommendationPipeline(CATALOGUE, { userId: "u1", explicitLanguage: "hindi", explicitMood: "love", events: evs, nowMs: NOW });
-    const replayed = res.queue.find((q) => q.song.song_id === "hi-love-1")!;
-    const fresh = res.queue.find((q) => q.song.song_id === "hi-love-2")!;
-    assert.ok(replayed.components.completionReplay > fresh.components.completionReplay);
+  it("avoids back-to-back identical artists and rewards smooth transitions", () => {
+    const profile = buildUserMusicProfile({ userId: "u1", sessionId: "s1", events: [], songsById: SONGS_BY_ID, nowMs: NOW });
+    const res = runUnifiedRecommendationService({ entryPoint: "discover", catalogue: CATALOGUE, storedMetadata: META, profile, explicitLanguage: "hindi", explicitMood: "love", nowMs: NOW });
+    assert.ok(res.cues.length >= 2);
+    assert.notEqual(res.cues[0].artist, res.cues[1].artist);
+    assert.ok(res.sequenceMetrics.artistDiversityRatio >= 0.5);
   });
 
-  it("keeps listening profiles strictly isolated per user", () => {
-    const evs: RecBehaviorEvent[] = [
-      { user_id: "userA", session_id: "s1", song_id: "bn-sad-1", type: "song_liked", created_at: hoursAgo(2) },
-      { user_id: "userB", session_id: "s2", song_id: "hi-party-1", type: "not_interested", created_at: hoursAgo(2) },
-    ];
-    const resA = runRecommendationPipeline(CATALOGUE, { userId: "userA", events: evs, nowMs: NOW });
-    const resB = runRecommendationPipeline(CATALOGUE, { userId: "userB", events: evs, nowMs: NOW });
-    assert.ok(resA.queue.find((q) => q.song.song_id === "hi-party-1")!.penalties.notInterested === 0);
-    assert.ok(resB.sessionMood.mood !== "sad");
-  });
+  it("requires minimum evidence for session mood inference and computes Recall@K / NDCG@K cleanly", () => {
+    const oneEv = [ev({ song_id: "hi-love-1", type: "song_started" })];
+    const low = estimateSessionMood({ recentEvents: oneEv, songsById: SONGS_BY_ID });
+    assert.equal(low.sufficientEvidence, false);
+    assert.equal(low.calibrated, false);
 
-  it("deduplicates duplicate idempotency keys and rapid retries", () => {
-    const deduped = deduplicateEvents([
-      { idempotency_key: "k1", user_id: "u1", session_id: "s1", song_id: "hi-love-1", type: "song_started", created_at: hoursAgo(1) },
-      { idempotency_key: "k1", user_id: "u1", session_id: "s1", song_id: "hi-love-1", type: "song_started", created_at: hoursAgo(1) },
-      { user_id: "u1", session_id: "s1", song_id: "hi-love-1", type: "live", created_at: new Date(NOW - 3595_000).toISOString() },
-    ]);
-    assert.equal(deduped.length, 1);
-  });
-
-  it("applies cooldown to recently played songs", () => {
-    const evs: RecBehaviorEvent[] = [
-      { user_id: "u1", session_id: "s1", song_id: "as-love-1", type: "song_started", created_at: hoursAgo(2) },
-    ];
-    const res = runRecommendationPipeline(CATALOGUE, { userId: "u1", explicitLanguage: "assamese", events: evs, cooldownHours: 12, nowMs: NOW });
-    assert.equal(res.queue.some((q) => q.song.song_id === "as-love-1"), false);
-  });
-
-  it("avoids back-to-back identical artists when alternatives exist", () => {
-    const res = runRecommendationPipeline(CATALOGUE, { userId: "u1", explicitLanguage: "hindi", explicitMood: "love", events: [], nowMs: NOW });
-    assert.ok(res.queue.length >= 2);
-    assert.notEqual(res.queue[0].song.artist, res.queue[1].song.artist);
-  });
-
-  it("computes completion ratios safely within [0, 1]", () => {
-    assert.equal(computeCompletion(130, 260), 0.5);
-    assert.equal(computeCompletion(500, 260), 1);
-    assert.equal(computeCompletion(-10, 260), 0);
+    assert.equal(computeCompletion(120, 240), 0.5);
+    assert.equal(recallAtK(["a", "b", "c"], new Set(["b", "d"]), 3), 0.5);
+    assert.ok(ndcgAtK(["b", "a", "c"], new Set(["b", "c"]), 3) > ndcgAtK(["a", "c", "b"], new Set(["b", "c"]), 3));
   });
 });

@@ -573,6 +573,9 @@ export function LiquidChromePartyApp({
             video_id: ev.cue.youtube_ids[0] ?? null,
             at_sec: count,
             duration_sec: ev.cue.duration_sec,
+            playback_source: discoverModeRef.current ? "discover" : "set",
+            mood_context: activeMoodRef.current !== "all" ? activeMoodRef.current : null,
+            language_context: activeLanguageRef.current !== "all" ? activeLanguageRef.current : ev.cue.language,
             to_sec: (Date.now() - partyStartedAtRef.current) / 1000,
           });
           if (iosVariantRef.current && count === iosVariantRef.current.askAt && !iosVariantRef.current.asked) {
@@ -605,6 +608,9 @@ export function LiquidChromePartyApp({
             listened_sec: Math.min(dur, realListened),
             duration_sec: dur,
             completion_pct: 100,
+            playback_source: discoverModeRef.current ? "discover" : "set",
+            mood_context: activeMoodRef.current !== "all" ? activeMoodRef.current : null,
+            language_context: activeLanguageRef.current !== "all" ? activeLanguageRef.current : ev.cue.language,
             to_sec: dur,
           });
         } else if (ev.type === "skip") {
@@ -630,6 +636,9 @@ export function LiquidChromePartyApp({
             listened_sec: realListened,
             duration_sec: dur,
             completion_pct: Math.min(100, Math.round((realListened / dur) * 100)),
+            playback_source: discoverModeRef.current ? "discover" : "set",
+            mood_context: activeMoodRef.current !== "all" ? activeMoodRef.current : null,
+            language_context: activeLanguageRef.current !== "all" ? activeLanguageRef.current : ev.cue.language,
           });
         } else if (ev.type === "seek") {
           logJump(ev.cue.song_id, ev.from, ev.to);
@@ -947,128 +956,128 @@ export function LiquidChromePartyApp({
       });
   }, [updateListeningContext, me.user]);
 
-  const handleContextSwitchLive = useCallback(
-    async (nextCtx: ListeningContext) => {
-      updateListeningContext(nextCtx);
+  // Single consolidated live Discover refresh helper (eliminates 3 duplicated fetch blocks)
+  const refreshDiscoverQueue = useCallback(
+    async (opts: {
+      nextContext?: ListeningContext;
+      nextMood?: string;
+      nextLanguage?: string;
+      switchImmediately?: boolean;
+    }) => {
+      const ctx = opts.nextContext ?? listeningContextRef.current;
+      const mood = opts.nextMood ?? activeMoodRef.current;
+      const lang = opts.nextLanguage ?? activeLanguageRef.current;
       if (!engineRef.current) return;
+
       discoverModeRef.current = true;
       moreCursorRef.current = "discover";
       const played = playedLogRef.current.map((s) => s.song_id);
       const exclude = [...new Set([...played, ...getRecentlyPlayedIds()])].slice(-180);
-      const res = await fetch("/api/discover", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        cache: "no-store",
-        body: JSON.stringify({
-          count: 18,
-          fresh: true,
-          context: nextCtx,
-          mood: activeMoodRef.current !== "all" ? activeMoodRef.current : undefined,
-          language: activeLanguageRef.current !== "all" ? activeLanguageRef.current : undefined,
-          clientHour: new Date().getHours(),
-          clientTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-          nonce: Date.now() ^ Math.floor(Math.random() * 0x7fffffff),
-          session: sessionId(),
-          exclude,
-          skipped: getRecentlySkippedIds().slice(0, 100),
-          recentPlayed: getRecentPlayHistory(),
-        }),
-      });
-      const data = (await res.json()) as { cues?: SongCue[] };
-      if (data.cues?.length) {
-        data.cues.forEach((c) => discoverSeenIdsRef.current.add(c.song_id));
-        discoverLastSeedRef.current = data.cues[data.cues.length - 1].song_id;
-        engineRef.current.requeue(data.cues);
-        // Immediately switch into the chosen mode's track WITHOUT logging a false skip!
-        if (nextCtx !== "auto") engineRef.current.switchNow();
+      try {
+        const res = await fetch("/api/discover", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({
+            count: 18,
+            fresh: true,
+            context: ctx,
+            mood: mood !== "all" ? mood : undefined,
+            language: lang !== "all" ? lang : undefined,
+            clientHour: new Date().getHours(),
+            clientTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            nonce: Date.now() ^ Math.floor(Math.random() * 0x7fffffff),
+            session: sessionId(),
+            exclude,
+            skipped: getRecentlySkippedIds().slice(0, 100),
+            recentPlayed: getRecentPlayHistory(),
+          }),
+        });
+        const data = (await res.json()) as {
+          cues?: SongCue[];
+          mix_meta?: { strict_filters?: { empty_match?: boolean; message?: string | null } };
+        };
+        if (data.cues?.length) {
+          setFunnelErr(null);
+          data.cues.forEach((c) => discoverSeenIdsRef.current.add(c.song_id));
+          discoverLastSeedRef.current = data.cues[data.cues.length - 1].song_id;
+          // Record lightweight impression for the leading queued recommendation
+          reportEvent({
+            type: "song_impression",
+            song_id: data.cues[0].song_id,
+            playback_source: "discover",
+            mood_context: mood !== "all" ? mood : null,
+            language_context: lang !== "all" ? lang : null,
+          });
+          engineRef.current.requeue(data.cues);
+          // Immediately transition WITHOUT logging a false skip!
+          if (opts.switchImmediately) engineRef.current.switchNow();
+        } else if (data.mix_meta?.strict_filters?.message) {
+          setFunnelErr(data.mix_meta.strict_filters.message);
+        }
+      } catch {
+        setFunnelErr("Could not refresh Discover queue right now.");
       }
     },
-    [updateListeningContext],
+    [],
   );
 
-  const handleMoodChangeLive = useCallback(async (moodId: string) => {
-    setActiveMood(moodId);
-    activeMoodRef.current = moodId;
-    try {
-      localStorage.setItem("vybe.mood", moodId);
-    } catch {
-      // ignore
-    }
-    if (!engineRef.current) return;
-    discoverModeRef.current = true;
-    moreCursorRef.current = "discover";
-    const played = playedLogRef.current.map((s) => s.song_id);
-    const exclude = [...new Set([...played, ...getRecentlyPlayedIds()])].slice(-180);
-    const res = await fetch("/api/discover", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      cache: "no-store",
-      body: JSON.stringify({
-        count: 18,
-        fresh: true,
-        context: listeningContextRef.current,
-        mood: moodId !== "all" ? moodId : undefined,
-        language: activeLanguageRef.current !== "all" ? activeLanguageRef.current : undefined,
-        clientHour: new Date().getHours(),
-        clientTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        nonce: Date.now() ^ Math.floor(Math.random() * 0x7fffffff),
-        session: sessionId(),
-        exclude,
-        skipped: getRecentlySkippedIds().slice(0, 100),
-        recentPlayed: getRecentPlayHistory(),
-      }),
-    });
-    const data = (await res.json()) as { cues?: SongCue[] };
-    if (data.cues?.length) {
-      data.cues.forEach((c) => discoverSeenIdsRef.current.add(c.song_id));
-      discoverLastSeedRef.current = data.cues[data.cues.length - 1].song_id;
-      engineRef.current.requeue(data.cues);
-      // Drop straight into the selected mood WITHOUT logging a false skip!
-      if (moodId !== "all") engineRef.current.switchNow();
-    }
-  }, []);
+  const handleContextSwitchLive = useCallback(
+    async (nextCtx: ListeningContext) => {
+      updateListeningContext(nextCtx);
+      await refreshDiscoverQueue({
+        nextContext: nextCtx,
+        switchImmediately: nextCtx !== "auto",
+      });
+    },
+    [updateListeningContext, refreshDiscoverQueue],
+  );
 
-  const handleLanguageChangeLive = useCallback(async (langId: string) => {
-    setActiveLanguage(langId);
-    activeLanguageRef.current = langId;
-    try {
-      localStorage.setItem("vybe.language", langId);
-    } catch {
-      // ignore
-    }
-    if (!engineRef.current) return;
-    discoverModeRef.current = true;
-    moreCursorRef.current = "discover";
-    const played = playedLogRef.current.map((s) => s.song_id);
-    const exclude = [...new Set([...played, ...getRecentlyPlayedIds()])].slice(-180);
-    const res = await fetch("/api/discover", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      cache: "no-store",
-      body: JSON.stringify({
-        count: 18,
-        fresh: true,
-        context: listeningContextRef.current,
-        mood: activeMoodRef.current !== "all" ? activeMoodRef.current : undefined,
-        language: langId !== "all" ? langId : undefined,
-        clientHour: new Date().getHours(),
-        clientTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        nonce: Date.now() ^ Math.floor(Math.random() * 0x7fffffff),
-        session: sessionId(),
-        exclude,
-        skipped: getRecentlySkippedIds().slice(0, 100),
-        recentPlayed: getRecentPlayHistory(),
-      }),
-    });
-    const data = (await res.json()) as { cues?: SongCue[] };
-    if (data.cues?.length) {
-      data.cues.forEach((c) => discoverSeenIdsRef.current.add(c.song_id));
-      discoverLastSeedRef.current = data.cues[data.cues.length - 1].song_id;
-      engineRef.current.requeue(data.cues);
-      // Jump smoothly into chosen language WITHOUT logging a false skip!
-      if (langId !== "all") engineRef.current.switchNow();
-    }
-  }, []);
+  const handleMoodChangeLive = useCallback(
+    async (moodId: string) => {
+      setActiveMood(moodId);
+      activeMoodRef.current = moodId;
+      try {
+        localStorage.setItem("vybe.mood", moodId);
+      } catch {
+        // ignore
+      }
+      reportEvent({
+        type: "mood_selected",
+        mood_context: moodId,
+        language_context: activeLanguageRef.current !== "all" ? activeLanguageRef.current : null,
+        playback_source: "discover",
+      });
+      await refreshDiscoverQueue({
+        nextMood: moodId,
+        switchImmediately: moodId !== "all",
+      });
+    },
+    [refreshDiscoverQueue],
+  );
+
+  const handleLanguageChangeLive = useCallback(
+    async (langId: string) => {
+      setActiveLanguage(langId);
+      activeLanguageRef.current = langId;
+      try {
+        localStorage.setItem("vybe.language", langId);
+      } catch {
+        // ignore
+      }
+      reportEvent({
+        type: "language_selected",
+        language_context: langId,
+        mood_context: activeMoodRef.current !== "all" ? activeMoodRef.current : null,
+        playback_source: "discover",
+      });
+      await refreshDiscoverQueue({
+        nextLanguage: langId,
+        switchImmediately: langId !== "all",
+      });
+    },
+    [refreshDiscoverQueue],
+  );
 
   const handleAutoplayFromSeed = useCallback((seedCue: SongCue) => {
     const exclude = [
@@ -1086,6 +1095,9 @@ export function LiquidChromePartyApp({
         seedSong: seedCue,
         context: listeningContextRef.current,
         mood: activeMoodRef.current !== "all" ? activeMoodRef.current : undefined,
+        language: activeLanguageRef.current !== "all" ? activeLanguageRef.current : undefined,
+        clientHour: new Date().getHours(),
+        clientTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         session: sessionId(),
         exclude,
         skipped: getRecentlySkippedIds().slice(0, 100),

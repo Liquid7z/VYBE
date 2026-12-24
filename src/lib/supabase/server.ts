@@ -2,31 +2,52 @@ import { createServerClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 
+if (typeof window !== "undefined") {
+  throw new Error("SECURITY: src/lib/supabase/server.ts is server-only and must never run in the browser.");
+}
+
 function cleanEnv(value: string | undefined): string {
   if (!value) return "";
   return value.trim().replace(/^["']|["']$/g, "").trim();
 }
 
+export function getSupabaseAuthConfig(): { url: string; anonKey: string } {
+  return {
+    url: cleanEnv(process.env.NEXT_PUBLIC_SUPABASE_URL).replace(/\/+$/, ""),
+    anonKey: cleanEnv(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY),
+  };
+}
+
+export function getSupabaseAdminDbConfig(): { url: string; serviceKey: string } {
+  return {
+    url: cleanEnv(process.env.NEXT_PUBLIC_SUPABASE_URL).replace(/\/+$/, ""),
+    serviceKey: cleanEnv(process.env.SUPABASE_SERVICE_ROLE_KEY),
+  };
+}
+
+/** Backwards-compatible config getter kept strictly server-only. */
 export function getSupabaseConfig(): {
   url: string;
   anonKey: string;
   serviceKey: string;
 } {
-  return {
-    url: cleanEnv(process.env.NEXT_PUBLIC_SUPABASE_URL).replace(/\/+$/, ""),
-    anonKey: cleanEnv(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY),
-    serviceKey: cleanEnv(process.env.SUPABASE_SERVICE_ROLE_KEY),
-  };
+  const { url, anonKey } = getSupabaseAuthConfig();
+  const { serviceKey } = getSupabaseAdminDbConfig();
+  return { url, anonKey, serviceKey };
+}
+
+export function isSupabaseAuthConfigured(): boolean {
+  const { url, anonKey } = getSupabaseAuthConfig();
+  return Boolean(url && /^https?:\/\//i.test(url) && anonKey.length >= 16);
+}
+
+export function isSupabaseAdminDbConfigured(): boolean {
+  const { url, serviceKey } = getSupabaseAdminDbConfig();
+  return Boolean(url && /^https?:\/\//i.test(url) && serviceKey.length >= 16);
 }
 
 export function isSupabaseConfigured(): boolean {
-  const { url, anonKey, serviceKey } = getSupabaseConfig();
-  return Boolean(
-    url &&
-      /^https?:\/\//i.test(url) &&
-      anonKey.length >= 16 &&
-      serviceKey.length >= 16,
-  );
+  return isSupabaseAuthConfigured() && isSupabaseAdminDbConfigured();
 }
 
 export function isSecureRequest(req: Request): boolean {
@@ -55,7 +76,7 @@ export function getPublicOrigin(req: Request): string {
 }
 
 export async function createSupabaseServerClient() {
-  const { url, anonKey } = getSupabaseConfig();
+  const { url, anonKey } = getSupabaseAuthConfig();
   if (!url || !/^https?:\/\//i.test(url) || anonKey.length < 16) return null;
 
   const cookieStore = await cookies();
@@ -98,13 +119,13 @@ export async function getSupabaseAuthProviders(): Promise<{
   email: boolean;
   google: boolean;
 }> {
-  if (!isSupabaseConfigured()) {
+  if (!isSupabaseAuthConfigured()) {
     return { email: true, google: false };
   }
   if (cachedProviders && Date.now() < cachedProviders.expiresAt) {
     return cachedProviders.value;
   }
-  const { url, anonKey } = getSupabaseConfig();
+  const { url, anonKey } = getSupabaseAuthConfig();
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 3500);
@@ -131,8 +152,12 @@ export async function getSupabaseAuthProviders(): Promise<{
   }
 }
 
+/**
+ * Privileged service-role Supabase client — strictly server-side only.
+ * Every route calling this client MUST enforce explicit auth/ownership checks.
+ */
 export function createSupabaseAdminClient() {
-  const { url, serviceKey } = getSupabaseConfig();
+  const { url, serviceKey } = getSupabaseAdminDbConfig();
   if (!url || !/^https?:\/\//i.test(url) || serviceKey.length < 16) return null;
   return createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },

@@ -81,3 +81,4 @@ npm run build
 ## Known Limitations
 - Running SQL migrations `002` and `003` in the Supabase SQL Editor activates the normalized affinity tables; until applied, VYBE persists per-user history and staged Discover state safely in `app_settings` (`user_history:<uid>`, `discover_staged_tracks`).
 - Without `SPOTIFY_CLIENT_ID`/`SPOTIFY_CLIENT_SECRET`, audio features (`energy`, `bpm`) fall back to verified metadata & deterministic inference rather than Spotify Audio Features.
+

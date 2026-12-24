@@ -243,7 +243,7 @@ export async function POST(req: NextRequest) {
         tracks_discovered: staged ? 1 : 0,
         tracks_staged: staged ? 1 : 0,
         tracks_duplicates: staged?.is_duplicate ? 1 : 0,
-        imported_by: auth.admin.email,
+        imported_by: auth.admin.id,
         created_at: nowIso,
       });
 

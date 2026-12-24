@@ -3,12 +3,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createSessionCookieValue, SESSION_COOKIE_NAME } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/repository";
+import { checkRateLimit, getClientIp, rateLimitResponse, readJsonWithLimit } from "@/lib/security/rate-limit";
 import {
   createSupabaseAdminClient,
   createSupabaseServerClient,
   getPublicOrigin,
   isSecureRequest,
-  isSupabaseConfigured,
+  isSupabaseAuthConfigured,
 } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -50,7 +51,13 @@ function attachSessionCookie(
 
 export async function POST(req: NextRequest) {
   try {
-    const raw = await req.json();
+    const ip = getClientIp(req);
+    const rl = checkRateLimit({ key: `auth-login:${ip}`, limit: 20, windowMs: 60_000 });
+    if (!rl.ok) return rateLimitResponse(rl.retryAfterSec);
+
+    const bodyRes = await readJsonWithLimit(req, 8 * 1024);
+    if (!bodyRes.ok) return bodyRes.response;
+    const raw = bodyRes.data;
     const parsed = loginSchema.safeParse(raw);
     if (!parsed.success) {
       return NextResponse.json(
@@ -72,8 +79,8 @@ export async function POST(req: NextRequest) {
       configuredAdminPass || (process.env.NODE_ENV !== "production" ? "liquid-chrome-admin" : "");
     const isAdminEmail = normEmail === adminEmail;
 
-    // 1. Primary path: Supabase Auth Email/Password when Supabase is configured
-    if (isSupabaseConfigured()) {
+    // 1. Primary path: Supabase Auth Email/Password when Supabase Auth is configured
+    if (isSupabaseAuthConfigured()) {
       const sb = await createSupabaseServerClient();
       const origin = getPublicOrigin(req);
       if (sb) {
@@ -231,7 +238,15 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 2. Standalone / local fallback (only when Supabase is NOT configured)
+    // 2. Fail closed in production if Supabase Auth is unavailable
+    if (process.env.NODE_ENV === "production") {
+      return NextResponse.json(
+        { error: "Authentication service unavailable. Please verify Supabase configuration." },
+        { status: 503 },
+      );
+    }
+
+    // Local development-only standalone fallback
     if (isAdminEmail) {
       if (!effectiveAdminPass || !safeCompare(password, effectiveAdminPass)) {
         return NextResponse.json({ error: "Invalid admin password" }, { status: 401 });

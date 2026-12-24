@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getActiveSessionIdentity } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/repository";
 import { resolveSmartPlaylistSongs, computeSkipProfile, scoreSkipPenalty } from "@/lib/db/party-engine";
-import { isTrackApprovedForPublic } from "@/lib/music/discover-approval";
+import { isTrackApprovedForPublic } from "@/lib/music/approval-guards";
 import {
   ARTIST_ROSTER,
   buildTrendingNearYouTracks,
@@ -14,8 +14,17 @@ import {
   readTrackAudioProfiles,
   resolveUserRegion,
 } from "@/lib/playlists/playlist-hub";
+import { checkRateLimit, getClientIp, rateLimitResponse, readJsonWithLimit } from "@/lib/security/rate-limit";
 
 export const dynamic = "force-dynamic";
+
+function isOwnedByIdentity(
+  createdBy: string | null | undefined,
+  identity: { uid: string; email: string; role: "user" | "admin" },
+): boolean {
+  if (!createdBy) return false;
+  return createdBy === identity.uid || createdBy.toLowerCase() === identity.email.toLowerCase();
+}
 
 export async function GET(req: NextRequest) {
   const slug = req.nextUrl.searchParams.get("slug");
@@ -25,7 +34,6 @@ export async function GET(req: NextRequest) {
     db.listPlaybackEvents(400),
     readTrackAudioProfiles(),
   ]);
-  // Exclude <60s & unapproved (pending/rejected/needs_review) tracks strictly on server
   const allSongs = allSongsRaw.filter(
     (s) =>
       (Number(s.duration_sec) || 0) >= 60 &&
@@ -42,7 +50,6 @@ export async function GET(req: NextRequest) {
   }
 
   if (slug) {
-    // 1. Virtual Artist Top Bangers playlist (e.g. artist-shreya-ghoshal, artist-coldplay)
     if (slug.startsWith("artist-")) {
       const artistId = slug.slice("artist-".length);
       const cand = ARTIST_ROSTER.find((c) => c.id === artistId);
@@ -67,7 +74,6 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    // 2. Virtual location-aware Trending Near You playlist
     if (slug === "trending-near-you") {
       const region = resolveUserRegion(req.headers, req.nextUrl.searchParams.get("region"));
       const tracks = buildTrendingNearYouTracks(allSongs, region, playCounts, profiles, 22);
@@ -94,8 +100,6 @@ export async function GET(req: NextRequest) {
     const skipProfile = computeSkipProfile(allSongs, skippedIds);
     const baseCues = resolveSmartPlaylistSongs(allSongs, pl, playCounts);
 
-    // Every time user opens/logs in: adapt playlist order by skip-analysis taste
-    // and push already-played songs to the back so fresh songs play first.
     const cues =
       recentSet.size > 0 || skipProfile.hasSkips
         ? baseCues
@@ -105,7 +109,7 @@ export async function GET(req: NextRequest) {
               return {
                 cue:
                   skipProfile.topSkippedLabel && !playedPen && skipPen === 0
-                    ? { ...c, dj_note: c.dj_note || `Matched to your taste` }
+                    ? { ...c, dj_note: c.dj_note || "Matched to your taste" }
                     : c,
                 sortScore: playedPen + skipPen - Math.random() * 6,
               };
@@ -132,20 +136,20 @@ export async function GET(req: NextRequest) {
 }
 
 const createPlaylistSchema = z.object({
-  id: z.string().optional(),
+  id: z.string().max(80).optional(),
   slug: z.string().min(2).max(64).optional(),
   title: z.string().min(2).max(80),
   subtitle: z.string().max(140).default("Custom Intelligent Playlist"),
   description: z.string().max(300).default(""),
   mode: z.enum(["curated", "smart", "ai"]).default("smart"),
-  accent: z.string().default("#00f0ff"),
+  accent: z.string().max(24).default("#00f0ff"),
   rules: z.object({
-    languages: z.array(z.string()).optional(),
-    subtypes: z.array(z.string()).optional(),
-    tags: z.array(z.string()).optional(),
+    languages: z.array(z.string().max(40)).max(20).optional(),
+    subtypes: z.array(z.string().max(40)).max(40).optional(),
+    tags: z.array(z.string().max(40)).max(40).optional(),
     energy_min: z.number().int().min(1).max(10).optional(),
     energy_max: z.number().int().min(1).max(10).optional(),
-    era: z.string().nullable().optional(),
+    era: z.string().max(24).nullable().optional(),
     time: z.enum(["bangers", "warmup", "peak", "winddown"]).optional(),
     crowd: z.enum(["small", "medium", "large"]).optional(),
     sort_strategy: z
@@ -153,20 +157,59 @@ const createPlaylistSchema = z.object({
       .optional(),
     max_tracks: z.number().int().min(5).max(100).optional(),
   }),
-  pinned_song_ids: z.array(z.string()).default([]),
-  is_featured: z.boolean().default(true),
+  pinned_song_ids: z.array(z.string().max(120)).max(120).default([]),
+  is_featured: z.boolean().default(false),
 });
 
+/**
+ * SECURITY FIX:
+ * - Requires authenticated session for ALL playlist creation/editing.
+ * - Global curated / featured playlists require verified Admin role (DB-checked).
+ * - Non-admin users can create/edit ONLY their own non-featured user playlists.
+ */
 export async function POST(req: NextRequest) {
   try {
-    const raw = await req.json();
-    const parsed = createPlaylistSchema.safeParse(raw);
+    const ip = getClientIp(req);
+    const rl = checkRateLimit({ key: `playlists-post:${ip}`, limit: 20, windowMs: 60_000 });
+    if (!rl.ok) return rateLimitResponse(rl.retryAfterSec);
+
+    const identity = await getActiveSessionIdentity();
+    if (!identity) {
+      return NextResponse.json({ error: "Sign in required to create or edit playlists" }, { status: 401 });
+    }
+
+    const bodyRes = await readJsonWithLimit(req, 32 * 1024);
+    if (!bodyRes.ok) return bodyRes.response;
+    const parsed = createPlaylistSchema.safeParse(bodyRes.data);
     if (!parsed.success) {
       return NextResponse.json({ error: "Invalid playlist payload" }, { status: 400 });
     }
-    const identity = await getActiveSessionIdentity();
+
     const db = await getDb();
+    const profile = await db.getProfileById(identity.uid);
+    const isVerifiedAdmin = Boolean(profile && profile.is_active !== false && profile.role === "admin");
+
     const d = parsed.data;
+    const wantsGlobalCurated = d.mode === "curated" || d.is_featured === true;
+    if (wantsGlobalCurated && !isVerifiedAdmin) {
+      return NextResponse.json(
+        { error: "Admin role required to publish global featured or curated playlists" },
+        { status: 403 },
+      );
+    }
+
+    // Ownership check if modifying an existing playlist
+    if (d.id || d.slug) {
+      const existingList = await db.listSmartPlaylists(true);
+      const existing = existingList.find((p) => (d.id && p.id === d.id) || (d.slug && p.slug === d.slug));
+      if (existing && !isVerifiedAdmin && !isOwnedByIdentity(existing.created_by, identity)) {
+        return NextResponse.json(
+          { error: "Forbidden: You can only modify playlists you created" },
+          { status: 403 },
+        );
+      }
+    }
+
     const slug =
       d.slug ||
       `${d.title
@@ -180,12 +223,12 @@ export async function POST(req: NextRequest) {
       title: d.title,
       subtitle: d.subtitle,
       description: d.description,
-      mode: d.mode,
+      mode: isVerifiedAdmin ? d.mode : "smart",
       accent: d.accent,
       rules: d.rules,
       pinned_song_ids: d.pinned_song_ids,
-      is_featured: d.is_featured,
-      created_by: identity?.email ?? "host",
+      is_featured: isVerifiedAdmin ? d.is_featured : false,
+      created_by: identity.uid,
     });
 
     const allSongs = await db.listSongs();
@@ -204,7 +247,29 @@ export async function DELETE(req: NextRequest) {
   if (!id) {
     return NextResponse.json({ error: "Missing playlist id" }, { status: 400 });
   }
+
+  const identity = await getActiveSessionIdentity();
+  if (!identity) {
+    return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+  }
+
   const db = await getDb();
+  const profile = await db.getProfileById(identity.uid);
+  const isVerifiedAdmin = Boolean(profile && profile.is_active !== false && profile.role === "admin");
+
+  const existingList = await db.listSmartPlaylists(true);
+  const existing = existingList.find((p) => p.id === id);
+  if (!existing) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+
+  if (!isVerifiedAdmin && (existing.mode === "curated" || existing.is_featured || !isOwnedByIdentity(existing.created_by, identity))) {
+    return NextResponse.json(
+      { error: "Forbidden: Only admins or the playlist owner can delete this playlist" },
+      { status: 403 },
+    );
+  }
+
   const ok = await db.deleteSmartPlaylist(id);
   return ok ? NextResponse.json({ ok: true }) : NextResponse.json({ error: "Not found" }, { status: 404 });
 }

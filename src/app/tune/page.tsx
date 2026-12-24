@@ -92,7 +92,7 @@ export default function TuneHooksPage() {
 
   useEffect(() => {
     if (!current || playerRef.current) return;
-    let alive = true;
+    const alive = true;
     loadYouTubeIframeApi()
       .then((YT) => {
         if (!alive || !playerHostRef.current || playerRef.current) return;
