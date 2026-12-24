@@ -72,8 +72,9 @@ export function matchesStrictMood(track: EligibleTrack, reqMood: string): boolea
   const hard = isHardOrPartyTrack(track);
   const curatorTagged = (s.tags ?? []).some((t) => t.toLowerCase() === "curator-tagged");
 
-  // Explicit admin/curator multi-tag assignment guarantees the song appears in every selected mood.
-  if (curatorTagged && moods.includes(reqMood)) return true;
+  // Explicit admin/curator tag assignment is authoritative — guarantees songs appear
+  // in every selected mood and disappear immediately when removed from a mood tag.
+  if (curatorTagged) return moods.includes(reqMood);
 
   switch (reqMood) {
     case "pop":

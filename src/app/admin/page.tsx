@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { BrandMark } from "@/components/chrome/BrandMark";
 import { LiquidChromeCanvas } from "@/components/chrome/LiquidChromeCanvas";
 import { AdminDiscoverPanel } from "@/components/admin/AdminDiscoverPanel";
 import { AdminDuplicatesPanel } from "@/components/admin/AdminDuplicatesPanel";
 import type { AdminStatsSummary, TuneConsensusItem } from "@/lib/db/repository";
 import { fmtTime, LANGUAGES } from "@/lib/domain/catalog-meta";
+import { MOOD_SELECTOR_OPTIONS } from "@/lib/music/audio-profile";
 import type {
   ActiveSessionRecord,
   AdminAuditRecord,
@@ -304,6 +305,9 @@ export default function AdminDashboardPage() {
   const [allSongs, setAllSongs] = useState<SongCue[]>([]);
   const [songQuery, setSongQuery] = useState("");
   const [songLangFilter, setSongLangFilter] = useState("");
+  const [songTagFilter, setSongTagFilter] = useState("");
+  const [songStatusFilter, setSongStatusFilter] = useState<"all" | "active" | "hidden" | "unsure">("all");
+  const [songVisibleLimit, setSongVisibleLimit] = useState(100);
   const [songUnsureOnly, setSongUnsureOnly] = useState(false);
 
   const [consensus, setConsensus] = useState<TuneConsensusItem[]>([]);
@@ -1379,6 +1383,153 @@ export default function AdminDashboardPage() {
     } else {
       notify("Could not update song badge");
     }
+  };
+
+  const mutateSongTag = async (song: SongCue, action: "add" | "remove", rawTag: string) => {
+    const tag = rawTag.trim().toLowerCase();
+    if (!tag) return;
+    const prevTags = song.tags ?? [];
+    const nextLocal =
+      action === "remove"
+        ? prevTags.filter((t) => t.trim().toLowerCase() !== tag)
+        : prevTags.some((t) => t.trim().toLowerCase() === tag)
+          ? prevTags
+          : [...prevTags, tag];
+    if (action === "add" && tag.startsWith("mood:") && !nextLocal.includes("curator-tagged")) {
+      nextLocal.push("curator-tagged");
+    }
+    if (action === "remove" && tag.startsWith("mood:") && !nextLocal.includes("curator-tagged")) {
+      nextLocal.push("curator-tagged");
+    }
+
+    // Optimistic instant update in both lists
+    const applyLocal = (list: SongCue[]) =>
+      list.map((item) => (item.song_id === song.song_id ? { ...item, tags: nextLocal } : item));
+    setAllSongs(applyLocal);
+    setSongs(applyLocal);
+
+    const res = await fetch("/api/admin/songs", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(
+        action === "remove"
+          ? { song_id: song.song_id, remove_tag: tag }
+          : { song_id: song.song_id, add_tag: tag },
+      ),
+    });
+    if (res.ok) {
+      const json = (await res.json()) as { song?: SongCue };
+      if (json.song) {
+        const updated = json.song;
+        const syncExact = (list: SongCue[]) =>
+          list.map((item) => (item.song_id === updated.song_id ? updated : item));
+        setAllSongs(syncExact);
+        setSongs(syncExact);
+      }
+      const nice = tag.startsWith("mood:") ? tag.slice(5) : tag;
+      notify(
+        action === "remove"
+          ? `Removed "${song.title}" from #${nice}`
+          : `Added #${nice} to "${song.title}"`,
+      );
+    } else {
+      // Revert on failure
+      const revert = (list: SongCue[]) =>
+        list.map((item) => (item.song_id === song.song_id ? { ...item, tags: prevTags } : item));
+      setAllSongs(revert);
+      setSongs(revert);
+      notify("Could not update tag on song");
+    }
+  };
+
+  const INTERNAL_HIDDEN_TAGS = useMemo(
+    () => new Set(["official-verified", "admin-approved", "curator-tagged"]),
+    [],
+  );
+
+  const adminMoodTagOptions = useMemo(
+    () => [
+      ...MOOD_SELECTOR_OPTIONS.filter((m) => m.id !== "all").map((m) => ({
+        tag: `mood:${m.id}`,
+        label: m.label,
+        emoji: m.emoji,
+      })),
+      { tag: "mood:sufi", label: "Sufi", emoji: "🪔" },
+    ],
+    [],
+  );
+
+  const songBaseList = useMemo(() => (allSongs.length ? allSongs : songs), [allSongs, songs]);
+
+  const songLangCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const s of songBaseList) {
+      const l = (s.language || "unknown").toLowerCase();
+      counts.set(l, (counts.get(l) ?? 0) + 1);
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  }, [songBaseList]);
+
+  const songsInSelectedLang = useMemo(() => {
+    const q = songQuery.trim().toLowerCase();
+    return songBaseList.filter((s) => {
+      if (songLangFilter && (s.language || "").toLowerCase() !== songLangFilter.toLowerCase()) return false;
+      if (songStatusFilter === "active" && s.is_active === false) return false;
+      if (songStatusFilter === "hidden" && s.is_active !== false) return false;
+      if (songStatusFilter === "unsure" && !s.unsure) return false;
+      if (songUnsureOnly && !s.unsure) return false;
+      if (q) {
+        const hay = `${s.title} ${s.artist} ${s.song_id} ${s.subtype} ${(s.tags ?? []).join(" ")}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [songBaseList, songLangFilter, songStatusFilter, songUnsureOnly, songQuery]);
+
+  const songTagTabs = useMemo(() => {
+    const counts = new Map<string, number>();
+    let untaggedCount = 0;
+    for (const s of songsInSelectedLang) {
+      const visibleTags = (s.tags ?? [])
+        .map((t) => t.trim().toLowerCase())
+        .filter((t) => t && !INTERNAL_HIDDEN_TAGS.has(t));
+      const moodTags = visibleTags.filter((t) => t.startsWith("mood:"));
+      if (moodTags.length === 0) untaggedCount++;
+      for (const t of new Set(visibleTags)) {
+        counts.set(t, (counts.get(t) ?? 0) + 1);
+      }
+    }
+    // Sort mood:* tags first (by count desc), then custom tags (by count desc)
+    const entries = [...counts.entries()].sort((a, b) => {
+      const aMood = a[0].startsWith("mood:") ? 0 : 1;
+      const bMood = b[0].startsWith("mood:") ? 0 : 1;
+      if (aMood !== bMood) return aMood - bMood;
+      if (b[1] !== a[1]) return b[1] - a[1];
+      return a[0].localeCompare(b[0]);
+    });
+    return { entries, untaggedCount };
+  }, [songsInSelectedLang, INTERNAL_HIDDEN_TAGS]);
+
+  const filteredSongsView = useMemo(() => {
+    if (!songTagFilter) return songsInSelectedLang;
+    if (songTagFilter === "__untagged__") {
+      return songsInSelectedLang.filter(
+        (s) => !(s.tags ?? []).some((t) => t.trim().toLowerCase().startsWith("mood:")),
+      );
+    }
+    const target = songTagFilter.toLowerCase();
+    return songsInSelectedLang.filter((s) =>
+      (s.tags ?? []).some((t) => t.trim().toLowerCase() === target),
+    );
+  }, [songsInSelectedLang, songTagFilter]);
+
+  const formatTagLabel = (rawTag: string) => {
+    if (rawTag.startsWith("mood:")) {
+      const id = rawTag.slice(5);
+      const found = adminMoodTagOptions.find((m) => m.tag === rawTag);
+      return found ? `${found.emoji} ${found.label}` : id;
+    }
+    return rawTag;
   };
 
   const quickAddSongToPlaylist = async (song: SongCue, playlistId: string) => {
@@ -2800,35 +2951,45 @@ export default function AdminDashboardPage() {
 
         {/* TAB 3: SONG CATALOG MANAGER */}
         {tab === "songs" && (
-          <div className="mt-7 space-y-5">
+          <div className="mt-7 space-y-4">
+            {/* Search + Status + Add Song */}
             <div className="chrome-panel flex flex-wrap items-center gap-3 rounded-3xl p-4">
               <input
                 value={songQuery}
-                onChange={(e) => setSongQuery(e.target.value)}
-                placeholder="Filter by title or artist…"
+                onChange={(e) => {
+                  setSongQuery(e.target.value);
+                  setSongVisibleLimit(100);
+                }}
+                placeholder="Search title, artist, tag, or ID…"
                 className="min-w-[220px] flex-1 rounded-full border border-[#f5f0e8]/15 bg-black/50 px-5 py-2.5 text-sm text-white focus:border-[#c4b5fd] focus:outline-none"
               />
-              <select
-                value={songLangFilter}
-                onChange={(e) => setSongLangFilter(e.target.value)}
-                className="rounded-full border border-[#f5f0e8]/15 bg-black/60 px-4 py-2.5 text-sm text-white"
-              >
-                <option value="">All Categories</option>
-                {categoryOptions.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.label}
-                  </option>
+              <div className="flex flex-wrap gap-1 rounded-full border border-white/10 bg-black/40 p-1">
+                {(
+                  [
+                    { id: "all", label: "All" },
+                    { id: "active", label: "Active" },
+                    { id: "hidden", label: "Hidden" },
+                    { id: "unsure", label: "Unsure" },
+                  ] as const
+                ).map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => {
+                      setSongStatusFilter(st.id);
+                      setSongUnsureOnly(st.id === "unsure");
+                      setSongVisibleLimit(100);
+                    }}
+                    className={`rounded-full px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider transition ${
+                      songStatusFilter === st.id
+                        ? "chrome-cta-primary"
+                        : "text-[#a19e99] hover:text-white"
+                    }`}
+                  >
+                    {st.label}
+                  </button>
                 ))}
-              </select>
-              <label className="flex items-center gap-2 text-xs text-[#d6d0c7]">
-                <input
-                  type="checkbox"
-                  checked={songUnsureOnly}
-                  onChange={(e) => setSongUnsureOnly(e.target.checked)}
-                  className="h-4 w-4 accent-[#c4b5fd]"
-                />
-                Unsure Hooks
-              </label>
+              </div>
               <button
                 onClick={() =>
                   setEditingSong({
@@ -2839,20 +3000,149 @@ export default function AdminDashboardPage() {
                     entry_sec: 30,
                     exit_sec: 95,
                     play_full: false,
-                    language: categoryOptions[0]?.id ?? "hindi",
-                    subtype: categoryOptions[0]?.subtypes[0]?.id ?? "dance",
+                    language: songLangFilter || categoryOptions[0]?.id || "hindi",
+                    subtype: songTagFilter.startsWith("mood:")
+                      ? songTagFilter.slice(5)
+                      : categoryOptions[0]?.subtypes[0]?.id ?? "dance",
                     energy: 8,
                     era: "post2020",
                     style: "film",
                     unsure: false,
                     fame: 4,
                     is_active: true,
+                    tags: songTagFilter.startsWith("mood:") ? [songTagFilter] : [],
                   })
                 }
                 className="chrome-cta-primary rounded-full px-5 py-2.5 font-display text-xs font-bold uppercase tracking-wider"
               >
                 ＋ Add Song
               </button>
+            </div>
+
+            {/* Specific Language Tabs */}
+            <div className="chrome-panel rounded-3xl p-4 space-y-3">
+              <div>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#a19e99]">
+                    Languages
+                  </span>
+                  <span className="font-mono text-[10px] text-[#7c7873]">
+                    {filteredSongsView.length} song{filteredSongsView.length === 1 ? "" : "s"} shown
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSongLangFilter("");
+                      setSongVisibleLimit(100);
+                    }}
+                    className={`rounded-full border px-3 py-1 font-mono text-[11px] transition ${
+                      songLangFilter === ""
+                        ? "chrome-cta-primary border-transparent"
+                        : "border-white/15 bg-black/35 text-[#d6d0c7] hover:border-[#c4b5fd]/55 hover:text-white"
+                    }`}
+                  >
+                    All ({songBaseList.length})
+                  </button>
+                  {songLangCounts.map(([lang, count]) => {
+                    const active = songLangFilter.toLowerCase() === lang;
+                    const label =
+                      categoryOptions.find((c) => c.id.toLowerCase() === lang)?.label ??
+                      lang.charAt(0).toUpperCase() + lang.slice(1);
+                    return (
+                      <button
+                        key={lang}
+                        type="button"
+                        onClick={() => {
+                          setSongLangFilter(active ? "" : lang);
+                          setSongVisibleLimit(100);
+                        }}
+                        className={`rounded-full border px-3 py-1 font-mono text-[11px] transition ${
+                          active
+                            ? "border-[#c4b5fd] bg-[#c4b5fd] font-bold text-[#0a0a0c]"
+                            : "border-white/15 bg-black/35 text-[#d6d0c7] hover:border-[#c4b5fd]/55 hover:text-white"
+                        }`}
+                      >
+                        {label} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Tags / Moods Tabs scoped to the selected language */}
+              <div className="border-t border-white/[0.08] pt-3">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#a19e99]">
+                    Tags{songLangFilter ? ` in ${songLangFilter.toUpperCase()}` : ""} — click a tag to filter, click × on any song to remove it
+                  </span>
+                  {songTagFilter && (
+                    <button
+                      type="button"
+                      onClick={() => setSongTagFilter("")}
+                      className="font-mono text-[10px] text-[#c4b5fd] hover:underline"
+                    >
+                      Clear tag filter ✕
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSongTagFilter("");
+                      setSongVisibleLimit(100);
+                    }}
+                    className={`rounded-full border px-3 py-1 font-mono text-[11px] transition ${
+                      songTagFilter === ""
+                        ? "border-[#f5f0e8]/70 bg-[#f5f0e8]/15 font-semibold text-white"
+                        : "border-white/12 bg-black/35 text-[#a19e99] hover:border-white/35 hover:text-white"
+                    }`}
+                  >
+                    All Tags ({songsInSelectedLang.length})
+                  </button>
+                  {songTagTabs.untaggedCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSongTagFilter(songTagFilter === "__untagged__" ? "" : "__untagged__");
+                        setSongVisibleLimit(100);
+                      }}
+                      className={`rounded-full border px-3 py-1 font-mono text-[11px] transition ${
+                        songTagFilter === "__untagged__"
+                          ? "border-amber-400 bg-amber-500/25 font-bold text-amber-100"
+                          : "border-amber-400/35 bg-amber-500/10 text-amber-200 hover:border-amber-300"
+                      }`}
+                    >
+                      Untagged ({songTagTabs.untaggedCount})
+                    </button>
+                  )}
+                  {songTagTabs.entries.map(([tag, count]) => {
+                    const active = songTagFilter === tag;
+                    const isMood = tag.startsWith("mood:");
+                    return (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() => {
+                          setSongTagFilter(active ? "" : tag);
+                          setSongVisibleLimit(100);
+                        }}
+                        className={`rounded-full border px-3 py-1 font-mono text-[11px] transition ${
+                          active
+                            ? "border-[#c4b5fd] bg-[#c4b5fd] font-bold text-[#0a0a0c]"
+                            : isMood
+                              ? "border-[#c4b5fd]/30 bg-[#c4b5fd]/[0.07] text-[#ede9fe] hover:border-[#c4b5fd]/70"
+                              : "border-white/15 bg-black/35 text-[#a19e99] hover:border-white/40 hover:text-white"
+                        }`}
+                      >
+                        {formatTagLabel(tag)} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
 
             {/* Audio-Only Audition Bar (Zero Video Displayed!) */}
@@ -2897,122 +3187,226 @@ export default function AdminDashboardPage() {
                 <thead className="border-b border-white/12 font-mono text-[10px] uppercase tracking-wider text-[#a19e99]">
                   <tr>
                     <th className="p-4">Track / Artist</th>
-                    <th className="p-4">Category</th>
+                    <th className="p-4">Language</th>
+                    <th className="p-4">Tags (click × to remove)</th>
                     <th className="p-4">Hook IN → OUT</th>
-                    <th className="p-4">Energy</th>
                     <th className="p-4">Status</th>
                     <th className="p-4">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.07]">
-                  {songs.slice(0, 150).map((s) => {
-                    const isNewSong = Boolean(s.tags?.includes("new"));
-                    return (
-                    <tr key={s.song_id} className="hover:bg-[#f5f0e8]/[0.03]">
-                      <td className="p-4">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-display text-sm font-bold text-[#f5f0e8]">{s.title}</span>
-                          {isNewSong && (
-                            <span className="new-sticker !px-2 !py-0.5 !text-[8px] uppercase">
-                              NEW
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-xs text-[#a19e99]">{s.artist}</div>
-                      </td>
-                      <td className="p-4 font-mono text-xs uppercase text-[#d6d0c7]">
-                        {s.language}:{s.subtype}
-                      </td>
-                      <td className="p-4 font-mono text-xs text-[#c4b5fd]">
-                        {s.play_full
-                          ? "FULL"
-                          : `${fmtTime(s.entry_sec)} → ${s.exit_sec ? fmtTime(s.exit_sec) : "END"}`}
-                      </td>
-                      <td className="p-4 font-mono text-xs">E{s.energy}/10</td>
-                      <td className="p-4">
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 font-mono text-[9px] uppercase ${
-                            s.is_active === false
-                              ? "bg-white/10 text-[#a19e99]"
-                              : s.unsure
-                                ? "bg-amber-400/15 text-amber-300"
-                                : "bg-emerald-400/15 text-emerald-300"
-                          }`}
-                        >
-                          {s.is_active === false ? "Hidden" : s.unsure ? "Unsure" : "Active"}
-                        </span>
-                      </td>
-                      <td className="p-4">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {s.youtube_ids[0] && (
-                            <button
-                              onClick={() =>
-                                setAuditionTrack({
-                                  ytId: s.youtube_ids[0],
-                                  title: s.title,
-                                  artist: s.artist,
-                                })
-                              }
-                              className="rounded-full border border-[#c4b5fd]/40 px-2.5 py-1 text-[11px] text-[#ede9fe] hover:bg-[#c4b5fd]/20"
-                            >
-                              ▶ Audio
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => void toggleSongNew(s)}
-                            className={`rounded-full border px-2.5 py-1 text-[11px] transition ${
-                              isNewSong
-                                ? "border-[#c4b5fd]/60 bg-[#c4b5fd]/20 text-[#ede9fe]"
-                                : "border-white/20 text-[#d6d0c7] hover:border-[#c4b5fd]"
-                            }`}
-                          >
-                            {isNewSong ? "★ New" : "New"}
-                          </button>
-                          {playlists.length > 0 && (
-                            <select
-                              aria-label={`Add ${s.title} to playlist`}
-                              defaultValue=""
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                e.target.value = "";
-                                if (val) void quickAddSongToPlaylist(s, val);
-                              }}
-                              className="rounded-full border border-[#c4b5fd]/35 bg-black/60 px-2.5 py-1 text-[11px] text-[#ede9fe] focus:border-[#c4b5fd] focus:outline-none"
-                            >
-                              <option value="">＋ Playlist</option>
-                              {playlists.map((pl) => (
-                                <option key={pl.id} value={pl.id}>
-                                  {pl.pinned_song_ids?.includes(s.song_id) ? `✓ ${pl.title}` : pl.title}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                          <button
-                            onClick={() => setEditingSong(s)}
-                            className="rounded-full border border-white/20 px-2.5 py-1 text-[11px] text-white"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            onClick={() => void toggleSongActive(s)}
-                            className="rounded-full border border-white/20 px-2.5 py-1 text-[11px] text-[#d6d0c7]"
-                          >
-                            {s.is_active === false ? "Enable" : "Hide"}
-                          </button>
-                          <button
-                            onClick={() => void deleteSong(s.song_id, s.title)}
-                            className="rounded-full border border-rose-500/40 px-2.5 py-1 text-[11px] text-rose-300 hover:bg-rose-500/20"
-                          >
-                            Remove
-                          </button>
-                        </div>
+                  {filteredSongsView.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="p-8 text-center font-mono text-xs text-[#a19e99]">
+                        No songs match this language &amp; tag filter.
                       </td>
                     </tr>
-                    );
-                  })}
+                  ) : (
+                    filteredSongsView.slice(0, songVisibleLimit).map((s) => {
+                      const isNewSong = Boolean(s.tags?.includes("new"));
+                      const visibleTags = (s.tags ?? [])
+                        .map((t) => t.trim().toLowerCase())
+                        .filter((t) => t && !INTERNAL_HIDDEN_TAGS.has(t));
+                      const activeTagFilterNorm =
+                        songTagFilter && songTagFilter !== "__untagged__"
+                          ? songTagFilter.toLowerCase()
+                          : null;
+                      return (
+                        <tr key={s.song_id} className="hover:bg-[#f5f0e8]/[0.03]">
+                          <td className="p-4 max-w-[260px]">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="truncate font-display text-sm font-bold text-[#f5f0e8]">
+                                {s.title}
+                              </span>
+                              {isNewSong && (
+                                <span className="new-sticker !px-2 !py-0.5 !text-[8px] uppercase">
+                                  NEW
+                                </span>
+                              )}
+                            </div>
+                            <div className="truncate text-xs text-[#a19e99]">{s.artist}</div>
+                          </td>
+                          <td className="p-4 font-mono text-xs uppercase text-[#d6d0c7]">
+                            <div>{s.language}</div>
+                            <div className="text-[10px] text-[#7c7873]">{s.subtype} · E{s.energy}</div>
+                          </td>
+                          <td className="p-4 min-w-[220px]">
+                            <div className="flex flex-wrap items-center gap-1">
+                              {visibleTags.length === 0 && (
+                                <span className="font-mono text-[10px] italic text-amber-300/80">
+                                  untagged
+                                </span>
+                              )}
+                              {visibleTags.map((tag) => {
+                                const isFocused = activeTagFilterNorm === tag;
+                                const isMood = tag.startsWith("mood:");
+                                return (
+                                  <span
+                                    key={tag}
+                                    className={`inline-flex items-center gap-1 rounded-full border pl-2 pr-1 py-0.5 font-mono text-[10px] ${
+                                      isFocused
+                                        ? "border-[#c4b5fd] bg-[#c4b5fd]/25 text-white"
+                                        : isMood
+                                          ? "border-[#c4b5fd]/30 bg-[#c4b5fd]/10 text-[#ede9fe]"
+                                          : "border-white/15 bg-white/[0.05] text-[#d6d0c7]"
+                                    }`}
+                                  >
+                                    <span>{formatTagLabel(tag)}</span>
+                                    <button
+                                      type="button"
+                                      title={`Remove ${formatTagLabel(tag)} from ${s.title}`}
+                                      aria-label={`Remove ${formatTagLabel(tag)} tag from ${s.title}`}
+                                      onClick={() => void mutateSongTag(s, "remove", tag)}
+                                      className="flex h-3.5 w-3.5 items-center justify-center rounded-full text-[10px] text-[#a19e99] transition hover:bg-rose-500/40 hover:text-white"
+                                    >
+                                      ×
+                                    </button>
+                                  </span>
+                                );
+                              })}
+                              <select
+                                aria-label={`Add tag to ${s.title}`}
+                                defaultValue=""
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  e.target.value = "";
+                                  if (val) void mutateSongTag(s, "add", val);
+                                }}
+                                className="rounded-full border border-dashed border-[#c4b5fd]/40 bg-black/50 px-2 py-0.5 font-mono text-[10px] text-[#c4b5fd] focus:border-[#c4b5fd] focus:outline-none"
+                              >
+                                <option value="">＋ Tag</option>
+                                {adminMoodTagOptions
+                                  .filter((m) => !visibleTags.includes(m.tag))
+                                  .map((m) => (
+                                    <option key={m.tag} value={m.tag}>
+                                      {m.emoji} {m.label}
+                                    </option>
+                                  ))}
+                                {!visibleTags.includes("new") && <option value="new">★ new</option>}
+                              </select>
+                            </div>
+                          </td>
+                          <td className="p-4 whitespace-nowrap font-mono text-xs text-[#c4b5fd]">
+                            {s.play_full
+                              ? "FULL"
+                              : `${fmtTime(s.entry_sec)} → ${s.exit_sec ? fmtTime(s.exit_sec) : "END"}`}
+                          </td>
+                          <td className="p-4">
+                            <span
+                              className={`rounded-full px-2.5 py-0.5 font-mono text-[9px] uppercase ${
+                                s.is_active === false
+                                  ? "bg-white/10 text-[#a19e99]"
+                                  : s.unsure
+                                    ? "bg-amber-400/15 text-amber-300"
+                                    : "bg-emerald-400/15 text-emerald-300"
+                              }`}
+                            >
+                              {s.is_active === false ? "Hidden" : s.unsure ? "Unsure" : "Active"}
+                            </span>
+                          </td>
+                          <td className="p-4">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {activeTagFilterNorm && (
+                                <button
+                                  type="button"
+                                  onClick={() => void mutateSongTag(s, "remove", activeTagFilterNorm)}
+                                  className="rounded-full border border-rose-400/50 bg-rose-500/15 px-2.5 py-1 font-mono text-[10px] font-semibold text-rose-200 transition hover:bg-rose-500/30"
+                                >
+                                  Remove from {formatTagLabel(activeTagFilterNorm)}
+                                </button>
+                              )}
+                              {s.youtube_ids[0] && (
+                                <button
+                                  onClick={() =>
+                                    setAuditionTrack({
+                                      ytId: s.youtube_ids[0],
+                                      title: s.title,
+                                      artist: s.artist,
+                                    })
+                                  }
+                                  className="rounded-full border border-[#c4b5fd]/40 px-2.5 py-1 text-[11px] text-[#ede9fe] hover:bg-[#c4b5fd]/20"
+                                >
+                                  ▶ Audio
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => void toggleSongNew(s)}
+                                className={`rounded-full border px-2.5 py-1 text-[11px] transition ${
+                                  isNewSong
+                                    ? "border-[#c4b5fd]/60 bg-[#c4b5fd]/20 text-[#ede9fe]"
+                                    : "border-white/20 text-[#d6d0c7] hover:border-[#c4b5fd]"
+                                }`}
+                              >
+                                {isNewSong ? "★ New" : "New"}
+                              </button>
+                              {playlists.length > 0 && (
+                                <select
+                                  aria-label={`Add ${s.title} to playlist`}
+                                  defaultValue=""
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    e.target.value = "";
+                                    if (val) void quickAddSongToPlaylist(s, val);
+                                  }}
+                                  className="rounded-full border border-[#c4b5fd]/35 bg-black/60 px-2.5 py-1 text-[11px] text-[#ede9fe] focus:border-[#c4b5fd] focus:outline-none"
+                                >
+                                  <option value="">＋ Playlist</option>
+                                  {playlists.map((pl) => (
+                                    <option key={pl.id} value={pl.id}>
+                                      {pl.pinned_song_ids?.includes(s.song_id) ? `✓ ${pl.title}` : pl.title}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+                              <button
+                                onClick={() => setEditingSong(s)}
+                                className="rounded-full border border-white/20 px-2.5 py-1 text-[11px] text-white"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                onClick={() => void toggleSongActive(s)}
+                                className="rounded-full border border-white/20 px-2.5 py-1 text-[11px] text-[#d6d0c7]"
+                              >
+                                {s.is_active === false ? "Enable" : "Hide"}
+                              </button>
+                              <button
+                                onClick={() => void deleteSong(s.song_id, s.title)}
+                                className="rounded-full border border-rose-500/40 px-2.5 py-1 text-[11px] text-rose-300 hover:bg-rose-500/20"
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
+
+              {filteredSongsView.length > songVisibleLimit && (
+                <div className="flex items-center justify-center gap-3 border-t border-white/10 p-4">
+                  <span className="font-mono text-[11px] text-[#a19e99]">
+                    Showing {songVisibleLimit} of {filteredSongsView.length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSongVisibleLimit((n) => n + 100)}
+                    className="rounded-full border border-[#c4b5fd]/40 bg-[#c4b5fd]/10 px-4 py-1.5 font-mono text-[11px] text-[#ede9fe] hover:border-[#c4b5fd]"
+                  >
+                    Show +100
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSongVisibleLimit(filteredSongsView.length)}
+                    className="rounded-full border border-white/20 px-4 py-1.5 font-mono text-[11px] text-[#d6d0c7] hover:text-white"
+                  >
+                    Show All
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}

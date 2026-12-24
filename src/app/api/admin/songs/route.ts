@@ -4,6 +4,8 @@ import { requireAdmin } from "@/lib/auth/admin-guard";
 import { getDb } from "@/lib/db/repository";
 import { deterministicHeat } from "@/lib/domain/catalog-meta";
 import { verifyYouTubeVideo } from "@/lib/music/search-provider";
+import { readTrackAudioProfiles } from "@/lib/music/trending-sync";
+import { createSupabaseAdminClient, isSupabaseAdminDbConfigured } from "@/lib/supabase/server";
 
 export async function GET(req: NextRequest) {
   const auth = await requireAdmin();
@@ -93,6 +95,8 @@ export async function PATCH(req: NextRequest) {
 
   const body = (await req.json()) as Partial<z.infer<typeof songUpsertSchema>> & {
     song_id?: string;
+    add_tag?: string;
+    remove_tag?: string;
   };
   if (!body.song_id) {
     return NextResponse.json({ error: "Missing song_id" }, { status: 400 });
@@ -103,18 +107,84 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "Song not found" }, { status: 404 });
   }
 
+  let nextTags = Array.isArray(body.tags) ? [...body.tags] : [...(existing.tags ?? [])];
+  let moodMutated = false;
+
+  if (typeof body.remove_tag === "string" && body.remove_tag.trim()) {
+    const target = body.remove_tag.trim().toLowerCase();
+    nextTags = nextTags.filter((t) => t.trim().toLowerCase() !== target);
+    if (target.startsWith("mood:")) moodMutated = true;
+  }
+
+  if (typeof body.add_tag === "string" && body.add_tag.trim()) {
+    const target = body.add_tag.trim().toLowerCase();
+    if (!nextTags.some((t) => t.trim().toLowerCase() === target)) {
+      nextTags.push(target);
+    }
+    if (target.startsWith("mood:")) moodMutated = true;
+  }
+
+  if (Array.isArray(body.tags)) {
+    const prevMoods = (existing.tags ?? []).filter((t) => t.startsWith("mood:")).sort().join("|");
+    const newMoods = nextTags.filter((t) => t.startsWith("mood:")).sort().join("|");
+    if (prevMoods !== newMoods) moodMutated = true;
+  }
+
+  if (moodMutated && !nextTags.some((t) => t.toLowerCase() === "curator-tagged")) {
+    nextTags.push("curator-tagged");
+  }
+
+  const { add_tag: _addTag, remove_tag: _remTag, ...songFields } = body;
+  void _addTag;
+  void _remTag;
+
   const saved = await db.upsertSong({
     ...existing,
-    ...body,
+    ...songFields,
+    tags: [...new Set(nextTags)],
     song_id: existing.song_id,
   });
 
+  if (moodMutated && isSupabaseAdminDbConfigured()) {
+    const sb = createSupabaseAdminClient();
+    if (sb) {
+      const rawProfiles = await readTrackAudioProfiles();
+      const profiles = rawProfiles as unknown as Record<string, Record<string, unknown>>;
+      const moods = saved.tags
+        .filter((t) => t.startsWith("mood:"))
+        .map((t) => t.slice(5).trim().toLowerCase())
+        .filter(Boolean);
+      profiles[saved.song_id] = {
+        ...(profiles[saved.song_id] ?? { song_id: saved.song_id }),
+        song_id: saved.song_id,
+        moods,
+        updated_at: new Date().toISOString(),
+      };
+      await sb.from("app_settings").upsert(
+        {
+          key: "track_audio_profiles",
+          value: profiles,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "key" },
+      );
+    }
+  }
+
   await db.logAdminAudit({
     admin_email: auth.admin.email,
-    action: "update_song",
+    action: body.remove_tag
+      ? "remove_song_tag"
+      : body.add_tag
+        ? "add_song_tag"
+        : "update_song",
     target_type: "song",
     target_id: saved.song_id,
-    details: body as Record<string, unknown>,
+    details: {
+      add_tag: body.add_tag ?? null,
+      remove_tag: body.remove_tag ?? null,
+      tags_count: saved.tags.length,
+    },
   });
 
   return NextResponse.json({ ok: true, song: saved });
