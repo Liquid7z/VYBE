@@ -21,8 +21,18 @@ import {
 import { isOfficialYouTubeChannel } from "@/lib/domain/track-filter";
 import { readTrackAudioProfiles } from "@/lib/music/trending-sync";
 import { createSupabaseAdminClient, isSupabaseConfigured } from "@/lib/supabase/server";
+import type { SongCue } from "@/lib/domain/types";
 
 export const dynamic = "force-dynamic";
+
+interface UnifiedDiscoverTrack extends StagedDiscoverTrack {
+  entry_sec: number;
+  exit_sec: number | null;
+  play_full: boolean;
+  record_origin: "staged" | "catalog";
+  is_active?: boolean;
+  official_verified?: boolean;
+}
 
 function tokenOverlap(a: string, b: string): number {
   const ta = new Set(normMeta(a).split(" ").filter((t) => t.length >= 2));
@@ -54,6 +64,112 @@ async function writeProfiles(profiles: Record<string, unknown>) {
   await sb.from("app_settings").upsert({ key: "track_audio_profiles", value: profiles });
 }
 
+function computeDefaultHook(durationSec: number): { entry: number; exit: number } {
+  const dur = Math.max(60, Math.round(durationSec || 210));
+  const entry = Math.round(Math.max(12, Math.min(dur * 0.34, dur * 0.22)));
+  const exit = Math.min(dur - 8, entry + 64);
+  return { entry, exit };
+}
+
+function resolveCatalogStatus(
+  song: SongCue,
+  profile?: Record<string, unknown>,
+): ApprovalStatus {
+  const raw = String(profile?.approval_status ?? "").toLowerCase();
+  if (raw === "rejected" || raw === "pending" || raw === "needs_review") {
+    return raw;
+  }
+  if (song.is_active === false) return "rejected";
+  if (profile?.official_verified === false) return "needs_review";
+  if (song.unsure) return "needs_review";
+  return "approved";
+}
+
+function mapCatalogSongToUnified(
+  song: SongCue,
+  profile?: Record<string, unknown>,
+): UnifiedDiscoverTrack {
+  const dur = Math.max(30, Number(song.duration_sec) || 210);
+  const fallback = computeDefaultHook(dur);
+  const hasEntry = typeof song.entry_sec === "number" && song.entry_sec > 0;
+  const hasExit = typeof song.exit_sec === "number" && song.exit_sec > (hasEntry ? song.entry_sec : fallback.entry) + 10;
+  const entrySec = hasEntry ? Math.round(song.entry_sec) : fallback.entry;
+  const exitSec = hasExit ? Math.round(song.exit_sec!) : Math.min(dur - 4, entrySec + 64);
+
+  const moodsFromTags = (song.tags ?? [])
+    .filter((t) => t.startsWith("mood:"))
+    .map((t) => t.slice(5).trim().toLowerCase())
+    .filter(Boolean);
+  const profileMoods = Array.isArray(profile?.moods)
+    ? (profile!.moods as string[]).map((m) => String(m).toLowerCase()).filter(Boolean)
+    : [];
+  const moods = [...new Set(moodsFromTags.length ? moodsFromTags : profileMoods.length ? profileMoods : [song.subtype || "pop"])];
+
+  const alt = detectAltVersion(song.title);
+  const ytId = song.youtube_ids?.[0] ?? null;
+  const status = resolveCatalogStatus(song, profile);
+  const channel = typeof profile?.official_channel === "string" ? profile.official_channel : null;
+  const relDate = typeof profile?.release_date === "string" ? profile.release_date : null;
+  const parsedYear = relDate ? Number(relDate.slice(0, 4)) : null;
+
+  return {
+    id: `cat:${song.song_id}`,
+    import_id: null,
+    song_id: song.song_id,
+    youtube_id: ytId,
+    source_url: ytId ? `https://www.youtube.com/watch?v=${ytId}` : "",
+    source_label: song.source || "catalogue",
+    release_url: null,
+    isrc: typeof profile?.isrc === "string" ? profile.isrc : null,
+    title: song.title,
+    artist: song.artist,
+    featured_artists: [],
+    album: typeof profile?.album === "string" ? profile.album : null,
+    release_year: parsedYear && Number.isFinite(parsedYear) ? parsedYear : null,
+    duration_sec: dur,
+    language: (song.language || "hindi").toLowerCase(),
+    genre: (song.subtype || song.style || "pop").toLowerCase(),
+    moods,
+    tags: song.tags ?? [],
+    energy: Math.max(1, Math.min(10, Number(song.energy) || 5)),
+    bpm: typeof profile?.bpm === "number" ? Math.round(profile.bpm) : null,
+    official_channel: channel,
+    artwork_url: song.artwork_url ?? null,
+    artwork_verified: Boolean(profile?.artwork_verified ?? Boolean(song.artwork_url)),
+    is_duplicate: false,
+    duplicate_of_song_id: null,
+    duplicate_reason: null,
+    validation_errors: dur < 60 ? ["Duration is below 60s"] : !ytId ? ["Missing YouTube ID"] : [],
+    approval_status: status,
+    metadata_source: typeof profile?.metadata_source === "string" ? profile.metadata_source : (song.source || "catalogue"),
+    is_alt_version: alt.isAlt,
+    version_note: alt.note,
+    created_at: typeof profile?.created_at === "string"
+      ? profile.created_at
+      : typeof profile?.verified_at === "string"
+        ? profile.verified_at
+        : new Date(0).toISOString(),
+    updated_at: typeof profile?.updated_at === "string"
+      ? profile.updated_at
+      : typeof profile?.verified_at === "string"
+        ? profile.verified_at
+        : new Date(0).toISOString(),
+    entry_sec: entrySec,
+    exit_sec: exitSec,
+    play_full: Boolean(song.play_full),
+    record_origin: "catalog",
+    is_active: song.is_active !== false,
+    official_verified: profile?.official_verified !== false,
+  };
+}
+
+const STATUS_SORT_ORDER: Record<ApprovalStatus, number> = {
+  pending: 0,
+  needs_review: 1,
+  approved: 2,
+  rejected: 3,
+};
+
 export async function GET(req: NextRequest) {
   const auth = await requireAdmin();
   if (!auth.ok) return auth.response;
@@ -62,9 +178,68 @@ export async function GET(req: NextRequest) {
   const langFilter = (req.nextUrl.searchParams.get("language") ?? "all").toLowerCase();
   const moodFilter = (req.nextUrl.searchParams.get("mood") ?? "all").toLowerCase();
   const sourceFilter = (req.nextUrl.searchParams.get("source") ?? "all").toLowerCase();
+  const originFilter = (req.nextUrl.searchParams.get("origin") ?? "all").toLowerCase();
   const q = (req.nextUrl.searchParams.get("q") ?? "").trim().toLowerCase();
 
-  const [allTracks, imports] = await Promise.all([readStagedTracks(), readDiscoverImports()]);
+  const db = await getDb();
+  const [stagedTracks, imports, allCatalogSongs, rawProfiles] = await Promise.all([
+    readStagedTracks(),
+    readDiscoverImports(),
+    db.listSongs({ includeInactive: true }),
+    readTrackAudioProfiles(),
+  ]);
+  const profiles = rawProfiles as unknown as Record<string, Record<string, unknown>>;
+  const songById = new Map(allCatalogSongs.map((s) => [s.song_id, s]));
+  const ytToSong = new Map<string, SongCue>();
+  for (const s of allCatalogSongs) {
+    for (const yt of s.youtube_ids ?? []) {
+      if (!ytToSong.has(yt)) ytToSong.set(yt, s);
+    }
+  }
+
+  // Merge staged tracks (with real hook timing when matched) + ALL remaining catalog songs
+  const representedSongIds = new Set<string>();
+  const representedYtIds = new Set<string>();
+
+  const unifiedStaged: UnifiedDiscoverTrack[] = stagedTracks.map((t) => {
+    const matchedSong = (t.song_id ? songById.get(t.song_id) : undefined) ?? (t.youtube_id ? ytToSong.get(t.youtube_id) : undefined);
+    if (matchedSong) representedSongIds.add(matchedSong.song_id);
+    if (t.youtube_id) representedYtIds.add(t.youtube_id);
+
+    const dur = Math.max(30, Number(matchedSong?.duration_sec || t.duration_sec) || 210);
+    const fallback = computeDefaultHook(dur);
+    const entrySec = matchedSong && matchedSong.entry_sec > 0 ? Math.round(matchedSong.entry_sec) : fallback.entry;
+    const exitSec =
+      matchedSong && typeof matchedSong.exit_sec === "number" && matchedSong.exit_sec > entrySec + 10
+        ? Math.round(matchedSong.exit_sec)
+        : Math.min(dur - 4, entrySec + 64);
+
+    return {
+      ...t,
+      duration_sec: dur,
+      entry_sec: entrySec,
+      exit_sec: exitSec,
+      play_full: Boolean(matchedSong?.play_full),
+      record_origin: "staged",
+      is_active: matchedSong ? matchedSong.is_active !== false : t.approval_status === "approved",
+      official_verified: t.approval_status === "approved",
+    };
+  });
+
+  const unifiedCatalog: UnifiedDiscoverTrack[] = [];
+  for (const song of allCatalogSongs) {
+    if (representedSongIds.has(song.song_id)) continue;
+    const primaryYt = song.youtube_ids?.[0];
+    if (primaryYt && representedYtIds.has(primaryYt)) continue;
+    unifiedCatalog.push(mapCatalogSongToUnified(song, profiles[song.song_id]));
+  }
+
+  const allTracks: UnifiedDiscoverTrack[] = [...unifiedStaged, ...unifiedCatalog].sort((a, b) => {
+    const sd = STATUS_SORT_ORDER[a.approval_status] - STATUS_SORT_ORDER[b.approval_status];
+    if (sd !== 0) return sd;
+    if (a.record_origin !== b.record_origin) return a.record_origin === "staged" ? -1 : 1;
+    return Date.parse(b.updated_at || "") - Date.parse(a.updated_at || "");
+  });
 
   const counts = {
     total: allTracks.length,
@@ -73,6 +248,8 @@ export async function GET(req: NextRequest) {
     rejected: 0,
     needs_review: 0,
     duplicates: 0,
+    staged: unifiedStaged.length,
+    catalog: unifiedCatalog.length,
   };
   for (const t of allTracks) {
     counts[t.approval_status] = (counts[t.approval_status] ?? 0) + 1;
@@ -81,11 +258,12 @@ export async function GET(req: NextRequest) {
 
   const filtered = allTracks.filter((t) => {
     if (statusFilter !== "all" && t.approval_status !== statusFilter) return false;
+    if (originFilter !== "all" && t.record_origin !== originFilter) return false;
     if (langFilter !== "all" && t.language.toLowerCase() !== langFilter) return false;
     if (moodFilter !== "all" && !t.moods.some((m) => m.toLowerCase() === moodFilter)) return false;
     if (sourceFilter !== "all" && !t.source_label.toLowerCase().includes(sourceFilter)) return false;
     if (q) {
-      const hay = `${t.title} ${t.artist} ${t.album ?? ""} ${t.official_channel ?? ""} ${t.source_label}`.toLowerCase();
+      const hay = `${t.title} ${t.artist} ${t.album ?? ""} ${t.official_channel ?? ""} ${t.source_label} ${t.language} ${t.genre}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -108,7 +286,7 @@ export async function POST(req: NextRequest) {
     id?: string;
     ids?: string[];
     status?: ApprovalStatus;
-    patch?: Partial<StagedDiscoverTrack>;
+    patch?: Partial<UnifiedDiscoverTrack>;
     reason?: string;
   };
   const action = body.action ?? "";
@@ -119,6 +297,7 @@ export async function POST(req: NextRequest) {
     db.listSongs({ includeInactive: true }),
     readTrackAudioProfiles() as unknown as Promise<Record<string, Record<string, unknown>>>,
   ]);
+  const existingById = new Map(existingSongs.map((s) => [s.song_id, s]));
 
   if (action === "import_seeds") {
     const rawInputs = (body.inputs ?? []).map((x) => x.trim()).filter(Boolean).slice(0, 25);
@@ -178,58 +357,57 @@ export async function POST(req: NextRequest) {
           const artist = hit?.artistName ?? (oe.author_name ?? "Unknown Artist").replace(/\s*-\s*Topic$/i, "");
           const durationSec = hit?.trackTimeMillis ? Math.round(hit.trackTimeMillis / 1000) : 210;
           const channel = oe.author_name ?? null;
-          const isOfficialCh = isOfficialYouTubeChannel(channel ?? "", `${oe.title} ${artist}`);
-          const lang = inferLanguage(`${oe.title} ${channel ?? ""} ${hit?.primaryGenreName ?? ""}`);
-          const moodInfo = inferMoodsAndEnergy(`${title} ${artist} ${oe.title}`, hit?.primaryGenreName ?? "");
+          const artwork = hit?.artworkUrl100
+            ? hit.artworkUrl100.replace("100x100bb", "600x600bb")
+            : oe.thumbnail_url ?? null;
+          const lang = inferLanguage(`${title} ${artist} ${channel ?? ""}`);
+          const { moods, energy, subtype } = inferMoodsAndEnergy(`${title} ${artist}`, hit?.primaryGenreName ?? "");
           const alt = detectAltVersion(oe.title);
 
-          const candidate: StagedDiscoverTrack = {
+          staged = {
             id: randomUUID(),
             import_id: importId,
             song_id: null,
             youtube_id: parsed.videoId,
             source_url: `https://www.youtube.com/watch?v=${parsed.videoId}`,
-            source_label: parsed.kind === "rd_mix" ? `YouTube Mix (${parsed.playlistId})` : "YouTube Seed Import",
+            source_label: parsed.playlistId ?? parsed.videoId,
             release_url: hit?.trackViewUrl ?? null,
             isrc: null,
             title,
             artist,
             featured_artists: [],
             album: hit?.collectionName ?? null,
-            release_year: hit?.releaseDate ? Number(hit.releaseDate.slice(0, 4)) || null : null,
+            release_year: hit?.releaseDate ? Number(hit.releaseDate.slice(0, 4)) : null,
             duration_sec: durationSec,
             language: lang,
-            genre: hit?.primaryGenreName ?? moodInfo.subtype,
-            moods: moodInfo.moods,
-            tags: [lang, moodInfo.subtype, ...(isOfficialCh ? ["official-channel"] : ["verify-channel"])],
-            energy: moodInfo.energy,
+            genre: hit?.primaryGenreName?.toLowerCase() ?? subtype,
+            moods,
+            tags: moods.map((m) => `mood:${m}`),
+            energy,
             bpm: null,
             official_channel: channel,
-            artwork_url: hit?.artworkUrl100
-              ? hit.artworkUrl100.replace("100x100bb.jpg", "600x600bb.jpg")
-              : oe.thumbnail_url ?? `https://i.ytimg.com/vi/${parsed.videoId}/hqdefault.jpg`,
-            artwork_verified: Boolean(hit),
+            artwork_url: artwork,
+            artwork_verified: Boolean(hit?.artworkUrl100),
             is_duplicate: false,
             duplicate_of_song_id: null,
             duplicate_reason: null,
             validation_errors: [],
-            approval_status: "pending",
-            metadata_source: hit ? "youtube_oembed+itunes_strict" : "youtube_oembed_only",
+            approval_status: isOfficialYouTubeChannel(channel ?? "", artist) ? "pending" : "needs_review",
+            metadata_source: hit ? "youtube_oembed+itunes" : "youtube_oembed",
             is_alt_version: alt.isAlt,
             version_note: alt.note,
             created_at: nowIso,
             updated_at: nowIso,
           };
 
-          const check = validateStagedTrack(candidate, existingSongs);
-          candidate.is_duplicate = check.isDuplicate;
-          candidate.duplicate_of_song_id = check.duplicateOf;
-          candidate.duplicate_reason = check.duplicateReason;
-          candidate.validation_errors = check.errors;
-          if (!hit || !isOfficialCh || check.errors.length > 0 || check.isDuplicate) {
-            candidate.approval_status = "needs_review";
+          const check = validateStagedTrack(staged, existingSongs);
+          staged.is_duplicate = check.isDuplicate;
+          staged.duplicate_of_song_id = check.duplicateOf;
+          staged.duplicate_reason = check.duplicateReason;
+          staged.validation_errors = check.errors;
+          if (check.errors.length > 0 || check.isDuplicate) {
+            staged.approval_status = "needs_review";
           }
-          staged = candidate;
         }
       }
 
@@ -264,15 +442,73 @@ export async function POST(req: NextRequest) {
       }),
     ]);
 
-    return NextResponse.json({
-      ok: true,
-      stagedCount: newTracks.length,
-      imports: newImports,
-      tracks: newTracks,
-    });
+    return NextResponse.json({ ok: true, stagedCount: newTracks.length, imports: newImports, tracks: newTracks });
   }
 
+  // Update metadata OR hook timing (supports BOTH catalog songs `cat:<id>` and staged tracks!)
   if (action === "update" && body.id && body.patch) {
+    if (body.id.startsWith("cat:")) {
+      const songId = body.id.slice(4);
+      const existing = existingById.get(songId);
+      if (!existing) return NextResponse.json({ error: "Catalog song not found" }, { status: 404 });
+
+      const nextMoods = body.patch.moods?.length
+        ? [...new Set(body.patch.moods.map((m) => m.trim().toLowerCase()).filter(Boolean))]
+        : null;
+      const nonMoodTags = (existing.tags ?? []).filter((t) => !t.startsWith("mood:"));
+      const nextTags = nextMoods
+        ? [...new Set([...nonMoodTags, ...nextMoods.map((m) => `mood:${m}`)])]
+        : existing.tags;
+
+      const dur = Math.max(30, Number(existing.duration_sec) || 210);
+      const nextEntry =
+        typeof body.patch.entry_sec === "number" && Number.isFinite(body.patch.entry_sec)
+          ? Math.max(0, Math.min(dur - 10, Math.round(body.patch.entry_sec)))
+          : existing.entry_sec;
+      const nextPlayFull =
+        typeof body.patch.play_full === "boolean" ? body.patch.play_full : existing.play_full;
+      const nextExit =
+        nextPlayFull
+          ? null
+          : typeof body.patch.exit_sec === "number" && Number.isFinite(body.patch.exit_sec)
+            ? Math.max(nextEntry + 10, Math.min(dur, Math.round(body.patch.exit_sec)))
+            : existing.exit_sec;
+
+      const updated = await db.upsertSong({
+        ...existing,
+        song_id: existing.song_id,
+        title: body.patch.title?.trim() || existing.title,
+        artist: body.patch.artist?.trim() || existing.artist,
+        language: body.patch.language?.trim().toLowerCase() || existing.language,
+        subtype: body.patch.genre?.trim().toLowerCase() || existing.subtype,
+        artwork_url: body.patch.artwork_url !== undefined ? body.patch.artwork_url : existing.artwork_url,
+        entry_sec: nextEntry,
+        exit_sec: nextExit,
+        play_full: nextPlayFull,
+        tags: nextTags,
+        unsure: false,
+      });
+
+      profiles[songId] = {
+        ...(profiles[songId] ?? {}),
+        song_id: songId,
+        artwork_verified: body.patch.artwork_verified ?? profiles[songId]?.artwork_verified ?? true,
+        album: body.patch.album !== undefined ? body.patch.album : profiles[songId]?.album,
+        ...(nextMoods ? { moods: nextMoods } : {}),
+      };
+      await Promise.all([
+        writeProfiles(profiles),
+        db.logAdminAudit({
+          admin_email: auth.admin.email,
+          action: "discover_edit_catalog_song",
+          target_type: "song",
+          target_id: songId,
+          details: { entry_sec: nextEntry, exit_sec: nextExit, play_full: nextPlayFull },
+        }),
+      ]);
+      return NextResponse.json({ ok: true, track: mapCatalogSongToUnified(updated, profiles[songId]) });
+    }
+
     const idx = tracks.findIndex((t) => t.id === body.id);
     if (idx < 0) return NextResponse.json({ error: "Track not found" }, { status: 404 });
     const merged: StagedDiscoverTrack = {
@@ -287,15 +523,59 @@ export async function POST(req: NextRequest) {
     merged.duplicate_reason = check.duplicateReason;
     merged.validation_errors = check.errors;
     tracks[idx] = merged;
+
+    // Also persist hook edits if this staged track already links to a catalog song
+    if (merged.song_id && existingById.has(merged.song_id) && (typeof body.patch.entry_sec === "number" || typeof body.patch.exit_sec === "number")) {
+      const cat = existingById.get(merged.song_id)!;
+      await db.upsertSong({
+        ...cat,
+        entry_sec: typeof body.patch.entry_sec === "number" ? Math.max(0, Math.round(body.patch.entry_sec)) : cat.entry_sec,
+        exit_sec: typeof body.patch.exit_sec === "number" ? Math.round(body.patch.exit_sec) : cat.exit_sec,
+        play_full: typeof body.patch.play_full === "boolean" ? body.patch.play_full : cat.play_full,
+      });
+    }
+
     await writeStagedTracks(tracks);
     return NextResponse.json({ ok: true, track: merged });
   }
 
+  // Status transitions (supports BOTH catalog songs `cat:<id>` and staged tracks!)
   if (action === "set_status" && body.id && body.status) {
+    const nextStatus = body.status;
+
+    if (body.id.startsWith("cat:")) {
+      const songId = body.id.slice(4);
+      const existing = existingById.get(songId);
+      if (!existing) return NextResponse.json({ error: "Catalog song not found" }, { status: 404 });
+
+      const updated = await db.upsertSong({
+        ...existing,
+        song_id: songId,
+        is_active: nextStatus === "approved",
+        unsure: nextStatus === "needs_review",
+      });
+      profiles[songId] = {
+        ...(profiles[songId] ?? {}),
+        song_id: songId,
+        approval_status: nextStatus,
+        official_verified: nextStatus === "approved",
+      };
+      await Promise.all([
+        writeProfiles(profiles),
+        db.logAdminAudit({
+          admin_email: auth.admin.email,
+          action: `discover_catalog_${nextStatus}`,
+          target_type: "song",
+          target_id: `${existing.title} — ${existing.artist}`,
+          details: { song_id: songId, reason: body.reason ?? null },
+        }),
+      ]);
+      return NextResponse.json({ ok: true, track: mapCatalogSongToUnified(updated, profiles[songId]) });
+    }
+
     const idx = tracks.findIndex((t) => t.id === body.id);
     if (idx < 0) return NextResponse.json({ error: "Track not found" }, { status: 404 });
     const item = tracks[idx];
-    const nextStatus = body.status;
 
     if (nextStatus === "approved") {
       const check = validateStagedTrack(item, existingSongs);
@@ -321,7 +601,6 @@ export async function POST(req: NextRequest) {
       };
       await writeProfiles(profiles);
     } else if (item.song_id) {
-      // Immediately revoke from public APIs if moved back to pending/needs_review/rejected
       profiles[item.song_id] = {
         ...(profiles[item.song_id] ?? {}),
         song_id: item.song_id,
@@ -379,6 +658,26 @@ export async function POST(req: NextRequest) {
         approval_status: "approved",
         artwork_verified: item.artwork_verified,
         moods: item.moods,
+      };
+      approved++;
+    }
+
+    // Also allow bulk-approving selected catalog songs (`cat:<id>`)
+    for (const tid of targetIds) {
+      if (!tid.startsWith("cat:")) continue;
+      const sid = tid.slice(4);
+      const s = existingById.get(sid);
+      if (!s) continue;
+      if (Number(s.duration_sec) < 60 || !s.youtube_ids?.length) {
+        skipped.push({ id: tid, title: s.title, reasons: ["Missing YouTube ID or duration < 60s"] });
+        continue;
+      }
+      await db.upsertSong({ ...s, is_active: true, unsure: false });
+      profiles[sid] = {
+        ...(profiles[sid] ?? {}),
+        song_id: sid,
+        approval_status: "approved",
+        official_verified: true,
       };
       approved++;
     }
