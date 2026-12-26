@@ -613,7 +613,9 @@ export function triggerBackgroundTrendingSyncIfStale(): void {
     .then((state) => {
       const last = state.last_synced_at ? Date.parse(state.last_synced_at) : 0;
       if (!last || Date.now() - last >= SYNC_INTERVAL_MS) {
-        void syncTrendingTracks({ force: false, maxNewImports: 10 });
+        void import("./trending/engine")
+          .then((m) => m.runAutonomousTrendingSync({ tier: "light", triggeredBy: "auto-stale", force: false }))
+          .catch(() => {});
       }
     })
     .catch(() => {});

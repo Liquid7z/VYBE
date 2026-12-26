@@ -6,6 +6,7 @@ import { BrandMark } from "@/components/chrome/BrandMark";
 import { LiquidChromeCanvas } from "@/components/chrome/LiquidChromeCanvas";
 import { AdminDiscoverPanel } from "@/components/admin/AdminDiscoverPanel";
 import { AdminDuplicatesPanel } from "@/components/admin/AdminDuplicatesPanel";
+import { AdminTrendingPanel } from "@/components/admin/AdminTrendingPanel";
 import type { AdminStatsSummary, TuneConsensusItem } from "@/lib/db/repository";
 import { fmtTime, LANGUAGES } from "@/lib/domain/catalog-meta";
 import { MOOD_SELECTOR_OPTIONS } from "@/lib/music/audio-profile";
@@ -31,6 +32,7 @@ import type { LiveMusicSearchResult } from "@/lib/music/search-provider";
 type AdminTab =
   | "overview"
   | "discover"
+  | "trending"
   | "duplicates"
   | "analytics"
   | "topcard"
@@ -1964,6 +1966,7 @@ export default function AdminDashboardPage() {
             [
               { id: "overview", label: "Overview" },
               { id: "discover", label: "Discover" },
+              { id: "trending", label: "Trending AI" },
               { id: "duplicates", label: `Duplicates${dupCount ? ` (${dupCount})` : ""}` },
               { id: "analytics", label: "Analytics" },
               { id: "topcard", label: `Top Card (${topCardCfg.enabled ? "ON" : "OFF"})` },
@@ -1997,6 +2000,14 @@ export default function AdminDashboardPage() {
 
         {/* TAB 1: OVERVIEW */}
         {tab === "discover" && <AdminDiscoverPanel onNotify={notify} />}
+        {tab === "trending" && (
+          <AdminTrendingPanel
+            onNotify={notify}
+            onCatalogMutated={() => {
+              void Promise.all([loadSongs(), loadAllSongs(), loadPlaylists(), loadOverview()]);
+            }}
+          />
+        )}
         {tab === "duplicates" && (
           <AdminDuplicatesPanel
             onNotify={notify}

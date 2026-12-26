@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/trending?tier=daily",
+      "schedule": "0 3 * * *"
+    }
+  ]
+}

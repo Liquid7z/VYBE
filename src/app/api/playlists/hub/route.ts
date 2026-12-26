@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db/repository";
 import { resolveSmartPlaylistSongs } from "@/lib/db/party-engine";
 import { isTrackApprovedForPublic } from "@/lib/music/discover-approval";
+import { AUTO_PLAYLIST_SLUGS, AUTO_TRENDING_PLAYLISTS } from "@/lib/music/trending/types";
 import {
   buildTrendingNearYouTracks,
   buildVirtualRegionalPlaylist,
@@ -81,11 +82,17 @@ export async function GET(req: NextRequest) {
       nearYouPlaylist,
     ];
 
-    // Remaining curated/featured playlists not already shown in the 3 primary sections
+    // 5. Autonomous Trending & Social Playlists (all 13 live auto-maintained lists)
+    const trending = AUTO_TRENDING_PLAYLISTS.map((spec) => enrichedMap.get(spec.slug)).filter(
+      (p): p is SmartPlaylist => Boolean(p && (p.song_count ?? 0) > 0),
+    );
+
+    // Remaining curated/featured playlists not already shown in primary sections
     const usedSlugs = new Set([
       ...HINDI_SECTION_SLUGS,
       ...ENGLISH_SECTION_SLUGS,
       ...REGIONAL_SECTION_SLUGS,
+      ...AUTO_PLAYLIST_SLUGS,
     ]);
     const more = enrichedList.filter((p) => !usedSlugs.has(p.slug));
 
@@ -96,6 +103,7 @@ export async function GET(req: NextRequest) {
         region,
         daily_artists: dailyArtists,
         sections: {
+          trending,
           hindi,
           english,
           regional,

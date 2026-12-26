@@ -30,6 +30,7 @@ interface HubResponse {
   };
   daily_artists: FeaturedArtist[];
   sections: {
+    trending?: SmartPlaylist[];
     hindi: SmartPlaylist[];
     english: SmartPlaylist[];
     regional: SmartPlaylist[];
@@ -125,6 +126,14 @@ export default function SmartPlaylistsPage() {
     const t = setInterval(() => setCountdown(formatCountdown(hub.next_rotation_iso)), 60_000);
     return () => clearInterval(t);
   }, [hub?.next_rotation_iso]);
+
+  // Soft auto-refresh every 5 minutes so trending playlists update without manual reloads
+  useEffect(() => {
+    const t = setInterval(() => {
+      void loadHub(regionPick);
+    }, 5 * 60_000);
+    return () => clearInterval(t);
+  }, [loadHub, regionPick]);
 
   const handleRegionChange = (code: string) => {
     setRegionPick(code);
@@ -392,6 +401,54 @@ export default function SmartPlaylistsPage() {
           </div>
         ) : hub ? (
           <div className="mt-10 space-y-12">
+            {/* SECTION 0: AUTONOMOUS TRENDING & SOCIAL PLAYLISTS */}
+            {hub.sections.trending && hub.sections.trending.length > 0 && (
+              <section>
+                <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-2xl font-bold tracking-[-0.02em] text-[#f5f0e8]">
+                      Trending &amp; Social
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[#a19e99]">
+                      Auto-updated official tracks rising right now across YouTube, Apple Music &amp; social signals.
+                    </p>
+                  </div>
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-500/10 px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-emerald-200">
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+                    Auto-Synced
+                  </span>
+                </div>
+                <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+                  {hub.sections.trending.map((pl) => (
+                    <button
+                      key={pl.slug}
+                      type="button"
+                      onClick={() => void inspectPlaylist(pl)}
+                      className="group chrome-panel flex flex-col items-start justify-between gap-3 rounded-3xl border border-[#f5f0e8]/12 p-4 text-left transition duration-200 hover:-translate-y-0.5 hover:border-[#c4b5fd]/55"
+                    >
+                      <div className="flex w-full items-center justify-between gap-2">
+                        <span
+                          className="h-2.5 w-2.5 rounded-full"
+                          style={{ background: pl.accent || "#c4b5fd" }}
+                        />
+                        <span className="font-mono text-[10px] uppercase tracking-wider text-[#c4b5fd]">
+                          {pl.song_count ?? 0} tracks
+                        </span>
+                      </div>
+                      <div>
+                        <div className="font-display text-base font-bold text-[#f5f0e8] group-hover:text-white">
+                          {pl.title}
+                        </div>
+                        <p className="mt-0.5 text-[11px] leading-snug text-[#a19e99]">
+                          {pl.subtitle}
+                        </p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+
             {/* SECTION 1: DAILY ARTIST TOP BANGERS (2–3 featured: Male, Female, Band) */}
             {hub.daily_artists.length > 0 && (
               <section>
